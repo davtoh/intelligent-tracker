@@ -203,6 +203,7 @@ async def lifespan(application: FastAPI):
     install_shutdown_handlers()
     set_parent_death_signal()
     start_parent_watchdog()
+    init_diagnostic_tracer()
     log_handler = install_diagnostic_log_handler()
     if is_debug_mode():
         install_debug_runtime()

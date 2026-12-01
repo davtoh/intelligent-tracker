@@ -19,9 +19,9 @@
 
 ## Milestone 1: Diagnose & Restore Live Diagnostic Bridge Emission *(Active)*
 
-- [ ] **dashboard/services/diagnostic_bridge.py**: Investigate why `.diagnostics/traces/` stopped receiving events after `2026-11-21` and fix initialization/wiring so `FRONTIER_DEBUG_OBSERVATIONS=1` reliably attaches exception and `5xx` recording.
-- [ ] **dashboard/services/diagnostic_log_handler.py**: Ensure `ERROR+` log records emit correlated traces (including `recording_id` when present) without double-logging or swallowing errors.
-- [ ] **dashboard/app.py**: Verify `--local --debug --debug-observations` startup wiring installs the diagnostic bridge and middleware in the active ASGI/WebSocket stack.
-- [ ] **tests/test_diagnostic_bridge.py**: Add focused tests covering `5xx` responses, `ERROR+` log forwarding, WebSocket exception capture, and test-mode isolation.
-- [ ] **Verifier (Milestone 1)**:
-  - [ ] `python -m unittest discover -s tests -p "test_diagnostic_bridge*.py" -v`
+- [x] **dashboard/services/diagnostic_bridge.py**: Investigate why `.diagnostics/traces/` stopped receiving events after `2026-11-21` and fix initialization/wiring so `FRONTIER_DEBUG_OBSERVATIONS=1` reliably attaches exception and `5xx` recording.
+- [x] **dashboard/services/diagnostic_log_handler.py**: Ensure `ERROR+` log records emit correlated traces (including `recording_id` when present) without double-logging or swallowing errors.
+- [x] **dashboard/app.py**: Verify `--local --debug --debug-observations` startup wiring installs the diagnostic bridge and middleware in the active ASGI/WebSocket stack.
+- [x] **tests/test_diagnostic_bridge.py**: Add focused tests covering `5xx` responses, `ERROR+` log forwarding, WebSocket exception capture, and test-mode isolation.
+- [x] **Verifier (Milestone 1)**:
+  - [x] `python -m unittest discover -s tests -p "test_diagnostic_bridge*.py" -v`
