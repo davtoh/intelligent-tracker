@@ -115,6 +115,8 @@
   }
 
   function drawSavedHomographyQuad(ctx, saved, mode) {
+    const vis = saved?.overlayVisibility || {};
+    if (vis.bev === false) return;
     const quadMode = saved?.bevQuadMode || 'all';
     const pts = saved?.homography?.src_points;
     if (quadMode === 'off' || !Array.isArray(pts) || pts.length < 4) return;
@@ -124,9 +126,9 @@
     );
     if (quadMode === 'selected' && !isSelected) return;
     const { metric_width: mw, metric_height: mh } = saved.homography;
+    const label = vis.hud === false ? '' : (mw && mh ? `BEV ${mw}m × ${mh}m` : 'BEV Quad');
     drawHomographyOverlay(ctx, pts.slice(0, 4), {
-      dashed: true, fillStyle: 'rgba(14, 165, 233, 0.14)', strokeStyle: '#38bdf8',
-      label: mw && mh ? `BEV ${mw}m × ${mh}m` : 'BEV Quad',
+      dashed: true, fillStyle: 'rgba(14, 165, 233, 0.14)', strokeStyle: '#38bdf8', label,
     });
   }
 
@@ -150,7 +152,7 @@
         clear: false,
         transform: { offsetX: 0, offsetY: 0, scaleX: scales.scaleX, scaleY: scales.scaleY, renderW: canvas.width, renderH: canvas.height },
         tracks: saved.tracks,
-        visibility: { ...vis, zones: false, tripwires: false, heatmap: false },
+        visibility: { ...vis, track_ids: vis.hud !== false, dwell_timers: vis.hud !== false, zones: false, tripwires: false, heatmap: false },
       });
     }
   }

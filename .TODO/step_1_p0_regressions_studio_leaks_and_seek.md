@@ -42,14 +42,14 @@
 
 ---
 
-## Milestone 2: `#studio` <-> `#live` Channel/Overlay Isolation & Dropdown Sanity *(Deferred to Next Turn / Milestone)*
+## Milestone 2: `#studio` <-> `#live` Channel/Overlay Isolation & Dropdown Sanity
 
-- [ ] **Scope**:
-  - Isolate `#studio` canvas overlays from paused `#videos` scrubber tracks so `#studio-drawing-canvas` only draws data for the active `#studio` channel (`OBS-066`, `OBS-093`).
-  - Replace entity-processing filter pills (`BBoxes`, `IDs`, `Dwell`, `Velocity`) in `#studio` with spatial calibration layer filters (`Zones`, `Tripwires`, `BEV`, `HUD`, `OBS-093`).
-  - Sanitize `#studio-camera-select` against invalid/recording sources and fix the broken `#studio-live-img-empty-state` vs `#studio-video-player` swap on tab switch (`OBS-092`).
-  - Decouple `#live` `#interactive-canvas` BEV and drawn zones from `#studio`'s selected camera (`OBS-061`).
-- [ ] **Target Files**: `dashboard/static/studio.js`, `dashboard/static/js/studio_media.js`, `dashboard/static/js/studio_canvas.js`, `dashboard/static/js/active_source_context.js`, `dashboard/static/js/overlay_control_bar.js`, `dashboard/static/interactive_canvas.js`, `tests/test_step1_session3_studio_isolation.py`.
+- [x] **Scope**:
+  - [x] Isolate `#studio` canvas overlays from paused `#videos` scrubber tracks so `#studio-drawing-canvas` only draws data for the active `#studio` channel (`OBS-066`, `OBS-093`).
+  - [x] Replace entity-processing filter pills (`BBoxes`, `IDs`, `Dwell`, `Velocity`) in `#studio` with spatial calibration layer filters (`Zones`, `Tripwires`, `BEV`, `HUD`, `OBS-093`).
+  - [x] Sanitize `#studio-camera-select` against invalid/recording sources and fix the broken `#studio-live-img-empty-state` vs `#studio-video-player` swap on tab switch (`OBS-092`).
+  - [x] Decouple `#live` `#interactive-canvas` BEV and drawn zones from `#studio`'s selected camera (`OBS-061`).
+- [x] **Target Files**: `dashboard/static/studio.js`, `dashboard/static/js/studio_media.js`, `dashboard/static/js/studio_canvas.js`, `dashboard/static/js/active_source_context.js`, `dashboard/static/js/overlay_control_bar.js`, `dashboard/static/interactive_canvas.js`, `tests/test_step1_session3_studio_isolation.py`.
 
 ---
 

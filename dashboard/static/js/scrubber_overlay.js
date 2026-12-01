@@ -51,8 +51,19 @@
     return last;
   }
 
-  function getTracksAtCurrentTime() {
+  function getLoadedFilename() {
+    const raw = String(videoPlayer?.currentSrc || videoPlayer?.src || videoPlayer?.getAttribute?.('src') || '');
+    if (!raw) return '';
+    const last = raw.split('?')[0].split('/').pop() || '';
+    try { return decodeURIComponent(last); } catch { return last; }
+  }
+
+  function getTracksAtCurrentTime(expectedFilename) {
     if (!videoPlayer) return [];
+    if (expectedFilename) {
+      const loaded = getLoadedFilename();
+      if (!loaded || loaded !== String(expectedFilename)) return [];
+    }
     const renderer = getRenderer(), t = videoPlayer.currentTime || 0, out = [];
     for (const layer of activeLayers.values()) {
       const rec = renderer?.findClosestDetections(layer.frameDetections, t);
@@ -325,6 +336,7 @@
     get PALETTES() { return getPalettes(); },
     getCurrentDetections: () => getPrimaryLayer()?.frameDetections || [],
     getCurrentTracks: getTracksAtCurrentTime,
+    getLoadedFilename,
     getCurrentRunId: () => getPrimaryLayer()?.runId || null,
     getCurrentSourceResolution: () => getPrimaryLayer()?.sourceResolution || null,
     getProgressiveJobId: () => progressiveJobId,

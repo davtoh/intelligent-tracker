@@ -9,6 +9,8 @@
 
   let _getState = () => ({});
   let _delegatedListsBound = false;
+  let _liveScenario = { cameraId: null, homography: null, zones: [] };
+  let _liveScenarioFetchId = null;
 
   const VALID_OVERLAY_KEYS = [
     'bboxes', 'track_ids', 'dwell_timers', 'velocity',
@@ -25,22 +27,51 @@
   }
 
   function resolveLiveTargetCamera() {
-    const state = _getState();
     return window.App?.getActiveCameraId?.()
       || document.getElementById('active-camera-select')?.value
-      || state.activeCamera
       || null;
+  }
+
+  async function ensureLiveScenario(camId) {
+    if (!camId || _liveScenario.cameraId === camId || _liveScenarioFetchId === camId) return;
+    _liveScenarioFetchId = camId;
+    try {
+      const res = await fetch(`/api/scenarios/${encodeURIComponent(camId)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      _liveScenario = { cameraId: camId, homography: data.homography || null, zones: data.zones || [] };
+      const pip = document.getElementById('live-bev-pip-canvas');
+      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) {
+        window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId);
+      }
+    } catch (err) {
+      console.warn('Failed loading live BEV scenario:', err);
+    } finally {
+      if (_liveScenarioFetchId === camId) _liveScenarioFetchId = null;
+    }
   }
 
   function syncLiveBevPip(enabled) {
     const pip = document.getElementById('live-bev-pip-canvas');
     if (!pip) return;
     pip.hidden = !enabled;
-    if (enabled) {
-      const state = _getState();
-      const camId = resolveLiveTargetCamera();
-      window.BEVMinimap?.render(pip, state.homography, state.zones, camId);
+    if (!enabled) return;
+    const camId = resolveLiveTargetCamera();
+    if (!camId) {
+      window.BEVMinimap?.render(pip, null, [], null);
+      return;
     }
+    if (_liveScenario.cameraId === camId) {
+      window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId);
+      return;
+    }
+    const state = _getState();
+    if (state.activeCamera && state.activeCamera === camId) {
+      window.BEVMinimap?.render(pip, state.homography, state.zones, camId);
+      return;
+    }
+    window.BEVMinimap?.render(pip, null, [], camId);
+    ensureLiveScenario(camId);
   }
 
   function init(getState) {
@@ -203,6 +234,32 @@
       `).join('');
   }
 
+  function filterStudioChannels(cams, vids) {
+    const camList = Array.isArray(cams) ? cams : [];
+    const vidList = Array.isArray(vids) ? vids : [];
+    const activeRecordings = new Set();
+    camList.forEach((c) => {
+      const rec = c?.recording;
+      if (rec?.is_recording && rec.filename) {
+        const fname = String(rec.filename);
+        activeRecordings.add(fname);
+        activeRecordings.add(fname.split('/').pop().split('\\').pop());
+      }
+    });
+    const cameras = camList.filter((c) => {
+      if (!c?.id || c.enabled === false) return false;
+      const st = String(c.status || '').toLowerCase();
+      return st !== 'disabled' && st !== 'invalid';
+    });
+    const videos = vidList.filter((v) => {
+      const fn = String(v?.filename || '').trim();
+      if (!fn || v.is_recording || /\.part\.mp4$/i.test(fn)) return false;
+      if (typeof v.size_bytes === 'number' && v.size_bytes <= 0) return false;
+      return !activeRecordings.has(fn);
+    });
+    return { cameras, videos };
+  }
+
   window.StudioOverlays = {
     init: init,
     loadCameraOverlays: loadCameraOverlays,
@@ -211,6 +268,8 @@
     bindOverlayToolbar: bindOverlayToolbar,
     renderScenarioListUI: renderScenarioListUI,
     renderTopologyLinksUI: renderTopologyLinksUI,
+    syncLiveBevPip: syncLiveBevPip,
+    filterStudioChannels: filterStudioChannels,
   };
 })();
 

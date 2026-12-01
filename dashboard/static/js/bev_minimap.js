@@ -99,9 +99,11 @@
     });
   }
 
-  function drawActiveEntities(ctx, homography, gw, gh, g2c) {
-    const activeTracks = window.latestTelemetry?.active_tracks;
+  function drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId) {
+    const tel = window.latestTelemetry;
+    const activeTracks = tel?.active_tracks;
     if (!activeTracks) return;
+    if (tel?.camera_id && activeCameraId && tel.camera_id !== activeCameraId) return;
     const calibrated = isHomographyCalibrated(homography);
     const srcW = Number(homography?.frame_width) || 640;
     const srcH = Number(homography?.frame_height) || 480;
@@ -168,7 +170,7 @@
     ctx.fillText(`BEV: ${activeCameraId || 'N/A'} (${modeTag})`, margin, 20);
 
     drawProjectedZones(ctx, zones, homography, gw, gh, g2c);
-    drawActiveEntities(ctx, homography, gw, gh, g2c);
+    drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId);
   }
 
   window.BEVMinimap = {

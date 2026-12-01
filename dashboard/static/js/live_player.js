@@ -204,7 +204,7 @@
   }
 
   function detachStudioStream(studioImg) {
-    if (!studioImg) return;
+    if (!studioImg || studioImg.hidden || studioImg.style?.display === 'none') return;
     if (studioImg.src && !studioImg.src.startsWith('data:image/svg+xml')) {
       if (studioImg.dataset) studioImg.dataset.activeStreamSrc = studioImg.src.split('?')[0];
     }

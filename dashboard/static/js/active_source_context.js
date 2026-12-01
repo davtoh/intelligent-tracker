@@ -111,7 +111,7 @@
     if (!ref) return null;
     try {
       window.localStorage?.setItem(STORAGE_KEY, JSON.stringify(ref));
-      if (ref.kind !== 'video' && ref.cameraId) {
+      if (ref.kind !== 'video' && ref.cameraId && !opts.skipLegacyCamera) {
         window.localStorage?.setItem(LEGACY_CAMERA_KEY, ref.cameraId);
       }
     } catch (err) { console.debug('[ActiveSourceContext] write skipped:', err); }

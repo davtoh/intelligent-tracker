@@ -158,6 +158,11 @@ document.addEventListener('DOMContentLoaded', () => {
   function switchCamera(camId) {
     if (!camId || camId === activeCameraId) return;
     activeCameraId = camId;
+    state.tracks = [];
+    state.zones = [];
+    state.tripwires = [];
+    state.heatmap = null;
+    syncCanvas();
     if (window.AppUIHelpers?.clearTruncationState) window.AppUIHelpers.clearTruncationState(connStatusText);
     else window.TextTruncationManager?.clear?.(connStatusText);
     if (window.ActiveSourceContext) window.ActiveSourceContext.set({ kind: 'camera', cameraId: camId }, { silent: true }); else try { window.localStorage?.setItem('it_focused_camera_id', camId); } catch (err) { console.debug('localStorage focused camera write failed:', err); }
@@ -183,6 +188,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function onTelemetryReceived(data) {
+    if (data?.camera_id && activeCameraId && data.camera_id !== activeCameraId) return;
     window.latestTelemetry = data;
     state.tracks = data.active_tracks || [];
     state.zones = data.zones || state.zones;
