@@ -218,6 +218,7 @@
 
   async function deleteReportRun(filename, runId) {
     if (!filename || !runId) return false;
+    if (window.ConfirmDialog?.confirm && !(await window.ConfirmDialog.confirm({ title: 'Delete Report Run', message: `Delete report run "${runId}" for ${filename}? This cannot be undone.`, confirmLabel: 'Delete Run', danger: true }))) return false;
     const container = document.getElementById('video-batch-report-container');
     setActionButtonsDisabled(container, true);
     try {
@@ -243,13 +244,13 @@
       return true;
     } catch (e) {
       notifyToast(`Error deleting report run: ${e.message}`, 'error');
-      setActionButtonsDisabled(container, false);
-      return false;
+      setActionButtonsDisabled(container, false); return false;
     }
   }
 
   async function clearAllReportRuns(filename) {
     if (!filename) return false;
+    if (window.ConfirmDialog?.confirm && !(await window.ConfirmDialog.confirm({ title: 'Clear All Report Runs', message: `Delete ALL saved report runs for ${filename}? This cannot be undone.`, confirmLabel: 'Clear All', danger: true }))) return false;
     const container = document.getElementById('video-batch-report-container');
     setActionButtonsDisabled(container, true);
     try {
@@ -257,8 +258,7 @@
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
         notifyToast(`Failed to clear report runs: ${err.detail || resp.statusText}`, 'error');
-        setActionButtonsDisabled(container, false);
-        return false;
+        setActionButtonsDisabled(container, false); return false;
       }
       const payload = await resp.json().catch(() => ({}));
       invalidateCachedReports(filename);
@@ -270,8 +270,7 @@
       return true;
     } catch (e) {
       notifyToast(`Error clearing report runs: ${e.message}`, 'error');
-      setActionButtonsDisabled(container, false);
-      return false;
+      setActionButtonsDisabled(container, false); return false;
     }
   }
 

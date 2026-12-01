@@ -56,10 +56,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 16px 20px;
   border-bottom: 1px solid var(--border-subtle);
   background: rgba(15, 23, 42, 0.95);
   margin-bottom: 0;
+}
+
+.modal-header > div {
+  min-width: 0;
+  flex: 1;
+}
+
+#batch-modal-filename-sub,
+#feed-modal-filename-sub,
+#modal-job-conflict p,
+#modal-job-conflict span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .modal-header h3 {

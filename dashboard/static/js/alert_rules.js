@@ -130,6 +130,12 @@
   }
 
   async function deleteRule(ruleId) {
+    if (window.ConfirmDialog?.confirm) {
+      const ok = await window.ConfirmDialog.confirm({
+        title: 'Delete Alert Rule', message: `Delete alert rule #${ruleId}?`, confirmLabel: 'Delete Rule', danger: true,
+      });
+      if (!ok) return null;
+    }
     const res = await fetch(`/api/alerts/rules/${encodeURIComponent(String(ruleId))}`, {
       method: 'DELETE',
     });

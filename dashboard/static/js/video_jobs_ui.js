@@ -24,13 +24,13 @@
           <h3 style="margin: 0; font-size: 1.15rem; color: #f59e0b; display: flex; align-items: center; gap: 8px;"><span>⚠️</span> Task in Progress</h3>
           <button id="btn-conflict-close" style="background: none; border: none; color: #9ca3af; font-size: 1.25rem; cursor: pointer; padding: 4px 8px; min-height: 32px; min-width: 32px;">✕</button>
         </div>
-        <div style="font-size: 0.9rem; color: #e5e7eb; line-height: 1.5; margin-bottom: 16px;">
-          <p style="margin: 0 0 10px 0;">A <strong>${escapeHtml(typeLabel)}</strong> job is currently running on <span style="color: #60a5fa; font-family: monospace;">${escapeHtml(activeJob.filename)}</span>.</p>
+        <div style="font-size: 0.9rem; color: #e5e7eb; line-height: 1.5; margin-bottom: 16px; min-width: 0; max-width: 100%;">
+          <p style="margin: 0 0 10px 0; overflow-wrap: anywhere; word-break: break-word; max-width: 100%;">A <strong>${escapeHtml(typeLabel)}</strong> job is currently running on <span style="color: #60a5fa; font-family: monospace; overflow-wrap: anywhere; word-break: break-word; max-width: 100%;">${escapeHtml(activeJob.filename)}</span>.</p>
           <div style="background: rgba(0, 0, 0, 0.35); padding: 10px; border-radius: 6px; margin-bottom: 10px;">
             <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: #9ca3af; margin-bottom: 6px;"><span>Progress: ${pct}%</span><span>Stage: ${escapeHtml(activeJob.stage || 'running')}</span></div>
             <div style="width: 100%; height: 8px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden;"><div style="width: ${pct}%; height: 100%; background: #3b82f6; transition: width 0.3s ease;"></div></div>
           </div>
-          <p style="margin: 0; color: #9ca3af; font-size: 0.85rem;">Cancel this job to start <strong>${escapeHtml(targetActionName)}</strong>, or keep the existing job running?</p>
+          <p style="margin: 0; color: #9ca3af; font-size: 0.85rem; overflow-wrap: anywhere; word-break: break-word; max-width: 100%;">Cancel this job to start <strong>${escapeHtml(targetActionName)}</strong>, or keep the existing job running?</p>
         </div>
         <div style="display: flex; justify-content: flex-end; gap: 10px;">
           <button id="btn-conflict-keep" class="btn btn-secondary" style="min-height: 36px; padding: 6px 14px; border-radius: 6px; cursor: pointer;">Keep Running</button>
@@ -217,6 +217,7 @@
       Object.assign(pill.style, {
         position: 'fixed', bottom: '20px', right: '20px', zIndex: '9000',
         display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px',
+        maxWidth: 'min(92vw, 440px)',
         borderRadius: '8px', background: 'rgba(17, 24, 39, 0.92)',
         border: '1px solid rgba(59, 130, 246, 0.5)', fontSize: '0.85rem',
         color: '#e5e7eb', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.4)',
@@ -229,7 +230,7 @@
     const moreLabel = extraCount > 0 ? ` (+${extraCount} more)` : '';
     const targetRunId = backgroundJob.result?.run_id || backgroundJob.run_id || '';
     pill.style.display = 'flex';
-    pill.innerHTML = `<span>⏳ <strong>${escapeHtml(backgroundJob.filename)}</strong> (${type} ${pct}%)${escapeHtml(moreLabel)}</span><button type="button" class="btn btn-xs btn-primary btn-view-background-job" data-filename="${escapeHtml(backgroundJob.filename)}" data-run-id="${escapeHtml(targetRunId)}" style="min-height: 26px; padding: 2px 8px; font-size: 0.75rem; cursor: pointer;">View</button>`;
+    pill.innerHTML = `<span title="${escapeHtml(backgroundJob.filename)}" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">⏳ <strong>${escapeHtml(backgroundJob.filename)}</strong> (${type} ${pct}%)${escapeHtml(moreLabel)}</span><button type="button" class="btn btn-xs btn-primary btn-view-background-job" data-filename="${escapeHtml(backgroundJob.filename)}" data-run-id="${escapeHtml(targetRunId)}" style="flex-shrink: 0; min-height: 26px; padding: 2px 8px; font-size: 0.75rem; cursor: pointer;">View</button>`;
     const viewBtn = pill.querySelector('.btn-view-background-job');
     viewBtn?.addEventListener('click', () => {
       const fn = viewBtn.getAttribute('data-filename') || backgroundJob.filename;

@@ -24,19 +24,14 @@
   }
 
   function computeContainBox(elemRect, containerRect, mediaWidth, mediaHeight) {
-    const mw = Number(mediaWidth) > 0 ? Number(mediaWidth) : 1;
-    const mh = Number(mediaHeight) > 0 ? Number(mediaHeight) : 1;
-    const ew = Number(elemRect?.width) > 0 ? Number(elemRect.width) : mw;
-    const eh = Number(elemRect?.height) > 0 ? Number(elemRect.height) : mh;
-    const mediaAspect = mw / mh;
-    const elemAspect = ew / eh;
+    const mw = Number(mediaWidth) > 0 ? Number(mediaWidth) : 1, mh = Number(mediaHeight) > 0 ? Number(mediaHeight) : 1;
+    const ew = Number(elemRect?.width) > 0 ? Number(elemRect.width) : mw, eh = Number(elemRect?.height) > 0 ? Number(elemRect.height) : mh;
+    const mediaAspect = mw / mh, elemAspect = ew / eh;
     let renderW, renderH, renderLeft, renderTop;
     if (elemAspect > mediaAspect) {
-      renderH = eh; renderW = renderH * mediaAspect;
-      renderLeft = (ew - renderW) / 2; renderTop = 0;
+      renderH = eh; renderW = renderH * mediaAspect; renderLeft = (ew - renderW) / 2; renderTop = 0;
     } else {
-      renderW = ew; renderH = renderW / mediaAspect;
-      renderLeft = 0; renderTop = (eh - renderH) / 2;
+      renderW = ew; renderH = renderW / mediaAspect; renderLeft = 0; renderTop = (eh - renderH) / 2;
     }
     const baseLeft = containerRect ? (elemRect.left - containerRect.left) : 0;
     const baseTop = containerRect ? (elemRect.top - containerRect.top) : 0;
@@ -44,13 +39,9 @@
   }
 
   function computeCoverBox(elemRect, containerRect, mediaWidth, mediaHeight) {
-    const mw = Number(mediaWidth) > 0 ? Number(mediaWidth) : 1;
-    const mh = Number(mediaHeight) > 0 ? Number(mediaHeight) : 1;
-    const ew = Number(elemRect?.width) > 0 ? Number(elemRect.width) : mw;
-    const eh = Number(elemRect?.height) > 0 ? Number(elemRect.height) : mh;
-    const scale = Math.max(ew / mw, eh / mh);
-    const renderW = mw * scale;
-    const renderH = mh * scale;
+    const mw = Number(mediaWidth) > 0 ? Number(mediaWidth) : 1, mh = Number(mediaHeight) > 0 ? Number(mediaHeight) : 1;
+    const ew = Number(elemRect?.width) > 0 ? Number(elemRect.width) : mw, eh = Number(elemRect?.height) > 0 ? Number(elemRect.height) : mh;
+    const scale = Math.max(ew / mw, eh / mh), renderW = mw * scale, renderH = mh * scale;
     const baseLeft = containerRect ? (elemRect.left - containerRect.left) : 0;
     const baseTop = containerRect ? (elemRect.top - containerRect.top) : 0;
     return { offsetX: baseLeft + (ew - renderW) / 2, offsetY: baseTop + (eh - renderH) / 2, renderW, renderH, scale };
@@ -59,13 +50,9 @@
   function syncCanvasDpr(canvas, ctx, cssWidth, cssHeight, dpr, options = {}) {
     if (!canvas) return 1;
     const ratio = Number(dpr) > 0 ? Number(dpr) : (window.devicePixelRatio || 1);
-    const w = Math.max(0, Number(cssWidth) || 0);
-    const h = Math.max(0, Number(cssHeight) || 0);
-    const pixelW = Math.round(w * ratio);
-    const pixelH = Math.round(h * ratio);
-    if (canvas.width !== pixelW || canvas.height !== pixelH) {
-      canvas.width = pixelW; canvas.height = pixelH;
-    }
+    const w = Math.max(0, Number(cssWidth) || 0), h = Math.max(0, Number(cssHeight) || 0);
+    const pixelW = Math.round(w * ratio), pixelH = Math.round(h * ratio);
+    if (canvas.width !== pixelW || canvas.height !== pixelH) { canvas.width = pixelW; canvas.height = pixelH; }
     if (canvas.style) {
       canvas.style.width = options?.responsive ? '' : `${w}px`;
       canvas.style.height = options?.responsive ? '' : `${h}px`;
@@ -255,32 +242,23 @@
     if (!ctx) return;
     const vis = { ...DEFAULT_VISIBILITY, ...(scene.visibility || {}) };
     const transform = scene.transform || { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 };
-    if (scene.clear !== false && scene.clearWidth && scene.clearHeight) {
-      ctx.clearRect(0, 0, scene.clearWidth, scene.clearHeight);
-    }
+    if (scene.clear !== false && scene.clearWidth && scene.clearHeight) ctx.clearRect(0, 0, scene.clearWidth, scene.clearHeight);
     if (vis.heatmap && scene.heatmap) drawHeatmapLayer(ctx, scene.heatmap, transform);
     if (vis.zones && scene.zones) drawZones(ctx, scene.zones, transform);
     if (vis.tripwires && scene.tripwires) drawTripwires(ctx, scene.tripwires, transform);
     if (Array.isArray(scene.tracks)) {
       const hoveredId = scene.hoveredTrack ? (scene.hoveredTrack.id ?? scene.hoveredTrack.track_id) : null;
-      const decluttered = vis.clutter
-        ? window.CanvasHudOverlay?.resolveDeclutteredLabels?.(scene.tracks, transform, { visibility: vis, labelPrefix: scene.labelPrefix || '', declutter: true })
-        : null;
+      const decluttered = vis.clutter ? window.CanvasHudOverlay?.resolveDeclutteredLabels?.(scene.tracks, transform, { visibility: vis, labelPrefix: scene.labelPrefix || '', declutter: true }) : null;
+      const palette = scene.palette || PALETTES[0];
       scene.tracks.forEach((track, idx) => {
-        const tid = track.id ?? track.track_id;
-        const isHovered = hoveredId != null && tid === hoveredId;
+        const isHovered = hoveredId != null && (track.id ?? track.track_id) === hoveredId;
         if (vis.bboxes || vis.track_ids || vis.dwell_timers) {
-          drawTrackBox(ctx, track, transform, {
-            visibility: vis, palette: scene.palette || PALETTES[0], labelPrefix: scene.labelPrefix || '', isHovered,
-            labelOverride: decluttered?.get?.(idx) || null,
-          });
+          drawTrackBox(ctx, track, transform, { visibility: vis, palette, labelPrefix: scene.labelPrefix || '', isHovered, labelOverride: decluttered?.get?.(idx) || null });
         }
-        if (vis.velocity) drawVelocityVector(ctx, track, transform, scene.palette || PALETTES[0]);
+        if (vis.velocity) drawVelocityVector(ctx, track, transform, palette);
       });
     }
-    if (vis.hud_bar && !window.LivePlayer?.isBurnedAnnotationMode?.()) {
-      window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
-    }
+    if (vis.hud_bar && !window.LivePlayer?.isBurnedAnnotationMode?.()) window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
   }
 
   window.UnifiedCanvasOverlay = {

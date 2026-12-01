@@ -201,8 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
       data.tripwires.forEach(tw => { totalCrossed += (tw.in_count + tw.out_count); });
       window.AnalyticsView?.updateChart(totalCrossed);
     }
-    window.TelemetryGateway?.updateKpiDisplays(data, state.tracks.length, totalCrossed);
-    window.TelemetryGateway?.updateConnectionStatus?.(data, activeCameraId);
+    window.TelemetryGateway?.updateKpiDisplays(data, state.tracks.length, totalCrossed, activeCameraId);
 
     if (data.zones) window.TelemetryGateway?.renderZones(data.zones);
     if (data.tripwires) window.TelemetryGateway?.renderTripwires(data.tripwires);

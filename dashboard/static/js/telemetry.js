@@ -143,7 +143,7 @@
     }).join('');
   }
 
-  function updateKpiDisplays(data, trackCount, totalCrossed) {
+  function updateKpiDisplays(data, trackCount, totalCrossed, fallbackCamId) {
     const headerFps = document.getElementById('header-fps-val');
     const drawerFps = document.getElementById('drawer-fps-val');
     const resBadge = document.getElementById('stream-res-badge');
@@ -161,28 +161,37 @@
     if (data.recording) {
       window.CameraRecording?.onTelemetryUpdate?.(data.recording, data.camera_id);
     }
-    updateConnectionStatus(data, data.camera_id);
+    updateConnectionStatus(data, fallbackCamId || data.camera_id);
     window.LivePlayer?.updateInferenceLagHud?.(data);
   }
 
   function _syncConnectionStatusText(txt, label) {
     if (!txt) return;
-    if (window.TextTruncationManager && label.length > 24) {
-      window.TextTruncationManager.apply(txt, {
-        fullText: label, mode: 'middle', maxLength: 24, preserveExt: false, label: 'Active Stream',
-      });
+    if (window.AppUIHelpers?.syncConnectionStatusTruncation) {
+      window.AppUIHelpers.syncConnectionStatusTruncation(txt, label, 24);
       return;
     }
-    if (window.AppUIHelpers?.clearTruncationState) {
-      window.AppUIHelpers.clearTruncationState(txt);
-    } else {
-      window.TextTruncationManager?.clear?.(txt);
-      txt.classList?.remove?.('truncate-trigger');
-      txt.removeAttribute?.('data-full-text');
-      txt.removeAttribute?.('data-truncate-label');
+    const text = String(label || '');
+    const store = txt.dataset || txt;
+    const isClipped = () => Number(txt.scrollWidth || 0) > Number(txt.clientWidth || 0) + 1;
+    if (store.lastStatusLabel === text && (store.lastStatusTruncated === '1' || !isClipped())) return;
+    if (store.lastStatusLabel !== text) txt.textContent = text;
+    if (window.TextTruncationManager && (text.length > 24 || isClipped())) {
+      window.TextTruncationManager.apply(txt, {
+        fullText: text, mode: 'middle', maxLength: 24, preserveExt: false, label: 'Active Stream',
+      });
+      store.lastStatusLabel = text;
+      store.lastStatusTruncated = '1';
+      return;
     }
-    txt.textContent = label;
-    txt.title = label;
+    window.TextTruncationManager?.clear?.(txt);
+    txt.classList?.remove?.('truncate-trigger');
+    txt.removeAttribute?.('data-full-text');
+    txt.removeAttribute?.('data-truncate-label');
+    txt.textContent = text;
+    txt.title = text;
+    store.lastStatusLabel = text;
+    store.lastStatusTruncated = '0';
   }
 
   function updateConnectionStatus(data, fallbackCamId) {

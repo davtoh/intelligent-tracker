@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-01] feat: Step 2: Live Overlays, Pause Feed, BEV/Box Alignment & UI Polish
+- **Type**: feat
+- **Summary**: Completed Session 3 Step 2 (M1-M3): unobstructed freeze-frame Pause Feed (OBS-086), unified Canvas overlay toggling and Burned-only chip scoping (OBS-055, OBS-085, OBS-087-090), live/studio BEV projection and recorded MP4 box alignment (OBS-056, OBS-057), stable connection-status truncation popovers (OBS-094), long filename dialog wrapping (OBS-050), shared ConfirmDialog destructive action guards (OBS-091), and merged stateful Record MP4 toggle (OBS-083).
+- **Files** (15):
+  - `dashboard/static/js/confirm_dialog.js`
+  - `dashboard/static/js/telemetry.js`
+  - `dashboard/static/js/app_ui_helpers.js`
+  - `dashboard/static/app.js`
+  - `dashboard/static/js/video_jobs_ui.js`
+  - `dashboard/static/css/modals.css`
+  - `dashboard/static/js/video_batch_reports.js`
+  - `dashboard/static/js/alerts_admin.js`
+  - ... (+7 more)
+- **Verification**: 43/43 targeted tests, strict surface check (0 mismatches), audit PASS (<350L), Sphinx -W PASS
+
 ## [2026-12-01] Fixed: Step 1 Milestone 3: Cross-Tab Seek, Timeline Filter Persistence, Analytics View Routing & Recording Reload
 - **Type**: Fixed
 - **Summary**: Fixed cross-tab Clip/Journey paused seek-after-load (OBS-059/067/072), preserved #timeline entity/zone filters across tab switches (OBS-060), routed Processing Analytics View notifications to exact video/run_id (OBS-096), extracted video_library_refresh.js for live recording completion reload (OBS-064), and resolved M2/M3 line-budget and E2E regressions.
@@ -126,13 +141,3 @@
   - `tests/test_debug_session.py`
   - `.agents/rules/debug-observations.md`
 - **Verification**: MPLBACKEND=Agg python -m unittest discover -s tests -p 'test_*.py' (1197 passed); verify-connector CONFORMANT; sphinx -W clean
-
-## [2026-11-26] test: CI Parity & Batch Contract Hardening (M2)
-- **Type**: test
-- **Summary**: Added POSIX/Windows avatar URL & ROI propagation tests, bounded 1.0s multiview websocket close timeout test, and isolated TestVideoJobAPI DB state.
-- **Files** (4):
-  - `.TODO/ci_parity_and_batch_contract_hardening.md`
-  - `tests/test_ci_parity_and_batch_contract.py`
-  - `tests/test_multiview_session.py`
-  - `tests/test_video_jobs.py`
-- **Verification**: MPLBACKEND=Agg python -m unittest discover tests

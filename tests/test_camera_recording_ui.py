@@ -70,7 +70,7 @@ function makeEl(tag = 'div', id = '') {
   });
   return el;
 }
-['camera-recording-bar', 'rec-status-pill', 'rec-status-dot', 'rec-status-text', 'rec-camera-badge', 'rec-elapsed-val', 'rec-frames-val', 'rec-bytes-val', 'rec-filename-val', 'btn-record-start', 'btn-record-stop', 'btn-record-options-toggle', 'btn-record-open-studio', 'rec-options-panel', 'rec-filename-input', 'rec-fps-input', 'rec-max-duration-input', 'rec-max-frames-input', 'rec-annotated-toggle', 'active-camera-select', 'multi-grid-container', 'video-wrapper', 'live-stream-img', 'video-stream-title', 'header-fps-val', 'drawer-fps-val', 'stream-res-badge', 'kpi-active-tracks', 'kpi-total-crossed'].forEach(id => {
+['camera-recording-bar', 'rec-status-pill', 'rec-status-dot', 'rec-status-text', 'rec-camera-badge', 'rec-elapsed-val', 'rec-frames-val', 'rec-bytes-val', 'rec-filename-val', 'btn-record-start', 'btn-record-options-toggle', 'btn-record-open-studio', 'rec-options-panel', 'rec-filename-input', 'rec-fps-input', 'rec-max-duration-input', 'rec-max-frames-input', 'rec-annotated-toggle', 'active-camera-select', 'multi-grid-container', 'video-wrapper', 'live-stream-img', 'video-stream-title', 'header-fps-val', 'drawer-fps-val', 'stream-res-badge', 'kpi-active-tracks', 'kpi-total-crossed'].forEach(id => {
   const el = makeEl(id.includes('select') ? 'select' : (id.startsWith('btn-') ? 'button' : 'div'), id);
   if (id === 'rec-options-panel') el.hidden = true;
   if (id === 'rec-annotated-toggle') el.checked = true;
@@ -127,7 +127,10 @@ console.log(JSON.stringify({
   firstFrames, firstBytes, statusText: byId.get('rec-status-text').textContent,
   elapsed: byId.get('rec-elapsed-val').textContent, secondFrames: byId.get('rec-frames-val').textContent,
   secondBytes: byId.get('rec-bytes-val').textContent, filename: byId.get('rec-filename-val').textContent,
-  startDisabled: byId.get('btn-record-start').disabled, stopDisabled: byId.get('btn-record-stop').disabled,
+  startDisabled: byId.get('btn-record-start').disabled,
+  startText: byId.get('btn-record-start').textContent,
+  startPressed: byId.get('btn-record-start').getAttribute('aria-pressed'),
+  startClass: byId.get('btn-record-start').className,
 }));
 """
 
@@ -189,13 +192,14 @@ class TestCameraRecordingUIPartialAndPool(unittest.TestCase):
         resp = TestClient(app).get("/")
         self.assertEqual(resp.status_code, 200)
         for token in (
-            'id="camera-recording-bar"', 'id="btn-record-start"', 'id="btn-record-stop"',
+            'id="camera-recording-bar"', 'id="btn-record-start"',
             'id="btn-record-options-toggle"', 'id="btn-record-open-studio"', 'id="rec-options-panel"',
             'id="rec-filename-input"', 'id="rec-fps-input"', 'id="rec-max-duration-input"',
             'id="rec-max-frames-input"', 'id="rec-annotated-toggle"',
             '/static/css/camera_recording.css', '/static/js/camera_recording.js',
         ):
             self.assertIn(token, resp.text)
+        self.assertNotIn('id="btn-record-stop"', resp.text)
 
     def test_camera_pool_status_row_includes_recording_dict(self):
         """build_camera_status_row exposes idle fallback and active telemetry recording status."""
@@ -248,8 +252,10 @@ class TestCameraRecordingNodeVMRuntime(unittest.TestCase):
         self.assertEqual(out["secondFrames"], "90 frames")
         self.assertEqual(out["secondBytes"], "4.0 KB")
         self.assertEqual(out["filename"], "live_clip.mp4")
-        self.assertTrue(out["startDisabled"])
-        self.assertFalse(out["stopDisabled"])
+        self.assertFalse(out["startDisabled"])
+        self.assertEqual(out["startText"], "⏹ Stop Recording")
+        self.assertEqual(out["startPressed"], "true")
+        self.assertIn("btn-danger", out["startClass"])
 
     def test_start_options_stop_and_studio_handoff(self):
         """Options toggle, start payload serialization, stop, and Video Studio handoff work end-to-end."""

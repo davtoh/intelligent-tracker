@@ -92,8 +92,14 @@
     return data;
   }
 
-  async function deleteEvent(eventId) {
+  async function deleteEvent(eventId, opts = {}) {
     if (eventId === null || eventId === undefined || eventId === '') return null;
+    if (!opts?.skipConfirm && window.ConfirmDialog?.confirm) {
+      const ok = await window.ConfirmDialog.confirm({
+        title: 'Delete Alert', message: `Delete alert #${eventId}? This cannot be undone.`, confirmLabel: 'Delete', danger: true,
+      });
+      if (!ok) return null;
+    }
     const res = await fetch(`/api/events/${encodeURIComponent(String(eventId))}`, { method: 'DELETE' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -102,7 +108,13 @@
     return data;
   }
 
-  async function clearMatchingEvents(filters = {}) {
+  async function clearMatchingEvents(filters = {}, opts = {}) {
+    if (!opts?.skipConfirm && window.ConfirmDialog?.confirm) {
+      const ok = await window.ConfirmDialog.confirm({
+        title: 'Clear Matching Alerts', message: 'Clear all alerts matching the current filters? This cannot be undone.', confirmLabel: 'Clear Alerts', danger: true,
+      });
+      if (!ok) return null;
+    }
     const payload = {};
     if (filters.camera_id) payload.camera_id = filters.camera_id;
     if (filters.severity) payload.severity = filters.severity;

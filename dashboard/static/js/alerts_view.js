@@ -283,15 +283,23 @@
 
   async function bulkDeleteSelected() {
     if (state.selectAllMatching) {
+      const ok = !window.ConfirmDialog?.confirm || await window.ConfirmDialog.confirm({
+        title: 'Clear Matching Alerts', message: 'Delete all alerts matching the current filter? This cannot be undone.', confirmLabel: 'Clear Alerts', danger: true,
+      });
+      if (!ok) return null;
       state.selectAllMatching = false;
       state.selectedIds.clear();
-      return window.AlertsAdmin?.clearMatchingEvents?.(readFiltersFromDom());
+      return window.AlertsAdmin?.clearMatchingEvents?.(readFiltersFromDom(), { skipConfirm: true });
     }
     const ids = Array.from(state.selectedIds);
     if (!ids.length) return null;
+    const ok = !window.ConfirmDialog?.confirm || await window.ConfirmDialog.confirm({
+      title: 'Delete Selected Alerts', message: `Delete ${ids.length} selected alert(s)? This cannot be undone.`, confirmLabel: 'Delete', danger: true,
+    });
+    if (!ok) return null;
     state.selectedIds.clear();
     for (const id of ids) {
-      await window.AlertsAdmin?.deleteEvent?.(id);
+      await window.AlertsAdmin?.deleteEvent?.(id, { skipConfirm: true });
     }
     return { deleted: ids.length };
   }

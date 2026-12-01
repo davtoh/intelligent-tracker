@@ -114,6 +114,34 @@
     ['data-full-text', 'data-truncate-label', 'aria-describedby', 'aria-expanded'].forEach((attr) => {
       el.removeAttribute?.(attr);
     });
+    const store = el.dataset || el;
+    delete store.lastStatusLabel;
+    delete store.lastStatusTruncated;
+  }
+
+  function syncConnectionStatusTruncation(el, label, maxLength = 24) {
+    if (!el) return;
+    const text = String(label || '');
+    const store = el.dataset || el;
+    const prevLabel = store.lastStatusLabel;
+    const prevTrunc = store.lastStatusTruncated;
+    const isVisuallyClipped = () => Number(el.scrollWidth || 0) > Number(el.clientWidth || 0) + 1;
+    if (prevLabel === text && (prevTrunc === '1' || !isVisuallyClipped())) return;
+    if (prevLabel !== text) el.textContent = text;
+    const shouldTruncate = Boolean(window.TextTruncationManager) && (text.length > maxLength || isVisuallyClipped());
+    if (shouldTruncate) {
+      window.TextTruncationManager.apply(el, {
+        fullText: text, mode: 'middle', maxLength, preserveExt: false, label: 'Active Stream',
+      });
+      store.lastStatusLabel = text;
+      store.lastStatusTruncated = '1';
+      return;
+    }
+    clearTruncationState(el);
+    el.textContent = text;
+    el.title = text;
+    store.lastStatusLabel = text;
+    store.lastStatusTruncated = '0';
   }
 
   function updateWsStatus(isOnline, activeCameraId, connStatusPill, connStatusText) {
@@ -126,15 +154,7 @@
     }
     if (connStatusText) {
       const fullText = isOnline ? `Connected (${activeCameraId})` : 'Reconnecting...';
-      if (window.TextTruncationManager && isOnline && activeCameraId && activeCameraId.length > 14) {
-        window.TextTruncationManager.apply(connStatusText, {
-          fullText, mode: 'middle', maxLength: 24, preserveExt: false, label: 'Active Stream',
-        });
-      } else {
-        clearTruncationState(connStatusText);
-        connStatusText.textContent = fullText;
-        connStatusText.title = fullText;
-      }
+      syncConnectionStatusTruncation(connStatusText, fullText, 24);
     }
   }
 
@@ -144,6 +164,7 @@
     showToast,
     syncAlertBadges,
     clearTruncationState,
+    syncConnectionStatusTruncation,
     bindDrawerActionButtons,
     bindDrawerAndBackup,
     updateWsStatus,
