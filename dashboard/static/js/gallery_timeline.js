@@ -149,10 +149,14 @@
       ]);
       const [entities, zones] = await Promise.all([entRes.json(), zoneRes.json()]);
       const sources = srcRes && typeof srcRes.json === 'function' ? await srcRes.json().catch(() => []) : [];
+      const prevEnt = timelineSelectEntity.value;
+      const prevZone = timelineSelectZone.value;
       timelineSelectEntity.innerHTML = '<option value="">All Entities</option>' +
         (Array.isArray(entities) ? entities : []).map(e => `<option value="${e.id}">${escapeHtml(e.name)} (${escapeHtml(e.category)})</option>`).join('');
+      if (prevEnt) timelineSelectEntity.value = prevEnt;
       timelineSelectZone.innerHTML = '<option value="">All Zones</option>' +
         (Array.isArray(zones) ? zones : []).map(z => `<option value="${escapeHtml(z.name)}">${escapeHtml(z.name)}</option>`).join('');
+      if (prevZone) timelineSelectZone.value = prevZone;
       if (timelineSelectSource) {
         const prevSrc = timelineSelectSource.value;
         timelineSelectSource.innerHTML = '<option value="">All Sources</option>' +

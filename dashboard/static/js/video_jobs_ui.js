@@ -174,11 +174,40 @@
     });
   }
 
+  function navigateToJobVideo(filename, runId = '') {
+    if (!filename) return false;
+    const targetFn = window.VideoLibrary?.getPairedH264?.(filename) || filename;
+    if (typeof window.App?.navigate === 'function') {
+      const ref = { kind: 'video', videoFilename: targetFn };
+      if (runId) ref.runId = String(runId);
+      window.App.navigate('tab-videos', ref);
+      return true;
+    }
+    window.switchTab?.('tab-videos');
+    window.dispatchEvent(new CustomEvent('video-select-request', {
+      detail: { filename: targetFn, ...(runId ? { runId: String(runId) } : {}) },
+    }));
+    return true;
+  }
+
+  function pickTargetBackgroundJob(activeJobs, currentViewedFilename) {
+    const bgJobs = activeJobs.filter((j) => j && j.filename && j.filename !== currentViewedFilename);
+    if (bgJobs.length === 0) return { job: null, extraCount: 0 };
+    const sorted = [...bgJobs].sort((a, b) => {
+      const ta = Number(a.updated_at || a.started_at || a.created_at || 0);
+      const tb = Number(b.updated_at || b.started_at || b.created_at || 0);
+      return tb - ta;
+    });
+    const hasTimestamps = bgJobs.some((j) => Number(j.updated_at || j.started_at || j.created_at || 0) > 0);
+    const chosen = hasTimestamps ? sorted[0] : bgJobs[bgJobs.length - 1];
+    return { job: chosen, extraCount: Math.max(0, bgJobs.length - 1) };
+  }
+
   function updateBackgroundPill(client) {
     const activeJobs = client.getAllActiveJobs();
     syncDrawerJobsBadge(activeJobs.length);
     let pill = document.getElementById('background-video-job-pill');
-    const backgroundJob = activeJobs.find((j) => j.filename !== client.currentViewedFilename);
+    const { job: backgroundJob, extraCount } = pickTargetBackgroundJob(activeJobs, client.currentViewedFilename);
     if (!backgroundJob) { if (pill) pill.style.display = 'none'; return; }
 
     if (!pill) {
@@ -197,10 +226,15 @@
 
     const type = backgroundJob.job_type === 'transcode' ? 'Transcoding' : 'Indexing';
     const pct = (backgroundJob.progress || 0).toFixed(0);
+    const moreLabel = extraCount > 0 ? ` (+${extraCount} more)` : '';
+    const targetRunId = backgroundJob.result?.run_id || backgroundJob.run_id || '';
     pill.style.display = 'flex';
-    pill.innerHTML = `<span>⏳ <strong>${escapeHtml(backgroundJob.filename)}</strong> (${type} ${pct}%)</span><button class="btn btn-xs btn-primary btn-view-background-job" style="min-height: 26px; padding: 2px 8px; font-size: 0.75rem; cursor: pointer;">View</button>`;
-    pill.querySelector('.btn-view-background-job')?.addEventListener('click', () => {
-      window.dispatchEvent(new CustomEvent('video-select-request', { detail: { filename: backgroundJob.filename } }));
+    pill.innerHTML = `<span>⏳ <strong>${escapeHtml(backgroundJob.filename)}</strong> (${type} ${pct}%)${escapeHtml(moreLabel)}</span><button type="button" class="btn btn-xs btn-primary btn-view-background-job" data-filename="${escapeHtml(backgroundJob.filename)}" data-run-id="${escapeHtml(targetRunId)}" style="min-height: 26px; padding: 2px 8px; font-size: 0.75rem; cursor: pointer;">View</button>`;
+    const viewBtn = pill.querySelector('.btn-view-background-job');
+    viewBtn?.addEventListener('click', () => {
+      const fn = viewBtn.getAttribute('data-filename') || backgroundJob.filename;
+      const runId = viewBtn.getAttribute('data-run-id') || targetRunId;
+      navigateToJobVideo(fn, runId);
     });
   }
 
@@ -212,5 +246,6 @@
     syncActiveJobUI,
     updateSidebarCards,
     updateBackgroundPill,
+    navigateToJobVideo,
   };
 })();

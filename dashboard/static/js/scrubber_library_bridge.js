@@ -148,16 +148,17 @@
     });
   }
 
-  async function loadVideosList({ videoFilesList, getCurrentFilename, loadVideoIntoPlayer, reloadList }) {
-    if (!videoFilesList) return;
+  async function loadVideosList({ videoFilesList, getCurrentFilename, loadVideoIntoPlayer, reloadList, forceRefresh = false, skipAutoLoad = false }) {
+    if (!videoFilesList) return [];
     try {
-      const resp = await fetch('/api/videos');
+      const url = forceRefresh ? `/api/videos?t=${Date.now()}` : '/api/videos';
+      const resp = await fetch(url);
       const files = await resp.json();
 
       if (!files || files.length === 0) {
         window.VideoLibrary?.registerVideos?.([]);
         videoFilesList.innerHTML = '<div class="empty-state">No uploaded recordings found. Upload an MP4 or MKV recording to scrub and analyze.</div>';
-        return;
+        return [];
       }
 
       const activeFilename = getCurrentFilename();
@@ -167,7 +168,7 @@
       window.VideoLibrary?.setActiveVideoCard?.(activeFilename);
       window.VideoJobClient?.updateSidebarCards();
 
-      if (!activeFilename && files.length > 0) {
+      if (!activeFilename && !skipAutoLoad && !pendingSeek && files.length > 0) {
         const preferred = files.find(f => f.web_compatible) || files[0];
         if (isVideosTabActive()) {
           deferredVideoSelection = null;
@@ -178,13 +179,46 @@
           deferredVideoSelection = { preferred, loadVideoIntoPlayer };
         }
       }
+      return files;
     } catch (e) {
       console.warn('Could not load videos list:', e);
+      return [];
     }
   }
 
   let pendingSeek = null;
   let boundPlayerForSeek = null;
+
+  function hasPendingSeek(filename) {
+    if (!pendingSeek) return false;
+    if (!filename) return true;
+    return pendingSeek.filename === filename || window.VideoLibrary?.getPairedH264?.(pendingSeek.filename) === filename;
+  }
+
+  function clearPendingSeek() {
+    pendingSeek = null;
+  }
+
+  function isVideoMetadataReady(videoPlayer) {
+    if (!videoPlayer) return false;
+    const dur = Number(videoPlayer.duration);
+    if (Number.isFinite(dur) && dur > 0) return true;
+    return Number(videoPlayer.readyState) >= 1 && Number.isFinite(dur) && dur >= 0;
+  }
+
+  function performPausedSeek(videoPlayer, offsetSec, updateTimeline) {
+    const dur = Number(videoPlayer.duration);
+    const target = Number.isFinite(dur) && dur > 0
+      ? Math.max(0, Math.min(dur, Number(offsetSec) || 0))
+      : Math.max(0, Number(offsetSec) || 0);
+    try { videoPlayer.pause?.(); } catch (_e) { /* ignore pause errors */ }
+    const btnPlayPause = typeof document !== 'undefined' ? document.getElementById?.('btn-play-pause') : null;
+    if (btnPlayPause) btnPlayPause.textContent = '▶ Play';
+    videoPlayer.currentTime = target;
+    updateTimeline?.(true);
+    window.ScrubberOverlay?.render?.();
+    return target;
+  }
 
   async function refreshTimelineTicks(filename, durationSec) {
     if (!filename || !Number.isFinite(durationSec) || durationSec <= 0) return;
@@ -207,33 +241,51 @@
   function applyPendingSeek(videoPlayer, getCurrentFilename, updateTimeline) {
     if (!pendingSeek || !videoPlayer) return false;
     const current = getCurrentFilename?.();
-    if (current && pendingSeek.filename !== current) return false;
-    const dur = Number(videoPlayer.duration);
-    if (!Number.isFinite(dur) || dur <= 0) return false;
-    videoPlayer.currentTime = Math.max(0, Math.min(dur, Number(pendingSeek.offsetSec) || 0));
+    const paired = window.VideoLibrary?.getPairedH264?.(pendingSeek.filename);
+    if (current && pendingSeek.filename !== current && paired !== current) return false;
+    if (!isVideoMetadataReady(videoPlayer)) return false;
+    const req = pendingSeek;
     pendingSeek = null;
-    updateTimeline?.(true);
-    window.ScrubberOverlay?.render?.();
+    performPausedSeek(videoPlayer, req.offsetSec, updateTimeline);
+    if (req.runId) window.ScrubberOverlay?.loadDetections?.(current || req.filename, req.runId);
     return true;
   }
 
-  function handleSeekRequest(e, context = {}) {
-    const fn = e?.detail?.filename;
-    const offsetSec = Math.max(0, Number(e?.detail?.offsetSec) || 0);
-    if (!fn) return false;
-    const { getCurrentFilename, videoPlayer, loadVideoIntoPlayer, updateTimeline } = context;
-    if (videoPlayer && boundPlayerForSeek !== videoPlayer) {
-      boundPlayerForSeek = videoPlayer;
-      videoPlayer.addEventListener('loadedmetadata', () => { applyPendingSeek(videoPlayer, getCurrentFilename, updateTimeline); refreshTimelineTicks(getCurrentFilename?.(), videoPlayer.duration); });
-    }
-    if (getCurrentFilename?.() === fn && videoPlayer && Number.isFinite(videoPlayer.duration) && videoPlayer.duration > 0) {
-      videoPlayer.currentTime = Math.max(0, Math.min(videoPlayer.duration, offsetSec));
+  function bindSeekListeners(videoPlayer, getCurrentFilename, updateTimeline) {
+    if (!videoPlayer || boundPlayerForSeek === videoPlayer) return;
+    boundPlayerForSeek = videoPlayer;
+    const onReady = () => {
+      applyPendingSeek(videoPlayer, getCurrentFilename, updateTimeline);
+      refreshTimelineTicks(getCurrentFilename?.(), videoPlayer.duration);
+    };
+    videoPlayer.addEventListener('loadedmetadata', onReady);
+    videoPlayer.addEventListener('canplay', () => applyPendingSeek(videoPlayer, getCurrentFilename, updateTimeline));
+    videoPlayer.addEventListener('seeked', () => {
       updateTimeline?.(true);
       window.ScrubberOverlay?.render?.();
+    });
+  }
+
+  function handleSeekRequest(e, context = {}) {
+    const rawFn = e?.detail?.filename;
+    const fn = window.VideoLibrary?.getPairedH264?.(rawFn) || rawFn;
+    const offsetSec = Math.max(0, Number(e?.detail?.offsetSec) || 0);
+    const runId = e?.detail?.runId || '';
+    if (!fn) return false;
+    const { getCurrentFilename, videoPlayer, loadVideoIntoPlayer, updateTimeline } = context;
+    bindSeekListeners(videoPlayer, getCurrentFilename, updateTimeline);
+    const current = getCurrentFilename?.();
+    const isSameVideo = Boolean(current && (current === fn || current === rawFn));
+    if (isSameVideo && isVideoMetadataReady(videoPlayer)) {
+      pendingSeek = null;
+      performPausedSeek(videoPlayer, offsetSec, updateTimeline);
+      if (runId) window.ScrubberOverlay?.loadDetections?.(current, runId);
       return true;
     }
-    pendingSeek = { filename: fn, offsetSec };
-    const cardBtn = document.querySelector(`.video-file-card[data-file="${CSS.escape(fn)}"] .btn-select-video`);
+    pendingSeek = { filename: fn, offsetSec, runId };
+    if (isSameVideo) return true;
+    const cardBtn = document.querySelector(`.video-file-card[data-file="${CSS.escape(fn)}"] .btn-select-video`)
+      || (rawFn && rawFn !== fn ? document.querySelector(`.video-file-card[data-file="${CSS.escape(rawFn)}"] .btn-select-video`) : null);
     if (cardBtn) cardBtn.click();
     else if (typeof loadVideoIntoPlayer === 'function') loadVideoIntoPlayer(`/videos/${encodeURIComponent(fn)}`, fn, true, 'h264');
     return true;
@@ -265,7 +317,8 @@
   window.ScrubberLibraryBridge = {
     updateLoadedTitle, handlePlayerError, syncLoadedVideoUI,
     bindVideoCardActions, loadVideosList, refreshTimelineTicks,
-    applyPendingSeek, handleSeekRequest, isVideosTabActive, flushDeferredVideoLoad,
+    applyPendingSeek, handleSeekRequest, hasPendingSeek, clearPendingSeek,
+    isVideosTabActive, flushDeferredVideoLoad,
   };
 })();
 

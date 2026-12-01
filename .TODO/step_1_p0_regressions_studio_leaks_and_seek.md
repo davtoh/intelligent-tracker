@@ -53,11 +53,11 @@
 
 ---
 
-## Milestone 3: Cross-Tab Seek, `#timeline` Filter Persistence, Analytics Toast Routing & Active Recording Reload *(Deferred to Next Turn / Milestone)*
+## Milestone 3: Cross-Tab Seek, `#timeline` Filter Persistence, Analytics Toast Routing & Active Recording Reload
 
-- [ ] **Scope**:
-  - Fix `SourceRef` / `#videos` seek-after-load sequencing (`loadedmetadata` / readyState retry) so `#timeline` `Clip` and `#journey` hop buttons seek and pause cleanly at `media_offset_sec` (`OBS-059`, `OBS-067`, `OBS-072`).
-  - Preserve `#timeline` search query and filter state across tab navigation, clearing only on explicit Reset (`OBS-060`).
-  - Route Processing Analytics notification `"View"` clicks to the specific `job.video_filename` / `run_id` rather than the first list entry (`OBS-096`).
-  - Refresh `#videos` recording status and video player source via extracted helper (never expanding `471L` `video_library.js`) when a live recording completes (`OBS-064`).
-- [ ] **Target Files**: `dashboard/static/js/source_ref.js`, `dashboard/static/js/video_library_refresh.js` (or similar extracted helper alongside `dashboard/static/js/video_library.js`), `dashboard/static/js/scrubber_overlay.js`, `dashboard/static/js/gallery_timeline.js`, `dashboard/static/js/journey_view.js`, `dashboard/static/js/video_jobs_ui.js`, `tests/test_step1_session3_seek_and_routing.py`.
+- [x] **Scope**:
+  - [x] Fix `SourceRef` / `#videos` seek-after-load sequencing (`loadedmetadata` / readyState retry) so `#timeline` `Clip` and `#journey` hop buttons seek and pause cleanly at `media_offset_sec` (`OBS-059`, `OBS-067`, `OBS-072`).
+  - [x] Preserve `#timeline` search query and filter state across tab navigation, clearing only on explicit Reset (`OBS-060`).
+  - [x] Route Processing Analytics notification `"View"` clicks to the specific `job.video_filename` / `run_id` rather than the first list entry (`OBS-096`).
+  - [x] Refresh `#videos` recording status and video player source via extracted helper (never expanding `471L` `video_library.js`) when a live recording completes (`OBS-064`).
+- [x] **Target Files**: `dashboard/static/js/source_ref.js`, `dashboard/static/js/video_library_refresh.js` (or similar extracted helper alongside `dashboard/static/js/video_library.js`), `dashboard/static/js/scrubber_overlay.js`, `dashboard/static/js/gallery_timeline.js`, `dashboard/static/js/journey_view.js`, `dashboard/static/js/video_jobs_ui.js`, `tests/test_step1_session3_seek_and_routing.py`.

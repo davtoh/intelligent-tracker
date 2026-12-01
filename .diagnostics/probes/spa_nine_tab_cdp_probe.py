@@ -58,7 +58,7 @@ def _seed_spa_env(tmp: Path) -> tuple[str, str, str, Path, bytes]:
     cfg_path = tmp / "cameras.json"
     cfg_path.write_text(json.dumps([
         {"id": "cam_short", "name": "Cam1", "source": str(rec_mp4), "enabled": True},
-        {"id": "cam_long", "name": "Warehouse North-East Loading Dock Entrance Camera 02", "source": "1", "enabled": False},
+        {"id": "cam_long", "name": "Warehouse North-East Loading Dock Entrance Camera 02", "source": "nonexistent_offline_cam.mp4", "enabled": True},
         {"id": "usb_2", "name": "USB Cam 2", "source": "2", "enabled": False},
     ]), encoding="utf-8")
     scen_path = tmp / "scenarios.yaml"

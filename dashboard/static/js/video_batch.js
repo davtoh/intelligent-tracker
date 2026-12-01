@@ -258,7 +258,15 @@
     const { type, data: job } = e.detail || {};
     if (!job || job.job_type !== 'analytics') return;
     if (type === 'job-finished') invalidateCachedReports(job.filename);
-    if (job.filename !== currentBatchFilename) return;
+    if (job.filename !== currentBatchFilename) {
+      if (type === 'job-finished' && job.status === 'completed') {
+        const completedRunId = job.result?.run_id || '';
+        window.showToast?.('Analytics Complete', job.filename, 'success', 'View', () => {
+          window.VideoJobUI?.navigateToJobVideo?.(job.filename, completedRunId);
+        });
+      }
+      return;
+    }
 
     const btn = document.getElementById('btn-video-analyze');
     const container = document.getElementById('video-batch-report-container');

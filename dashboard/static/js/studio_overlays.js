@@ -18,18 +18,11 @@
   ];
 
   function escapeHtml(str) {
-    if (str == null) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return str == null ? '' : String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function resolveLiveTargetCamera() {
-    return window.App?.getActiveCameraId?.()
-      || document.getElementById('active-camera-select')?.value
-      || null;
+    return window.App?.getActiveCameraId?.() || document.getElementById('active-camera-select')?.value || null;
   }
 
   async function ensureLiveScenario(camId) {
@@ -41,9 +34,7 @@
       const data = await res.json();
       _liveScenario = { cameraId: camId, homography: data.homography || null, zones: data.zones || [] };
       const pip = document.getElementById('live-bev-pip-canvas');
-      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) {
-        window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId);
-      }
+      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId);
     } catch (err) {
       console.warn('Failed loading live BEV scenario:', err);
     } finally {
@@ -57,26 +48,15 @@
     pip.hidden = !enabled;
     if (!enabled) return;
     const camId = resolveLiveTargetCamera();
-    if (!camId) {
-      window.BEVMinimap?.render(pip, null, [], null);
-      return;
-    }
-    if (_liveScenario.cameraId === camId) {
-      window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId);
-      return;
-    }
+    if (!camId) { window.BEVMinimap?.render(pip, null, [], null); return; }
+    if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId); return; }
     const state = _getState();
-    if (state.activeCamera && state.activeCamera === camId) {
-      window.BEVMinimap?.render(pip, state.homography, state.zones, camId);
-      return;
-    }
+    if (state.activeCamera && state.activeCamera === camId) { window.BEVMinimap?.render(pip, state.homography, state.zones, camId); return; }
     window.BEVMinimap?.render(pip, null, [], camId);
     ensureLiveScenario(camId);
   }
 
-  function init(getState) {
-    _getState = getState;
-  }
+  function init(getState) { _getState = getState; }
 
   async function loadCameraOverlays(cameraId) {
     if (!cameraId) return;
@@ -84,9 +64,7 @@
     try {
       const res = await fetch(`/api/cameras/${encodeURIComponent(cameraId)}/overlays`);
       if (res.ok) {
-        const data = await res.json();
-        state.overlays = state.overlays || {};
-        Object.assign(state.overlays, data);
+        state.overlays = Object.assign(state.overlays || {}, await res.json());
         updateOverlayCheckboxes();
       }
     } catch (err) {
@@ -96,20 +74,16 @@
 
   async function updateOverlays(updates) {
     const state = _getState();
-    state.overlays = state.overlays || {};
-    Object.assign(state.overlays, updates);
-    updateOverlayCheckboxes();
+    state.overlays = Object.assign(state.overlays || {}, updates);
     const targetCam = resolveLiveTargetCamera();
-    if (!targetCam) return;
-    try {
-      await fetch(`/api/cameras/${encodeURIComponent(targetCam)}/overlays`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
-    } catch (err) {
-      console.warn('Error saving overlays:', err);
-    }
+    const savePromise = targetCam
+      ? fetch(`/api/cameras/${encodeURIComponent(targetCam)}/overlays`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates),
+      })
+      : null;
+    updateOverlayCheckboxes();
+    if (!savePromise) return;
+    try { await savePromise; } catch (err) { console.warn('Error saving overlays:', err); }
   }
 
   function updateOverlayCheckboxes() {

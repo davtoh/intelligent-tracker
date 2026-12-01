@@ -134,8 +134,11 @@
       selectTabPolicy.addEventListener('change', (e) => { tabPolicy = e.target.value; localStorage.setItem('intelligent_tracker_tab_policy', tabPolicy); });
     }
     window.addEventListener('video-select-request', (e) => {
-      const fn = e.detail?.filename;
-      if (fn) document.querySelector(`.video-file-card[data-file="${CSS.escape(fn)}"]`)?.querySelector('.btn-select-video')?.click();
+      const fn = e.detail?.filename, runId = e.detail?.runId || '';
+      if (!fn) return;
+      const cardBtn = document.querySelector(`.video-file-card[data-file="${CSS.escape(fn)}"]`)?.querySelector('.btn-select-video');
+      if (cardBtn) cardBtn.click(); else loadVideoIntoPlayer(`/videos/${encodeURIComponent(fn)}`, fn, true, 'h264');
+      if (runId) window.ScrubberOverlay?.loadDetections?.(fn, runId);
     });
     window.addEventListener('video-seek-request', (e) => window.ScrubberLibraryBridge?.handleSeekRequest?.(e, { getCurrentFilename: () => currentVideoFilename, videoPlayer, loadVideoIntoPlayer, updateTimeline }));
     if (btnUploadVideo && videoFileInput) {
@@ -159,13 +162,8 @@
     window.ScrubberLibraryBridge?.handlePlayerError(videoPlayer, currentVideoFilename, loadVideosList);
   }
 
-  async function loadVideosList() {
-    await window.ScrubberLibraryBridge?.loadVideosList({
-      videoFilesList,
-      getCurrentFilename: () => currentVideoFilename,
-      loadVideoIntoPlayer,
-      reloadList: loadVideosList,
-    });
+  async function loadVideosList(options = {}) {
+    return window.ScrubberLibraryBridge?.loadVideosList({ videoFilesList, getCurrentFilename: () => currentVideoFilename, loadVideoIntoPlayer, reloadList: loadVideosList, ...options });
   }
 
   function loadVideoIntoPlayer(url, filename, isWebCompatible, codec, options = {}) {
@@ -242,6 +240,10 @@
       window.VideoBatch?.restoreReportForFile(currentVideoFilename);
       window.ScrubberOverlay?.loadDetections(currentVideoFilename);
     }
+    if (window.ScrubberLibraryBridge?.hasPendingSeek?.(currentVideoFilename)) {
+      wasPlayingBeforeTabSwitch = false;
+      return;
+    }
     if (policy === 'reset') {
       videoPlayer.currentTime = 0;
       if (timelineSlider) timelineSlider.value = 0;
@@ -278,6 +280,10 @@
     const policy = getActiveTabPolicy();
     const restore = pendingPlaybackRestore;
     pendingPlaybackRestore = null;
+    if (window.ScrubberLibraryBridge?.hasPendingSeek?.(currentVideoFilename)) {
+      window.ScrubberLibraryBridge.applyPendingSeek(videoPlayer, () => currentVideoFilename, updateTimeline);
+      return;
+    }
     getPlaybackStore()?.applyMetadataRestore(
       videoPlayer,
       timelineSlider,
@@ -304,6 +310,8 @@
     init,
     loadVideosList,
     loadVideoIntoPlayer,
+    getCurrentFilename: () => currentVideoFilename,
+    getVideoPlayer: () => videoPlayer,
     onTabLeave,
     onTabEnter,
     getTabPolicy: () => getActiveTabPolicy(),

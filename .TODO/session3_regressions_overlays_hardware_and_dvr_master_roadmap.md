@@ -8,17 +8,17 @@
 ---
 
 ## Step 1: P0 Regressions, Cross-Tab Studio<->Live Leaks & Deep-Link Seeking *(Active)*
-- [ ] **Child Plan**: `.TODO/step_1_p0_regressions_studio_leaks_and_seek.md` (`--parent session3_regressions_overlays_hardware_and_dvr_master_roadmap --milestone 1`).
-- [ ] **Goal**: Restore `#review` thumbnail previews (`OBS-071` regressed after `2d12060cf67026f689cabe66c39f07cdd8109b66`), `#gallery` newly enrolled ROI avatars (`OBS-095`), and `#timeline` sighting ROI crops (`OBS-058`); isolate `#studio` and `#live` channels, overlays, and recording dropdown state (`OBS-061`, `OBS-066`, `OBS-092`, `OBS-093`); and restore Clip/hop `media_offset_sec` seeking, `#timeline` filter retention across tab navigation, Processing Analytics toast target routing, and live recording reload in `#videos` (`OBS-059`, `OBS-060`, `OBS-064`, `OBS-067`, `OBS-072`, `OBS-096`).
-- [ ] **Verifier**:
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" audit --path dashboard/static/review_and_rsac.js dashboard/static/js/universal_enrollment.js dashboard/static/js/gallery_timeline.js dashboard/static/studio.js dashboard/static/js/studio_media.js dashboard/static/js/studio_canvas.js dashboard/static/js/active_source_context.js dashboard/static/js/source_ref.js dashboard/static/js/scrubber_overlay.js dashboard/static/js/journey_view.js --max-lines 350 --max-fn-lines 40`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" tests tests/test_step1_session3_regressions.py tests/test_step1_session3_studio_isolation.py tests/test_step1_session3_seek_and_routing.py`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run deep_link_navigation_probe`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run sightings_provenance_probe`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run reversible_review_and_minimap_probe`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run video_studio_contract_probe`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" surface --verify --strict`
-- [ ] **Review Gate**: Fresh reviewer inspects diff, modularity audit (`video_library.js` not expanded beyond baseline; touched JS modules `<= 350L`), and tests/probes before marking Step 1 complete and planning Step 2.
+- [x] **Child Plan**: `.TODO/step_1_p0_regressions_studio_leaks_and_seek.md` (`--parent session3_regressions_overlays_hardware_and_dvr_master_roadmap --milestone 1`).
+- [x] **Goal**: Restore `#review` thumbnail previews (`OBS-071` regressed after `2d12060cf67026f689cabe66c39f07cdd8109b66`), `#gallery` newly enrolled ROI avatars (`OBS-095`), and `#timeline` sighting ROI crops (`OBS-058`); isolate `#studio` and `#live` channels, overlays, and recording dropdown state (`OBS-061`, `OBS-066`, `OBS-092`, `OBS-093`); and restore Clip/hop `media_offset_sec` seeking, `#timeline` filter retention across tab navigation, Processing Analytics toast target routing, and live recording reload in `#videos` (`OBS-059`, `OBS-060`, `OBS-064`, `OBS-067`, `OBS-072`, `OBS-096`).
+- [x] **Verifier**:
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" audit --path dashboard/static/review_and_rsac.js dashboard/static/js/universal_enrollment.js dashboard/static/js/gallery_timeline.js dashboard/static/studio.js dashboard/static/js/studio_media.js dashboard/static/js/studio_canvas.js dashboard/static/js/active_source_context.js dashboard/static/js/source_ref.js dashboard/static/js/scrubber_overlay.js dashboard/static/js/journey_view.js --max-lines 350 --max-fn-lines 40`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" tests tests/test_step1_session3_regressions.py tests/test_step1_session3_studio_isolation.py tests/test_step1_session3_seek_and_routing.py`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run deep_link_navigation_probe`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run sightings_provenance_probe`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run reversible_review_and_minimap_probe`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run video_studio_contract_probe`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" surface --verify --strict`
+- [x] **Review Gate**: Fresh reviewer inspects diff, modularity audit (`video_library.js` not expanded beyond baseline; touched JS modules `<= 350L`), and tests/probes before marking Step 1 complete and planning Step 2.
 
 ---
 

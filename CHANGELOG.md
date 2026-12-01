@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-01] Fixed: Step 1 Milestone 3: Cross-Tab Seek, Timeline Filter Persistence, Analytics View Routing & Recording Reload
+- **Type**: Fixed
+- **Summary**: Fixed cross-tab Clip/Journey paused seek-after-load (OBS-059/067/072), preserved #timeline entity/zone filters across tab switches (OBS-060), routed Processing Analytics View notifications to exact video/run_id (OBS-096), extracted video_library_refresh.js for live recording completion reload (OBS-064), and resolved M2/M3 line-budget and E2E regressions.
+- **Files** (17):
+  - `.TODO/session3_regressions_overlays_hardware_and_dvr_master_roadmap.md`
+  - `.TODO/step_1_p0_regressions_studio_leaks_and_seek.md`
+  - `.diagnostics/probes/spa_nine_tab_cdp_probe.py`
+  - `dashboard/static/app.js`
+  - `dashboard/static/js/app_navigation.js`
+  - `dashboard/static/js/camera_recording.js`
+  - `dashboard/static/js/gallery_timeline.js`
+  - `dashboard/static/js/scrubber_library_bridge.js`
+  - ... (+9 more)
+- **Verification**: 1307/1307 full unittest discover tests OK; 0 surface mismatches; 0 audit defects
+
 ## [2026-11-28] feat: Step 4: Review Queue Pagination/Triage, Filtered Historical Heatmaps & AST Guard
 - **Type**: feat
 - **Summary**: Completed Step 4 of tracking_studio_alerts_and_recording_parity_master_roadmap: paginated/filtered #review queue with real DB total_pending badges, bulk-dismiss, and toast deep-linking (OBS-043, OBS-048); filtered historical DB heatmaps in #analytics (OBS-023); METHOD_KWARG_MISMATCH AST guard in system-diagnostics (fixing real kwarg bugs in entity_tagger.py and video_scenario_reeval_service.py).
@@ -121,31 +136,3 @@
   - `tests/test_multiview_session.py`
   - `tests/test_video_jobs.py`
 - **Verification**: MPLBACKEND=Agg python -m unittest discover tests
-
-## [2026-11-25] feat: Step 4: Reversible Review Audit & Studio / Analytics / Alerts UX
-- **Type**: feat
-- **Summary**: Complete Step 4 (review_decisions v5 audit/undo, recurring unknown queueing, Studio minimap zoom/BEV quad, Journey/Analytics/Snapshot overlay isolation) and close integration_seams_entity_persistence_master_roadmap
-- **Files** (13):
-  - `AGENTS.md`
-  - `dashboard/services/multiview/limits.py`
-  - `dashboard/static/app.js`
-  - `dashboard/static/js/scrubber_timeline_slider.js`
-  - `docs/architecture/CURRENT_ARCHITECTURE.md`
-  - `intelligent_tracker/homography.py`
-  - `intelligent_tracker/matching/gallery.py`
-  - `intelligent_tracker/matching/learned_class_matcher.py`
-  - ... (+5 more)
-
-## [2026-11-25] feat: Step 2: Unified SourceRef Provenance, ActiveSourceContext & Media Freeze Controls
-- **Type**: feat
-- **Summary**: Implemented canonical SourceRef provenance, world_timeline_events run_id migration, ActiveSourceContext cross-tab sync, #studio and Enrollment /freeze_frame controls, and #journey/#review deep-link jump buttons.
-- **Files** (9):
-  - `.diagnostics/probes/deep_link_navigation_probe.py`
-  - `.diagnostics/probes/spa_nine_tab_sweep.js`
-  - `dashboard/static/js/enrollment_stage_controller.js`
-  - `dashboard/static/js/journey_search.js`
-  - `dashboard/static/js/universal_enrollment.js`
-  - `dashboard/static/js/video_timeline_links.js`
-  - `dashboard/static/partials/modals/entity_modals.html`
-  - `dashboard/static/review_and_rsac.js`
-  - ... (+1 more)

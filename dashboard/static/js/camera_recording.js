@@ -133,14 +133,9 @@
     const key = `${status.camera_id}:${status.recording_id || status.filename}`;
     if (notifiedCompletions.has(key)) return;
     notifiedCompletions.add(key);
-    window.VideoScrubber?.loadVideosList?.();
-    window.showToast?.(
-      'Recording Saved',
-      `${status.filename} (${formatBytes(status.size_bytes)})`,
-      'success',
-      'Open in Video Studio',
-      () => openInVideoStudio(status.filename)
-    );
+    window.dispatchEvent(new CustomEvent('video-recording-completed', { detail: { filename: status.filename, cameraId: status.camera_id, status: status.status } }));
+    if (!window.VideoLibraryRefresh) window.VideoScrubber?.loadVideosList?.();
+    window.showToast?.('Recording Saved', `${status.filename} (${formatBytes(status.size_bytes)})`, 'success', 'Open in Video Studio', () => openInVideoStudio(status.filename));
   }
 
   function pollActiveRecordings() {
