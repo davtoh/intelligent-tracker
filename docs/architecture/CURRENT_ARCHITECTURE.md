@@ -1,13 +1,10 @@
 # Intelligent Tracker — Current Architecture & Alignment Audit
 
-> **Snapshot Basis**: Branch `feature/debug-session-applications` (`HEAD` `251471c`, post-`runtime_ux_and_reid_parity_master_roadmap` completion; `OBS-001`–`OBS-019` resolved; `26` new observations `OBS-023`–`OBS-048` + `DBG-01`–`DBG-04` triaged).
+> **Snapshot Basis**: Branch `feature/debug-session-3-applications` (`HEAD` `71797f7`, post-`tracking_studio_alerts_and_recording_parity_master_roadmap` `100% COMPLETED`; `49` new Session 3 HUD observations compiled into `.TODO/session3_regressions_overlays_hardware_and_dvr_master_roadmap.md` (`45` product `OBS-034`, `OBS-049`–`050`, `OBS-055`–`096` + `3` active traces `TRC-015`, `TRC-017`, `TRC-018`) and `.TODO/debug_hud_ux_refinements_backlog.md` (`4` DevTools HUD items `OBS-051`–`054`)).
 > **Measured Static & Test Baseline**:
-> - `diagnose.py arch-map` = `432` source files, `80,711` lines, `154` API routes across 21 routers + `dashboard/app.py`; `0` upward imports from `intelligent_tracker/` to `dashboard/` or `scripts/`; `0` CSS `!important`; `0` unused imports; `1` hard overrun (`high_objects.py` `523L`), `4` WARN files (`video_library.js` `471L`, `interactive.py` `451L`, `scripts/cdp_inspect.py` `436L`, `intelligent_tracker/rsac.py` `402L`), `56` functions `> 40L`. (`app.js`, `routers/rsac.py`, and `dependencies.py` are now all `< 350L`.)
-> - `diagnose.py surface --verify --strict` = `0` mismatches (`442` IDs, `32` selects, `915` globals, `154` routes).
-> - `diagnose.py scan` = `0` active defects (`118` resolved).
-> - `diagnose.py audit` = `mypy`: `163` (`intelligent_tracker`) + `121` (`dashboard`) + `1` (`scripts`); `ruff`: `58` + `6` + `2`.
-> - Workspace probes (`brief --run-probes`): `12/13` passing (`alerts_store_probe`, `cold_boot_world_probe`, `deep_link_navigation_probe`, `effective_config_probe`, `multiview_grid_wake_probe`, `replay_pipeline_probe`, `reversible_review_and_minimap_probe`, `sightings_provenance_probe`, `spa_nine_tab_cdp_probe`, `studio_drag_put_probe`, `video_studio_contract_probe`, `camera_hardware`); `debug_session` = `error` (`CRIT=0 ERR=1942 WARN=489`, `26` triaged observations `OBS-023`–`OBS-048`).
-> - Full `unittest` suite was skipped during read-only discovery per `FOR AUDITS` token-hygiene gate (`test_step4_overflow_popover_and_guards.py` baseline exit `0`).
+> - `diagnose.py arch-map` (via `diagnose.py brief`) = `445` source files, `83,744` lines, `8` files over `350L` (`intelligent_tracker/high_objects.py` `523L`, `dashboard/static/js/video_library.js` `471L`, `intelligent_tracker/interactive.py` `451L`); `0` upward imports from `intelligent_tracker/` to `dashboard/` or `scripts/`.
+> - `diagnose.py brief --path .` = `0` open defects in `defect_catalog.json`; `12/14` workspace probes green from prior baseline (`tracking_coasting_and_uniqueness_probe` never run; `debug_session` `error`); `6` active trace issues (`TRC-011`, `TRC-014`–`018`).
+> - Token-efficient audit handoff: detailed per-observation code sweeps, live `--pull`/`--run-probes`, and `unittest` runs were intentionally deferred into `.TODO/step_1_p0_regressions_studio_leaks_and_seek.md` and Steps 2–5 SPIKEs.
 > **Reference Target**: [Ideal World Architecture & Target Blueprint](IDEAL_WORLD_ARCHITECTURE.md) (`ADRs 01–23`, Layers 1–5).
 
 ### Pre-Run Verification One-Liners
@@ -274,3 +271,20 @@ The dashboard implements the app side of the `system-diagnostics` **Debug Observ
   - `dashboard/static/js/analytics_view.js`, `dashboard/static/js/live_player.js`, and `dashboard/static/partials/tabs/analytics.html` provide the `All (Live)` vs. `Filtered (History)` heatmap mode selector synchronized with `#analytics` traffic-flow filters.
 - **`system-diagnostics` AST Guard (`DBG-01` Prevention)**:
   - `signature_drift_rules.py` (`check_method_kwarg_mismatch`, wired into `cross_module_rules.py`) adds the `METHOD_KWARG_MISMATCH` cross-module AST rule inspecting method calls across all scopes (not only inside `try/except`) to catch unknown keyword arguments while avoiding false positives on dynamic, stdlib, and mock receivers; fixed latent kwarg bugs in `dashboard/services/entity_tagger.py` and `dashboard/services/video_scenario_reeval_service.py`.
+
+---
+
+## 11. Session 3 Observation Audit Snapshot & Verified Windows Hardware Finding (`OBS-034`, `OBS-049`–`096`, `TRC-015`/`017`/`018`)
+
+> **Audit Basis**: `tracking_studio_alerts_and_recording_parity_master_roadmap` reached `100%` completion (`4/4` milestones). Subsequent manual Session 3 testing on Windows logged `49` open HUD observations (`45` product + `4` DevTools HUD) alongside `3` active backend traces (`TRC-015` `async_inference_worker.py:101`, `TRC-017` `stream_pool_coordinator.py:93`, `TRC-018` Windows SQLite `WinError 32` temp teardown lock). All `45` product items and `3` traces are scheduled across Steps 1–5 in `.TODO/session3_regressions_overlays_hardware_and_dvr_master_roadmap.md` (with `.TODO/step_1_p0_regressions_studio_leaks_and_seek.md` active for macOS handoff), and `OBS-051`–`054` are separated into `.TODO/debug_hud_ux_refinements_backlog.md`.
+
+### Milestone Grouping & Embedded SPIKEs
+- **Step 1 (Active — P0 Regressions, Studio<->Live Isolation & Seek)**: `#review`/`#gallery`/`#timeline` preview & ROI regressions (`OBS-071` post-`2d12060c`, `OBS-095`, `OBS-058`); `#studio` <-> `#live` overlay/channel isolation & dropdown sanity (`OBS-061`, `OBS-066`, `OBS-092`, `OBS-093`); Clip/hop `media_offset_sec` seeking, `#timeline` filter retention, Processing Analytics toast target routing, and stopped recording reload (`OBS-059`, `OBS-060`, `OBS-064`, `OBS-067`, `OBS-072`, `OBS-096`).
+- **Step 2 (Deferred — Overlays, Pause Feed, BEV/Box Alignment & Polish)**: `OBS-050`, `OBS-055`–`057`, `OBS-083`, `OBS-085`–`091`, `OBS-094` (includes **SPIKE-1** for recorded burned-vs-canvas box alignment and live non-synthetic BEV projection).
+- **Step 3 (Deferred — Windows Camera Identity, Contention & Traces)**: `OBS-049`, `OBS-079`–`082`, `TRC-015`, `TRC-017`, `TRC-018` (includes **SPIKE-2** for cross-platform DirectShow/AVFoundation enumeration and **SPIKE-3** for `--debug-observations` CPU/terminal lag profiling).
+- **Step 4 (Deferred — Alert Promotion Rules, Review<->Gallery & `.srt`/`.vtt` Exports)**: `OBS-034`, `OBS-068`–`070`, `OBS-073`–`078`.
+- **Step 5 (Deferred — Rolling DVR Timeshift & Admin RBAC)**: `OBS-062`–`063`, `OBS-065`, `OBS-084` (includes **SPIKE-4** for fMP4/CMAF rolling ring playback and `ADR-24` auth alignment with `documentation/enterprise_hub_integration.rst`).
+
+### Verified Windows DirectShow Hardware Discovery Root Cause (`OBS-079`–`OBS-082`)
+- **Live Host Capture (`USB2.0 UVC PC Camera` connected)**: `Win32_PnPEntity` reported `1` physical camera (`USB2.0 UVC PC Camera`), while `ffmpeg -list_devices true -f dshow -i dummy` showed DirectShow order: index `0` = `"USB2.0 UVC PC Camera"` (`@device_pnp_...`), index `1` = `"OBS Virtual Camera"` (`@device_sw_...`), index `2` = `"GoPro Webcam"` (`@device_sw_...`).
+- **Root Cause**: `get_windows_device_names()` (`intelligent_tracker/camera_device_enum.py:14-37`) enumerates only `HKCR/CLSID/{860BB310-5D01-11D0-BD3B-00A0C911CE86}/Instance`, returning `["OBS Virtual Camera", "GoPro Webcam"]` and omitting `@device_pnp_` UVC devices. `CameraDeviceHandler.get_friendly_name(index)` (`intelligent_tracker/camera_device.py:180-185`) indexes that `2`-item list by OpenCV index `0..2`, shifting every label by `1` (`0` -> `"OBS Virtual Camera"` `is_virtual=True`, `1` -> `"GoPro Webcam"` `is_virtual=False`, `2` -> `"USB Camera 2"` `is_virtual=False`), while `is_virtual_device()` (`camera_device.py:188-192`) lacks `"gopro webcam"` and ignores `@device_sw_` vs `@device_pnp_` monikers.
