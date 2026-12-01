@@ -161,22 +161,24 @@ def _save_sighting_crop(
     matcher: Any, frame: Optional[np.ndarray], bbox: tuple[int, int, int, int],
     entity_id: int, track_id: int, timestamp: float,
 ) -> str:
-    """Save a bounded JPEG sighting crop outside locks; return path or empty string."""
+    """Save a bounded JPEG sighting crop from ``(x, y, w, h)`` bbox outside locks."""
     if frame is None or getattr(frame, "size", 0) == 0:
         return ""
     try:
         import os
         import cv2
         h, w = frame.shape[:2]
-        x1, y1, x2, y2 = [int(v) for v in bbox]
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(w, x2), min(h, y2)
+        x, y, bw, bh = [int(v) for v in bbox]
+        if bw <= 0 or bh <= 0:
+            return ""
+        x1, y1 = max(0, min(x, w - 1)), max(0, min(y, h - 1))
+        x2, y2 = max(x1, min(x + bw, w)), max(y1, min(y + bh, h))
         if x2 <= x1 or y2 <= y1:
             return ""
         crop = frame[y1:y2, x1:x2]
         if crop.size == 0:
             return ""
-        crops_dir = getattr(matcher, "crops_dir", None) or os.path.join("data", "crops")
+        crops_dir = getattr(matcher, "crops_dir", None) or os.getenv("TRACKER_CROPS_DIR") or os.path.join("data", "crops")
         os.makedirs(crops_dir, exist_ok=True)
         fname = f"sighting_{entity_id}_{track_id}_{int(timestamp * 1000)}.jpg"
         out_path = os.path.join(crops_dir, fname)

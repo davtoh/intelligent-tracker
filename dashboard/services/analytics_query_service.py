@@ -219,14 +219,19 @@ def enrich_sighting(s: dict[str, Any], db: Any) -> dict[str, Any]:
         s_dict["entity_name"] = f"Track #{s_dict.get('track_id', 0)}"
         s_dict["entity_category"] = "unidentified"
 
-    if s_dict.get("snapshot_path"):
-        s_dict["snapshot_url"] = f"/crops/{os.path.basename(s_dict['snapshot_path'])}"
+    raw_snap = str(s_dict.get("snapshot_path") or "").strip()
+    if raw_snap:
+        base_snap = os.path.basename(raw_snap.replace("\\", "/"))
+        s_dict["snapshot_url"] = raw_snap if raw_snap.startswith(("/crops/", "/static/", "http://", "https://", "data:")) else f"/crops/{base_snap}"
+        s_dict["snapshot_is_fallback"] = False
     elif ent_id and hasattr(db, "get_signatures"):
         sigs = db.get_signatures(entity_id=ent_id)
         for sig in sigs:
             cp = str(sig.get("crop_path") or "").strip()
             if cp:
-                s_dict["snapshot_url"] = f"/crops/{os.path.basename(cp)}"
+                base_cp = os.path.basename(cp.replace("\\", "/"))
+                s_dict["snapshot_url"] = cp if cp.startswith(("/crops/", "/static/", "http://", "https://", "data:")) else f"/crops/{base_cp}"
+                s_dict["snapshot_is_fallback"] = True
                 break
     s_dict["source_ref"] = source_ref_from_row(s_dict)
     return s_dict

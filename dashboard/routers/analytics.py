@@ -108,6 +108,21 @@ async def toggle_heatmap(
     return {"draw_heatmap": res}
 
 
+def _resolve_entity_thumbnail_url(sigs: list[dict]) -> Optional[str]:
+    """Select the best non-empty crop path from entity signatures (anchors first)."""
+    ordered = sorted(sigs or [], key=lambda s: (0 if s.get("is_anchor") else 1))
+    for sig in ordered:
+        raw = str(sig.get("crop_path") or "").strip()
+        if not raw:
+            continue
+        if raw.startswith(("/crops/", "/static/", "http://", "https://", "data:")):
+            return raw
+        base = os.path.basename(raw.replace("\\", "/"))
+        if base:
+            return f"/crops/{base}"
+    return None
+
+
 def _fetch_entities_summary(db, category: Optional[str]) -> list[dict]:
     """Query entities with sighting counts and thumbnail metadata synchronously."""
     entities = db.list_entities(category=category)
@@ -120,11 +135,7 @@ def _fetch_entities_summary(db, category: Optional[str]) -> list[dict]:
         sigs = db.get_signatures(entity_id=ent_id)
         ent_dict["appearance_count"] = sighting_counts.get(ent_id, 0)
         ent_dict["signature_count"] = len(sigs)
-        ent_dict["thumbnail_url"] = (
-            f"/crops/{os.path.basename(sigs[0]['crop_path'])}"
-            if sigs and sigs[0].get("crop_path")
-            else None
-        )
+        ent_dict["thumbnail_url"] = _resolve_entity_thumbnail_url(sigs)
         ent_dict["last_seen"] = sightings[0]["timestamp"] if sightings else ent_dict["created_at"]
         result.append(ent_dict)
     return result

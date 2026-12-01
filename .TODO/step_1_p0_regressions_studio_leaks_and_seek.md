@@ -28,17 +28,17 @@
 
 ## Milestone 1: `#review`, `#gallery` & `#timeline` Image/ROI Preview Regressions *(Active)*
 
-- [ ] **dashboard/static/review_and_rsac.js**: Run `git diff 2d12060cf67026f689cabe66c39f07cdd8109b66..HEAD -- dashboard/static/review_and_rsac.js dashboard/routers/review.py intelligent_tracker/repositories/learning_repo.py` first to pinpoint the exact `#review` thumbnail regression, then restore thumbnail URL/base64 resolution and `MediaEmptyState` fallback (`OBS-071`).
-- [ ] **dashboard/routers/review.py**: Verify `/api/review/queue` serializes valid `crop_url` / `image_url` / avatar fallback fields and `intelligent_tracker/repositories/learning_repo.py` returns intact crop paths (`OBS-071`).
-- [ ] **dashboard/static/js/universal_enrollment.js**: Fix ROI crop upload/payload wiring on `"Enroll & Lock Anchor"` and check `dashboard/routers/entities.py` + `intelligent_tracker/enrollment.py` so newly enrolled entity cards (e.g. `"Taxi"`) persist and render their selected ROI avatar across reloads (`OBS-095`).
-- [ ] **intelligent_tracker/matching/_gallery_signals.py**: Audit sighting crop capture vs entity avatar fallback in `intelligent_tracker/matching/_gallery_signals.py` and `dashboard/static/js/gallery_timeline.js` so distinct sightings store/render real sighting ROIs when captured (and document crop throttling bounds where avatar fallback is intentional, `OBS-058`).
-- [ ] **tests/test_step1_session3_regressions.py**: Add isolated backend API + Node VM tests covering `#review` thumbnail serialization (`OBS-071`), enrollment ROI persistence across reload (`OBS-095`), and `#timeline` sighting crop vs fallback rendering (`OBS-058`).
-- [ ] **Verifier (Milestone 1)**:
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" audit --path dashboard/static/review_and_rsac.js dashboard/routers/review.py intelligent_tracker/repositories/learning_repo.py dashboard/static/js/universal_enrollment.js dashboard/routers/entities.py dashboard/static/js/gallery_timeline.js intelligent_tracker/matching/_gallery_signals.py --max-lines 350 --max-fn-lines 40`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" tests tests/test_step1_session3_regressions.py`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run reversible_review_and_minimap_probe`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run sightings_provenance_probe`
-  - [ ] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" surface --verify --strict`
+- [x] **dashboard/static/review_and_rsac.js**: Run `git diff 2d12060cf67026f689cabe66c39f07cdd8109b66..HEAD -- dashboard/static/review_and_rsac.js dashboard/routers/review.py intelligent_tracker/repositories/learning_repo.py` first to pinpoint the exact `#review` thumbnail regression, then restore thumbnail URL/base64 resolution and `MediaEmptyState` fallback (`OBS-071`).
+- [x] **dashboard/routers/review.py**: Verify `/api/review/queue` serializes valid `crop_url` / `image_url` / avatar fallback fields and `intelligent_tracker/repositories/learning_repo.py` returns intact crop paths (`OBS-071`).
+- [x] **dashboard/static/js/universal_enrollment.js**: Fix ROI crop upload/payload wiring on `"Enroll & Lock Anchor"` and check `dashboard/routers/entities.py` + `intelligent_tracker/enrollment.py` so newly enrolled entity cards (e.g. `"Taxi"`) persist and render their selected ROI avatar across reloads (`OBS-095`).
+- [x] **intelligent_tracker/matching/_gallery_signals.py**: Audit sighting crop capture vs entity avatar fallback in `intelligent_tracker/matching/_gallery_signals.py` and `dashboard/static/js/gallery_timeline.js` so distinct sightings store/render real sighting ROIs when captured (and document crop throttling bounds where avatar fallback is intentional, `OBS-058`).
+- [x] **tests/test_step1_session3_regressions.py**: Add isolated backend API + Node VM tests covering `#review` thumbnail serialization (`OBS-071`), enrollment ROI persistence across reload (`OBS-095`), and `#timeline` sighting crop vs fallback rendering (`OBS-058`).
+- [x] **Verifier (Milestone 1)**:
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" audit --path dashboard/static/review_and_rsac.js dashboard/routers/review.py intelligent_tracker/repositories/learning_repo.py dashboard/static/js/universal_enrollment.js dashboard/routers/analytics.py dashboard/routers/rsac.py intelligent_tracker/enrollment.py dashboard/static/js/gallery_timeline.js intelligent_tracker/matching/_gallery_signals.py --max-lines 350 --max-fn-lines 40`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" tests tests/test_step1_session3_regressions.py`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run reversible_review_and_minimap_probe`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" probe run sightings_provenance_probe`
+  - [x] `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" surface --verify --strict`
 
 ---
 

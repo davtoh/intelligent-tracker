@@ -204,6 +204,8 @@ class EnrollmentRequest(BaseModel):
     notes: Optional[str] = Field("", description="Optional entity notes or tags")
     is_anchor: Optional[bool] = Field(True, description="Mark as locked ground-truth anchor")
     camera_id: Optional[str] = Field("cam_01", description="Camera channel identifier for freeze-frame crop")
+    video_filename: Optional[str] = Field(None, description="Optional recorded video filename for enrollment provenance")
+    media_offset_sec: Optional[float] = Field(None, description="Optional recorded video timestamp offset in seconds")
     bbox: Optional[List[int]] = Field(None, description="Bounding box [x, y, w, h] from freeze-frame")
     crop_base64: Optional[str] = Field(None, description="Optional Base64-encoded image crop")
     merge_entity_id: Optional[int] = Field(None, description="Optional existing entity ID to merge signature into")

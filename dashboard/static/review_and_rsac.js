@@ -122,9 +122,9 @@
   }
 
   function normalizeCropUrl(item) {
-    const raw = item?.crop_url || item?.crop_path || '';
+    const raw = item?.crop_url || item?.image_url || item?.crop_path || item?.crop_base64 || item?.avatar_url || '';
     if (!raw) return '/static/avatar-placeholder.svg';
-    if (raw.startsWith('/crops/') || raw.startsWith('http') || raw.startsWith('data:')) return raw;
+    if (raw.startsWith('/crops/') || raw.startsWith('/static/') || raw.startsWith('http') || raw.startsWith('data:')) return raw;
     const base = String(raw).split(/[\\/]/).pop();
     return base ? `/crops/${encodeURIComponent(base)}` : '/static/avatar-placeholder.svg';
   }

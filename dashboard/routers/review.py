@@ -8,6 +8,7 @@ audit trails and bidirectional synchronization to ``video_runs``.
 """
 
 import asyncio
+import os
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -57,14 +58,47 @@ def _resolve_confidence_engine(al_mgr: Any, pool: Any) -> Any:
     return getattr(al_mgr, "confidence_engine", None) or getattr(pool, "confidence_engine", None)
 
 
+def _to_crop_url(raw_path: Any) -> str:
+    """Normalize a stored crop path into a mounted ``/crops/<basename>`` URL."""
+    raw = str(raw_path or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith(("/crops/", "/static/", "http://", "https://", "data:")):
+        return raw
+    base = os.path.basename(raw.replace("\\", "/"))
+    return f"/crops/{base}" if base else ""
+
+
+def _enrich_review_item(item: dict[str, Any], db: TrackerDB) -> dict[str, Any]:
+    """Attach normalized ``crop_url`` / ``image_url`` with entity avatar fallback."""
+    enriched = dict(item)
+    crop_url = _to_crop_url(enriched.get("crop_url") or enriched.get("crop_path"))
+    avatar_url = ""
+    ent_id = enriched.get("suggested_entity_id") or enriched.get("matched_entity_id")
+    if not crop_url and ent_id and hasattr(db, "get_signatures"):
+        for sig in db.get_signatures(entity_id=int(ent_id)):
+            cand = _to_crop_url(sig.get("crop_path"))
+            if cand:
+                avatar_url = cand
+                break
+    resolved = crop_url or avatar_url
+    if resolved:
+        enriched["crop_url"] = resolved
+        enriched["image_url"] = resolved
+    if avatar_url:
+        enriched["avatar_url"] = avatar_url
+    return enriched
+
+
 def _fetch_review_queue_page(
     db: TrackerDB, status: str, limit: int, offset: int,
     matched: str | None, reason: str | None, sort: str,
 ) -> dict[str, Any]:
     """Fetch paginated review items along with filtered and pending totals."""
-    items = db.list_review_items(
+    raw_items = db.list_review_items(
         status=status, limit=limit, offset=offset, matched=matched, reason=reason, sort=sort,
     )
+    items = [_enrich_review_item(row, db) for row in raw_items]
     total = db.count_review_items(status=status, matched=matched, reason=reason)
     total_pending = db.count_review_items(status="pending")
     return {
@@ -187,7 +221,7 @@ async def get_review_item_detail(
     item = await asyncio.to_thread(db.get_review_item, item_id)
     if not item:
         raise HTTPException(status_code=404, detail=f"Review item {item_id} not found")
-    return item
+    return await asyncio.to_thread(_enrich_review_item, item, db)
 
 
 @router.post("/api/review/{item_id}/confirm")

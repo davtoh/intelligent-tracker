@@ -194,7 +194,7 @@
       <div class="timeline-node">
         <div class="timeline-dot"></div>
         <div class="glass-panel timeline-card">
-          <img class="timeline-thumbnail" src="${snap}" onerror="this.style.display='none'" alt="Snapshot" onclick="showSnapshotModal('${snap}', '${escapeHtml(name)} - ${escapeHtml(timeStr)}')" />
+          <img class="timeline-thumbnail" src="${snap}" onerror="this.onerror=null;this.src='/static/avatar-placeholder.svg';" alt="Snapshot" onclick="showSnapshotModal('${snap}', '${escapeHtml(name)} - ${escapeHtml(timeStr)}')" />
           <div class="timeline-content">
             <div class="timeline-title">
               <span>${escapeHtml(name)}</span>
