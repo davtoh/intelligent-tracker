@@ -163,6 +163,10 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     drawSavedScenario(ctx, canvas, saved, mode);
     if (mode === 'idle') window.StudioShapeEditor?.drawSelection?.(ctx, canvas, saved);
+    if (mode === 'place_hud') {
+      window.StudioHudTool?.drawPreview?.(ctx, canvas, saved?.activeCamera, cursorPt);
+      return;
+    }
     if (!pts || pts.length === 0) return;
     ctx.save();
     if (mode === 'draw_zone') drawZoneOverlay(ctx, pts, cursorPt);

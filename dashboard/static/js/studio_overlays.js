@@ -45,8 +45,10 @@
   function syncLiveBevPip(enabled) {
     const pip = document.getElementById('live-bev-pip-canvas');
     if (!pip) return;
-    pip.hidden = !enabled;
-    if (!enabled) return;
+    const want = enabled === undefined ? Boolean(_getState().overlays?.bev_minimap) : Boolean(enabled);
+    const show = want && !window.LivePlayer?.isBurnedAnnotationMode?.();
+    pip.hidden = !show;
+    if (!show) return;
     const camId = resolveLiveTargetCamera();
     if (!camId) { window.BEVMinimap?.render(pip, null, [], null); return; }
     if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId); return; }
@@ -64,7 +66,9 @@
     try {
       const res = await fetch(`/api/cameras/${encodeURIComponent(cameraId)}/overlays`);
       if (res.ok) {
-        state.overlays = Object.assign(state.overlays || {}, await res.json());
+        const data = await res.json();
+        state.overlays = Object.assign(state.overlays || {}, data);
+        if (data?.hud_position) window.CanvasHudOverlay?.setHudPosition?.(cameraId, data.hud_position);
         updateOverlayCheckboxes();
       }
     } catch (err) {
@@ -76,6 +80,7 @@
     const state = _getState();
     state.overlays = Object.assign(state.overlays || {}, updates);
     const targetCam = resolveLiveTargetCamera();
+    if (updates?.hud_position && targetCam) window.CanvasHudOverlay?.setHudPosition?.(targetCam, updates.hud_position);
     const savePromise = targetCam
       ? fetch(`/api/cameras/${encodeURIComponent(targetCam)}/overlays`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates),
@@ -137,48 +142,40 @@
     });
   }
 
+  function renderZoneCardHtml(z, cam) {
+    const cap = z.capacity_limit ? `<span class="badge">Cap: ${z.capacity_limit}</span>` : '';
+    const dot = `rgb(${z.color[2]}, ${z.color[1]}, ${z.color[0]})`;
+    return `<div class="studio-item-card"><div class="item-title"><span class="color-dot" style="background: ${dot};"></span><strong>${escapeHtml(z.name)}</strong>${cap}</div>`
+      + `<div class="item-sub">${z.polygon.length} vertices | Dwell: ${z.dwell_threshold}s</div><div class="item-actions">`
+      + `<button class="btn btn-xs btn-outline" data-action="rename-zone" data-camera-id="${cam}" data-name="${escapeHtml(z.name)}" title="Rename zone">✏️</button>`
+      + `<button class="btn btn-xs btn-outline-danger" data-action="delete-zone" data-camera-id="${cam}" data-name="${escapeHtml(z.name)}">🗑️</button></div></div>`;
+  }
+
+  function renderTripwireCardHtml(tw, cam) {
+    const dot = `rgb(${tw.color[2]}, ${tw.color[1]}, ${tw.color[0]})`;
+    const seg = `(${tw.line_segment[0][0]}, ${tw.line_segment[0][1]}) -> (${tw.line_segment[1][0]}, ${tw.line_segment[1][1]})`;
+    return `<div class="studio-item-card"><div class="item-title"><span class="color-dot" style="background: ${dot};"></span><strong>${escapeHtml(tw.name)}</strong><span class="badge">${tw.bidirectional ? 'IN/OUT' : 'One-Way'}</span></div>`
+      + `<div class="item-sub">${seg}</div><div class="item-actions">`
+      + `<button class="btn btn-xs btn-outline" data-action="flip-tripwire" data-camera-id="${cam}" data-name="${escapeHtml(tw.name)}" title="Flip IN/OUT direction">⇄</button>`
+      + `<button class="btn btn-xs btn-outline" data-action="rename-tripwire" data-camera-id="${cam}" data-name="${escapeHtml(tw.name)}" title="Rename tripwire">✏️</button>`
+      + `<button class="btn btn-xs btn-outline-danger" data-action="delete-tripwire" data-camera-id="${cam}" data-name="${escapeHtml(tw.name)}">🗑️</button></div></div>`;
+  }
+
   function renderScenarioListUI() {
     bindDelegatedScenarioActions();
     const state = _getState();
+    const cam = escapeHtml(state.activeCamera);
     const zoneListEl = document.getElementById('studio-zones-list');
     if (zoneListEl) {
       zoneListEl.innerHTML = state.zones.length === 0
         ? '<div class="empty-state">No zones defined. Click Draw Zone to create one.</div>'
-        : state.zones.map((z) => `
-          <div class="studio-item-card">
-            <div class="item-title">
-              <span class="color-dot" style="background: rgb(${z.color[2]}, ${z.color[1]}, ${z.color[0]});"></span>
-              <strong>${escapeHtml(z.name)}</strong>
-              ${z.capacity_limit ? `<span class="badge">Cap: ${z.capacity_limit}</span>` : ''}
-            </div>
-            <div class="item-sub">${z.polygon.length} vertices | Dwell: ${z.dwell_threshold}s</div>
-            <div class="item-actions">
-              <button class="btn btn-xs btn-outline" data-action="rename-zone" data-camera-id="${escapeHtml(state.activeCamera)}" data-name="${escapeHtml(z.name)}" title="Rename zone">✏️</button>
-              <button class="btn btn-xs btn-outline-danger" data-action="delete-zone" data-camera-id="${escapeHtml(state.activeCamera)}" data-name="${escapeHtml(z.name)}">🗑️</button>
-            </div>
-          </div>
-        `).join('');
+        : state.zones.map((z) => renderZoneCardHtml(z, cam)).join('');
     }
-
     const twListEl = document.getElementById('studio-tripwires-list');
     if (twListEl) {
       twListEl.innerHTML = state.tripwires.length === 0
         ? '<div class="empty-state">No tripwires defined. Click Draw Tripwire.</div>'
-        : state.tripwires.map((tw) => `
-          <div class="studio-item-card">
-            <div class="item-title">
-              <span class="color-dot" style="background: rgb(${tw.color[2]}, ${tw.color[1]}, ${tw.color[0]});"></span>
-              <strong>${escapeHtml(tw.name)}</strong>
-              <span class="badge">${tw.bidirectional ? 'IN/OUT' : 'One-Way'}</span>
-            </div>
-            <div class="item-sub">(${tw.line_segment[0][0]}, ${tw.line_segment[0][1]}) -> (${tw.line_segment[1][0]}, ${tw.line_segment[1][1]})</div>
-            <div class="item-actions">
-              <button class="btn btn-xs btn-outline" data-action="flip-tripwire" data-camera-id="${escapeHtml(state.activeCamera)}" data-name="${escapeHtml(tw.name)}" title="Flip IN/OUT direction">⇄</button>
-              <button class="btn btn-xs btn-outline" data-action="rename-tripwire" data-camera-id="${escapeHtml(state.activeCamera)}" data-name="${escapeHtml(tw.name)}" title="Rename tripwire">✏️</button>
-              <button class="btn btn-xs btn-outline-danger" data-action="delete-tripwire" data-camera-id="${escapeHtml(state.activeCamera)}" data-name="${escapeHtml(tw.name)}">🗑️</button>
-            </div>
-          </div>
-        `).join('');
+        : state.tripwires.map((tw) => renderTripwireCardHtml(tw, cam)).join('');
     }
   }
 

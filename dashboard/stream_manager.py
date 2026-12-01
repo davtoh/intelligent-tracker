@@ -44,12 +44,13 @@ def _default_telemetry(camera_id: str) -> Dict[str, Any]:
     }
 
 
-def _default_overlays() -> Dict[str, bool]:
-    """Default visual overlay visibility flags."""
+def _default_overlays() -> Dict[str, Any]:
+    """Default visual overlay visibility flags and HUD placement."""
     return {
         "bboxes": True, "track_ids": True, "dwell_timers": True, "velocity": True,
         "zones": True, "tripwires": True, "heatmap": False, "bev_minimap": False,
         "hud_bar": True, "clutter": True,
+        "hud_position": {"x": 0.02, "y": 0.02, "anchor": "top-left"},
     }
 
 

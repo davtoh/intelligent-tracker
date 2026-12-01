@@ -16,7 +16,7 @@
     { key: 'velocity', label: '↗️ Velocity', title: 'Toggle Kinematic Velocity Movement Vectors', defaultChecked: false },
     { key: 'zones', label: '🟢 Zones', title: 'Toggle Spatial Polygonal Zones', defaultChecked: true },
     { key: 'tripwires', label: '⚡ Tripwires', title: 'Toggle Directional Virtual Tripwires', defaultChecked: true },
-    { key: 'heatmap', label: '🔥 Heatmap', title: 'Toggle Real-Time Density Heatmap Overlay', defaultChecked: false },
+    { key: 'heatmap', label: '🔥 Heatmap', title: 'Toggle Real-Time Density Heatmap Overlay', defaultChecked: false, burnedOnly: true },
     { key: 'bev_minimap', label: '🗺️ BEV Minimap', title: 'Toggle 2D Bird\'s-Eye Minimap Picture-in-Picture', defaultChecked: false },
     { key: 'hud_bar', label: 'ℹ️ Top HUD', title: 'Toggle Top Status HUD Information Bar', defaultChecked: true },
     { key: 'clutter', label: '🧹 De-clutter', title: 'Toggle Smart Label De-cluttering', defaultChecked: false },
@@ -47,11 +47,21 @@
       .replace(/"/g, '&quot;');
   }
 
+  function syncAnnotationMode(isBurned, root) {
+    const scope = root || (typeof document !== 'undefined' ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    scope.querySelectorAll('[data-burned-only="true"]').forEach((chip) => {
+      chip.hidden = !isBurned;
+      if (chip.style) chip.style.display = isBurned ? '' : 'none';
+    });
+  }
+
   function renderLiveBar(container, { values = {}, onToggle } = {}) {
     if (!container) return;
     const chipsHtml = LIVE_TOGGLES.map((item) => {
       const checked = item.key in values ? Boolean(values[item.key]) : item.defaultChecked;
-      return `<label class="overlay-toggle-chip" title="${escapeHtml(item.title)}">`
+      const burnedAttr = item.burnedOnly ? ' data-burned-only="true"' : '';
+      return `<label class="overlay-toggle-chip"${burnedAttr} title="${escapeHtml(item.title)}">`
         + `<input type="checkbox" id="overlay-toggle-${item.key}"${checked ? ' checked' : ''} />`
         + `<span>${item.label}</span></label>`;
     }).join('');
@@ -61,6 +71,7 @@
       const input = document.getElementById(`overlay-toggle-${item.key}`);
       input?.addEventListener('change', (e) => onToggle?.(item.key, Boolean(e.target.checked)));
     });
+    syncAnnotationMode(Boolean(window.LivePlayer?.isBurnedAnnotationMode?.()), container);
   }
 
   function renderChipHtml(desc, isActive) {
@@ -150,5 +161,6 @@
     mount,
     renderLiveBar,
     renderScrubberBar,
+    syncAnnotationMode,
   };
 })();

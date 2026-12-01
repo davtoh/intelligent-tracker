@@ -16,6 +16,7 @@
   const DEFAULT_VISIBILITY = Object.freeze({
     bboxes: true, track_ids: true, dwell_timers: true,
     velocity: false, zones: true, tripwires: true, heatmap: false,
+    hud_bar: true, clutter: false,
   });
 
   function unpackTransform(t) {
@@ -125,7 +126,11 @@
     }
     if (vis.track_ids || vis.dwell_timers) {
       const avatarImg = track.avatar_url ? window.OverlayAvatarCache?.getAvatarImage?.(track.avatar_url) : null;
-      drawLabelPill(ctx, buildTrackLabel(track, vis, options.labelPrefix), x, Math.max(oy, y - 18), palette, avatarImg);
+      const ov = options.labelOverride;
+      const text = ov?.text || buildTrackLabel(track, vis, options.labelPrefix);
+      const lx = ov ? ov.x : x;
+      const ly = ov ? ov.y : Math.max(oy, y - 18);
+      drawLabelPill(ctx, text, lx, ly, palette, avatarImg);
     }
   }
 
@@ -258,14 +263,23 @@
     if (vis.tripwires && scene.tripwires) drawTripwires(ctx, scene.tripwires, transform);
     if (Array.isArray(scene.tracks)) {
       const hoveredId = scene.hoveredTrack ? (scene.hoveredTrack.id ?? scene.hoveredTrack.track_id) : null;
-      scene.tracks.forEach((track) => {
+      const decluttered = vis.clutter
+        ? window.CanvasHudOverlay?.resolveDeclutteredLabels?.(scene.tracks, transform, { visibility: vis, labelPrefix: scene.labelPrefix || '', declutter: true })
+        : null;
+      scene.tracks.forEach((track, idx) => {
         const tid = track.id ?? track.track_id;
         const isHovered = hoveredId != null && tid === hoveredId;
         if (vis.bboxes || vis.track_ids || vis.dwell_timers) {
-          drawTrackBox(ctx, track, transform, { visibility: vis, palette: scene.palette || PALETTES[0], labelPrefix: scene.labelPrefix || '', isHovered });
+          drawTrackBox(ctx, track, transform, {
+            visibility: vis, palette: scene.palette || PALETTES[0], labelPrefix: scene.labelPrefix || '', isHovered,
+            labelOverride: decluttered?.get?.(idx) || null,
+          });
         }
         if (vis.velocity) drawVelocityVector(ctx, track, transform, scene.palette || PALETTES[0]);
       });
+    }
+    if (vis.hud_bar && !window.LivePlayer?.isBurnedAnnotationMode?.()) {
+      window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
     }
   }
 

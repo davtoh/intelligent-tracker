@@ -176,6 +176,11 @@ class WorldPoseRequest(BaseModel):
     range_m: float = Field(12.0, gt=0.0, description="Effective FOV cone range in meters")
 
 
+class HudPosition(BaseModel):
+    x: float = Field(..., ge=0.0, le=1.0)
+    y: float = Field(..., ge=0.0, le=1.0)
+    anchor: str = "top-left"
+
 class OverlayUpdateRequest(BaseModel):
     bboxes: Optional[bool] = None
     track_ids: Optional[bool] = None
@@ -187,6 +192,7 @@ class OverlayUpdateRequest(BaseModel):
     bev_minimap: Optional[bool] = None
     hud_bar: Optional[bool] = None
     clutter: Optional[bool] = None
+    hud_position: Optional[HudPosition] = None
 
 
 class JourneyExportRequest(BaseModel):

@@ -34,6 +34,7 @@
       draw_zone: ['btn-mode-draw-zone', 'Mode: Draw Zone. Click vertices on video; double-click to close polygon.'],
       draw_tripwire: ['btn-mode-draw-tripwire', 'Mode: Draw Tripwire. Click start point, then click end point.'],
       calibrate_homography: ['btn-mode-homography', 'Mode: Calibrate Homography. Click 4 corners (TL -> TR -> BR -> BL).'],
+      place_hud: ['btn-studio-place-hud', 'Mode: Place HUD. Click or drag to position the Canvas HUD box.'],
     }[mode];
     if (cfg) { document.getElementById(cfg[0])?.classList.add('active'); updateStudioStatus(cfg[1]); }
     else updateStudioStatus('Ready. Select a tool to begin.');
@@ -80,7 +81,7 @@
     const { tracks, sourceResolution } = resolveStudioTracks();
     window.StudioCanvas?.drawOverlay(studioState.ctx, studioState.canvas, studioState.mode, studioState.points, cursorPt, {
       zones: studioState.zones, tripwires: studioState.tripwires, homography: studioState.homography,
-      bevQuadMode: studioState.bevQuadMode, tracks, sourceResolution, overlayVisibility: studioState.overlayVisibility,
+      bevQuadMode: studioState.bevQuadMode, tracks, sourceResolution, overlayVisibility: studioState.overlayVisibility, activeCamera: studioState.activeCamera,
     });
   }
 
@@ -144,9 +145,9 @@
   function setupCanvasListeners() {
     window.StudioCanvas?.setupListeners(studioState.canvas, {
       onClick: (pt) => handleCanvasClick(pt),
-      onMouseDown: (pt) => studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseDown?.(pt),
-      onMouseMove: (pt) => (studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseMove?.(pt)) || drawOverlay(pt),
-      onMouseUp: (pt) => studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt),
+      onMouseDown: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseDown?.(pt, studioState.canvas), drawOverlay(pt)) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseDown?.(pt)),
+      onMouseMove: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseMove?.(pt, studioState.canvas), drawOverlay(pt)) : (studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseMove?.(pt)) || drawOverlay(pt)),
+      onMouseUp: (pt) => (studioState.mode === 'place_hud' ? window.StudioHudTool?.onMouseUp?.(pt, studioState.canvas, studioState.activeCamera)?.then?.(() => drawOverlay()) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt)),
       onDblClick: () => handleCanvasDblClick(),
     });
   }
@@ -282,6 +283,7 @@
     document.getElementById('btn-mode-draw-zone')?.addEventListener('click', () => setStudioMode('draw_zone'));
     document.getElementById('btn-mode-draw-tripwire')?.addEventListener('click', () => setStudioMode('draw_tripwire'));
     document.getElementById('btn-mode-homography')?.addEventListener('click', () => setStudioMode('calibrate_homography'));
+    document.getElementById('btn-studio-place-hud')?.addEventListener('click', () => setStudioMode('place_hud'));
     document.getElementById('btn-studio-bev-quad-toggle')?.addEventListener('click', () => {
       setBevQuadMode(BEV_QUAD_MODES[(BEV_QUAD_MODES.indexOf(studioState.bevQuadMode) + 1) % BEV_QUAD_MODES.length]);
     });
