@@ -315,7 +315,6 @@
       onCancel: () => setStudioMode('idle'),
     });
   }
-
   let minimapTimer = null;
   const isStudioTabActive = () => Boolean(document.getElementById('tab-studio')?.classList?.contains('active'));
   function startMinimapLoop() {
@@ -323,7 +322,7 @@
     minimapTimer = setInterval(() => {
       if (isStudioTabActive()) drawOverlay();
       if (isStudioTabActive() || studioState.overlays.bev_minimap) renderBEVMinimap();
-    }, 250);
+    }, 180);
   }
   function stopMinimapLoop() { if (minimapTimer !== null) { clearInterval(minimapTimer); minimapTimer = null; } }
   function syncStudioTabState(isActive) {

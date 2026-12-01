@@ -36,6 +36,20 @@ def _pad_span(lo: float, hi: float, min_span: float = 5.0) -> tuple[float, float
     return lo, hi
 
 
+def _uncalibrated_footprint_pts(pose: dict[str, Any]) -> list[tuple[float, float]]:
+    """Compute bounding points for an uncalibrated camera's normalized metric FOV cone."""
+    ox, oy = float(pose.get("origin_x", 0.0)), float(pose.get("origin_y", 0.0))
+    yaw = math.radians(float(pose.get("yaw_deg", 0.0)))
+    half_fov = math.radians(float(pose.get("fov_deg", 75.0)) * 0.5)
+    rng = max(1.0, float(pose.get("range_m", 12.0)))
+    return [
+        (ox, oy),
+        (ox + rng * math.cos(yaw - half_fov), oy + rng * math.sin(yaw - half_fov)),
+        (ox + rng * math.cos(yaw), oy + rng * math.sin(yaw)),
+        (ox + rng * math.cos(yaw + half_fov), oy + rng * math.sin(yaw + half_fov)),
+    ]
+
+
 def compute_world_bounds(
     cameras: list[dict[str, Any]],
     zones: list[dict[str, Any]],
@@ -44,17 +58,27 @@ def compute_world_bounds(
 ) -> dict[str, float]:
     """Compute padded global metric bounding box covering all world features."""
     pts: list[tuple[float, float]] = []
+    cam_origins: list[tuple[float, float]] = []
     for cam in cameras:
         pose = cam["world_pose"]
+        cam_origins.append((float(pose["origin_x"]), float(pose["origin_y"])))
         pts.append((pose["origin_x"], pose["origin_y"]))
-        pts.extend((pt[0], pt[1]) for pt in cam.get("fov_corners_global", []))
+        fov = cam.get("fov_corners_global", [])
+        if fov:
+            pts.extend((pt[0], pt[1]) for pt in fov)
+        else:
+            pts.extend(_uncalibrated_footprint_pts(pose))
     for zone in zones:
         pts.extend((pt[0], pt[1]) for pt in zone.get("global_polygon", []))
     for ent in entities:
+        gxy = ent.get("global_xy")
         if ent.get("calibrated") is False:
+            # Include normalized metric uncalibrated projections (skip outlier raw pixels > 60m from all cameras)
+            if gxy is not None and (not cam_origins or min(math.hypot(gxy[0] - ox, gxy[1] - oy) for ox, oy in cam_origins) <= 60.0):
+                pts.append((gxy[0], gxy[1]))
             continue
-        if ent.get("global_xy") is not None:
-            pts.append((ent["global_xy"][0], ent["global_xy"][1]))
+        if gxy is not None:
+            pts.append((gxy[0], gxy[1]))
         pts.extend((pt[0], pt[1]) for pt in ent.get("global_trajectory", []))
     if not pts:
         min_x, min_y, max_x, max_y = default_bounds

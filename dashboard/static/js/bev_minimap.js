@@ -62,6 +62,19 @@
     return { x: (px / srcW) * gw, y: (py / srcH) * gh };
   }
 
+  function resolveSourceDimensions(homography, activeCameraId) {
+    const tel = typeof window !== 'undefined' ? window.latestTelemetry : null;
+    const camMatch = !tel?.camera_id || !activeCameraId || tel.camera_id === activeCameraId;
+    const telRes = camMatch ? (tel?.source_resolution || tel?.resolution) : null;
+    if (Array.isArray(telRes) && Number(telRes[0]) > 0 && Number(telRes[1]) > 0) {
+      return { srcW: Number(telRes[0]), srcH: Number(telRes[1]) };
+    }
+    const hw = Number(homography?.frame_width);
+    const hh = Number(homography?.frame_height);
+    if (hw > 0 && hh > 0) return { srcW: hw, srcH: hh };
+    return { srcW: 640, srcH: 480 };
+  }
+
   function updateScaleBadge(calibrated) {
     if (typeof document === 'undefined') return;
     const badge = document.getElementById('bev-metric-scale');
@@ -71,10 +84,9 @@
     badge.classList?.toggle?.('badge-uncalibrated', !calibrated);
   }
 
-  function drawProjectedZones(ctx, zones, homography, gw, gh, g2c) {
+  function drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId) {
     if (!zones) return;
-    const srcW = Number(homography?.frame_width) || 640;
-    const srcH = Number(homography?.frame_height) || 480;
+    const { srcW, srcH } = resolveSourceDimensions(homography, activeCameraId);
     zones.forEach((z) => {
       if (!z.polygon || z.polygon.length < 3) return;
       ctx.beginPath();
@@ -105,8 +117,7 @@
     if (!activeTracks) return;
     if (tel?.camera_id && activeCameraId && tel.camera_id !== activeCameraId) return;
     const calibrated = isHomographyCalibrated(homography);
-    const srcW = Number(homography?.frame_width) || 640;
-    const srcH = Number(homography?.frame_height) || 480;
+    const { srcW, srcH } = resolveSourceDimensions(homography, activeCameraId);
 
     activeTracks.forEach((trk) => {
       let gp;
@@ -133,9 +144,9 @@
     });
   }
 
-  function renderBEVMinimap(canvas, homography, zones, activeCameraId) {
+  function renderBEVMinimap(canvas, homography, zones, activeCameraId, opts = {}) {
     const calibrated = isHomographyCalibrated(homography);
-    updateScaleBadge(calibrated);
+    if (!opts?.skipBadge) updateScaleBadge(calibrated);
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -169,14 +180,20 @@
     const modeTag = calibrated ? `${gw}m x ${gh}m` : 'Pixel Est.';
     ctx.fillText(`BEV: ${activeCameraId || 'N/A'} (${modeTag})`, margin, 20);
 
-    drawProjectedZones(ctx, zones, homography, gw, gh, g2c);
+    drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId);
     drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId);
+  }
+
+  function redrawBEVMinimap(canvas, homography, zones, activeCameraId) {
+    renderBEVMinimap(canvas, homography, zones, activeCameraId, { skipBadge: true });
   }
 
   window.BEVMinimap = {
     render: renderBEVMinimap,
+    redraw: redrawBEVMinimap,
     isCalibrated: isHomographyCalibrated,
     projectPoint: projectWithHomography,
+    resolveSourceDimensions,
   };
 })();
 

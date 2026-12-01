@@ -1,11 +1,17 @@
 """Internal graph synchronization and cleanup helpers for WorldEntityBridge."""
 
+import math
 from typing import Any
 
 from intelligent_tracker.world._lifecycle import find_entity_by_track, resolve_zone_node
 from intelligent_tracker.world.coordinates import project_bbox_from_camera_node
 from intelligent_tracker.world.graph import WorldGraph
 from intelligent_tracker.world.nodes import CameraNode, WorldEntity, ZoneNode
+
+
+def ephemeral_track_world_id(camera_id: str, track_id: int) -> str:
+    """Build deterministic ephemeral WorldEntity ID for an active un-reid'd track."""
+    return f"trk:{camera_id}:{int(track_id)}"
 
 
 def scoped_session_id(camera_id: str, session_id: int | str) -> str:
@@ -32,6 +38,57 @@ def extract_global_xy(track: Any) -> tuple[float, float] | None:
     return (float(coords[0]), float(coords[1]))
 
 
+def _resolve_uncalibrated_frame_size(track: Any, cam_node: CameraNode | None) -> tuple[float, float]:
+    """Resolve pixel frame dimensions for uncalibrated normalized metric projection."""
+    cam_extra = cam_node.extra if (cam_node is not None and isinstance(cam_node.extra, dict)) else None
+    for obj in (track, cam_extra):
+        if obj is None:
+            continue
+        res = obj.get("source_resolution") if isinstance(obj, dict) else getattr(obj, "source_resolution", None)
+        if not res:
+            res = obj.get("frame_size") if isinstance(obj, dict) else getattr(obj, "frame_size", None)
+        if isinstance(res, (list, tuple)) and len(res) >= 2 and float(res[0]) > 0 and float(res[1]) > 0:
+            return (float(res[0]), float(res[1]))
+        fw = obj.get("frame_width") if isinstance(obj, dict) else getattr(obj, "frame_width", None)
+        fh = obj.get("frame_height") if isinstance(obj, dict) else getattr(obj, "frame_height", None)
+        if fw and fh and float(fw) > 0 and float(fh) > 0:
+            return (float(fw), float(fh))
+    return (640.0, 480.0)
+
+
+def project_uncalibrated_track_xy(
+    cam_node: CameraNode | None,
+    bbox: Any,
+    *,
+    coordinate_mapper: Any = None,
+    camera_id: str = "",
+    track: Any = None,
+) -> tuple[float, float]:
+    """Project an uncalibrated track bbox bottom-center into the camera's normalized metric FOV footprint."""
+    ox, oy, yaw_deg = (0.0, 0.0, 0.0)
+    fov_deg, range_m = (75.0, 12.0)
+    if cam_node is not None:
+        ox, oy, yaw_deg = (float(cam_node.world_pose[0]), float(cam_node.world_pose[1]), float(cam_node.world_pose[2]))
+        if isinstance(cam_node.extra, dict):
+            fov_deg = float(cam_node.extra.get("fov_deg") or 75.0)
+            range_m = max(1.0, float(cam_node.extra.get("range_m") or 12.0))
+    elif coordinate_mapper is not None and camera_id:
+        pose = coordinate_mapper.get_pose(camera_id)
+        if pose is not None:
+            ox, oy, yaw_deg = float(pose.origin_x), float(pose.origin_y), float(pose.yaw_deg)
+
+    frame_w, frame_h = _resolve_uncalibrated_frame_size(track, cam_node)
+    x, y, w, h = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+    nx = max(0.0, min(1.0, (x + w * 0.5) / frame_w))
+    ny = max(0.0, min(1.0, (y + h) / frame_h))
+    dist = (0.15 + 0.85 * (1.0 - ny)) * range_m
+    lateral = (nx - 0.5) * 2.0 * dist * math.tan(math.radians(max(10.0, min(160.0, fov_deg)) * 0.5))
+    yaw = math.radians(yaw_deg)
+    gx = ox + dist * math.cos(yaw) - lateral * math.sin(yaw)
+    gy = oy + dist * math.sin(yaw) + lateral * math.cos(yaw)
+    return (round(gx, 4), round(gy, 4))
+
+
 def compute_global_track_xy(
     track: Any,
     *,
@@ -39,18 +96,51 @@ def compute_global_track_xy(
     coordinate_mapper: Any = None,
     world_graph: WorldGraph | None = None,
 ) -> tuple[float, float] | None:
-    """Resolve global (X, Y) meters via GlobalCoordinateMapper, CameraNode calibration, or Track fallback."""
+    """Resolve global (X, Y) meters via GlobalCoordinateMapper, CameraNode calibration, or uncalibrated footprint."""
     bbox = getattr(track, "bbox", None)
     if bbox is not None and len(bbox) >= 4 and camera_id:
-        if coordinate_mapper is not None and coordinate_mapper.has_camera(camera_id):
-            return coordinate_mapper.project_track_bbox(camera_id, bbox)
-        if world_graph is not None:
-            cam_node = world_graph.get_node(camera_id, node_type="camera")
-            if isinstance(cam_node, CameraNode):
-                projected = project_bbox_from_camera_node(cam_node, bbox)
-                if projected is not None:
-                    return projected
+        calibrated = is_camera_calibrated(camera_id, coordinate_mapper=coordinate_mapper, world_graph=world_graph)
+        if calibrated:
+            if coordinate_mapper is not None and coordinate_mapper.has_camera(camera_id):
+                return coordinate_mapper.project_track_bbox(camera_id, bbox)
+            if world_graph is not None:
+                cam_node = world_graph.get_node(camera_id, node_type="camera")
+                if isinstance(cam_node, CameraNode):
+                    projected = project_bbox_from_camera_node(cam_node, bbox)
+                    if projected is not None:
+                        return projected
+        cam_node = world_graph.get_node(camera_id, node_type="camera") if world_graph is not None else None
+        if isinstance(cam_node, CameraNode) or (coordinate_mapper is not None and coordinate_mapper.has_camera(camera_id)):
+            return project_uncalibrated_track_xy(
+                cam_node if isinstance(cam_node, CameraNode) else None,
+                bbox,
+                coordinate_mapper=coordinate_mapper,
+                camera_id=camera_id,
+                track=track,
+            )
     return extract_global_xy(track)
+
+
+def build_ephemeral_world_entity(
+    graph: WorldGraph,
+    camera_id: str,
+    track: Any,
+    now: float,
+) -> WorldEntity:
+    """Create or fetch an ephemeral WorldEntity for an active un-reid'd track."""
+    tid = int(track.track_id)
+    target_we_id = ephemeral_track_world_id(camera_id, tid)
+    existing = graph.get_node(target_we_id, node_type="entity")
+    entity = (
+        existing
+        if isinstance(existing, WorldEntity)
+        else WorldEntity(world_entity_id=target_we_id, last_seen=now)
+    )
+    detach_track_from_other_entities(graph, camera_id, tid, target_we_id, entity, now)
+    label = getattr(track, "identity_label", "") or getattr(track, "class_name", "") or getattr(track, "label", "")
+    entity.name = str(label) if label else f"Track #{tid}"
+    entity.category = str(getattr(track, "class_name", None) or getattr(track, "label", None) or "object")
+    return entity
 
 
 def append_bounded_trajectory(

@@ -6,7 +6,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 import uuid
 
 import numpy as np
@@ -27,7 +27,6 @@ def _resolve_default_videos_dir() -> str:
         return env_dir
     try:
         from dashboard.dependencies import VIDEOS_DIR
-
         return VIDEOS_DIR
     except Exception:
         return os.path.join("data", "videos")
@@ -75,23 +74,16 @@ class StreamRecordingController:
     """Thread-safe controller managing per-camera MP4 recording via PipelineVideoWriter."""
 
     def __init__(
-        self,
-        camera_id: str,
-        output_dir: str | None = None,
-        writer_factory: Any = None,
-        db_getter: Callable[[], Any] | None = None,
-        mode_service_getter: Callable[[], Any] | None = None,
-        auto_transcode: bool = True,
-        job_mgr_getter: Callable[[], Any] | None = None,
+        self, camera_id: str, output_dir: str | None = None, writer_factory: Any = None,
+        db_getter: Callable[[], Any] | None = None, mode_service_getter: Callable[[], Any] | None = None,
+        auto_transcode: bool = True, job_mgr_getter: Callable[[], Any] | None = None,
     ) -> None:
         self.camera_id = camera_id
         self._explicit_output_dir = output_dir is not None
         self.output_dir = output_dir or _resolve_default_videos_dir()
         self._writer_factory = writer_factory or PipelineVideoWriter
-        self._db_getter = db_getter
-        self._mode_service_getter = mode_service_getter
-        self._auto_transcode = bool(auto_transcode)
-        self._job_mgr_getter = job_mgr_getter
+        self._db_getter, self._mode_service_getter = db_getter, mode_service_getter
+        self._auto_transcode, self._job_mgr_getter = bool(auto_transcode), job_mgr_getter
         self._lock = threading.RLock()
         self._writer: PipelineVideoWriter | None = None
         self._active_meta: dict[str, Any] | None = None
@@ -140,15 +132,12 @@ class StreamRecordingController:
             self._recorded_frames = []
             self._live_stats = {
                 "frames_processed": 0, "total_detections": 0, "total_sightings": 0,
-                "entity_ids": set(), "start_ts": None,
+                "entity_ids": set(), "start_ts": None, "had_tracks": False,
             }
             return self.status()
 
     def write_frame(
-        self,
-        raw_frame: np.ndarray,
-        annotated_frame: np.ndarray | None = None,
-        step_res: Any = None,
+        self, raw_frame: np.ndarray, annotated_frame: np.ndarray | None = None, step_res: Any = None,
     ) -> bool:
         """Write raw or annotated frame to active recording and auto-finalize on limit."""
         svc, curr_mode = self._current_processing_mode()
@@ -157,32 +146,39 @@ class StreamRecordingController:
                 return False
             is_capture_only = curr_mode == "capture_only" or self._active_meta.get("processing_mode") == "capture_only"
             use_ann = (not is_capture_only) and self._active_meta.get("annotated", True) and annotated_frame is not None
-            written = self._writer.write(annotated_frame if use_ann else raw_frame)
+            frame_to_write = annotated_frame if (use_ann and annotated_frame is not None) else raw_frame
+            written = self._writer.write(frame_to_write)
             if written and step_res is not None and not is_capture_only:
-                self._capture_step_snapshot(step_res, raw_frame)
-            finalized = (
-                self._finalize_locked(status="completed", curr_mode=curr_mode)
-                if not self._writer.is_open
-                else None
-            )
+                self._capture_step_snapshot(step_res, frame_to_write)
+            finalized = self._finalize_locked(status="completed", curr_mode=curr_mode) if not self._writer.is_open else None
         if finalized is not None:
             meta, should_defer, recorded_frames, stats = finalized
             self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats)
         return written
 
-    def _capture_step_snapshot(self, step_res: Any, raw_frame: np.ndarray) -> None:
-        """Buffer time-indexed tracks and sighting tallies for instant Video Studio handoff."""
+    def _capture_step_snapshot(self, step_res: Any, written_frame: np.ndarray) -> None:
+        """Buffer CFR-aligned tracks and sighting tallies for instant Video Studio handoff."""
         ts = float(getattr(step_res, "timestamp", 0.0) or 0.0)
         if self._live_stats.get("start_ts") is None:
             self._live_stats["start_ts"] = ts
         fps = float((self._active_meta or {}).get("fps") or 20.0)
         frame_idx = int(self._live_stats.get("frames_processed", 0))
-        rel_time = round(max(0.0, ts - self._live_stats["start_ts"]), 3) if ts > 0 else round(frame_idx / max(1.0, fps), 3)
+        rel_time = round(frame_idx / max(1.0, fps), 3)
+        out_h, out_w = written_frame.shape[:2]
         frame_obj = getattr(step_res, "frame", None)
-        h, w = (frame_obj.shape[:2] if frame_obj is not None and hasattr(frame_obj, "shape") else raw_frame.shape[:2])
+        src_h, src_w = (frame_obj.shape[:2] if frame_obj is not None and hasattr(frame_obj, "shape") else (out_h, out_w))
+        sx, sy = (out_w / float(src_w) if src_w else 1.0), (out_h / float(src_h) if src_h else 1.0)
         tracks_raw = getattr(step_res, "tracks", None) or {}
         track_objs = tracks_raw.values() if isinstance(tracks_raw, dict) else tracks_raw
-        active_tracks = [t.to_dict() if hasattr(t, "to_dict") else dict(t) for t in track_objs if hasattr(t, "to_dict") or isinstance(t, dict)]
+        active_tracks: list[dict[str, Any]] = []
+        for t in track_objs:
+            if not (hasattr(t, "to_dict") or isinstance(t, dict)):
+                continue
+            td = dict(t.to_dict() if hasattr(t, "to_dict") else t)
+            bbox = td.get("bbox")
+            if isinstance(bbox, (list, tuple)) and len(bbox) >= 4 and (abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4):
+                td["bbox"] = [round(float(bbox[0]) * sx, 2), round(float(bbox[1]) * sy, 2), round(float(bbox[2]) * sx, 2), round(float(bbox[3]) * sy, 2)]
+            active_tracks.append(td)
         detections_raw = getattr(step_res, "detections", None) or []
         self._live_stats["frames_processed"] = frame_idx + 1
         self._live_stats["total_detections"] += len(detections_raw) if detections_raw else len(active_tracks)
@@ -195,7 +191,11 @@ class StreamRecordingController:
             if tr.get("entity_id") is not None:
                 self._live_stats["entity_ids"].add(tr["entity_id"])
         if active_tracks:
-            self._recorded_frames.append({"time": rel_time, "frame": frame_idx, "source_resolution": [int(w), int(h)], "tracks": active_tracks})
+            self._live_stats["had_tracks"] = True
+            self._recorded_frames.append({"time": rel_time, "frame": frame_idx, "source_resolution": [int(out_w), int(out_h)], "tracks": active_tracks})
+        elif self._live_stats.get("had_tracks"):
+            self._live_stats["had_tracks"] = False
+            self._recorded_frames.append({"time": rel_time, "frame": frame_idx, "source_resolution": [int(out_w), int(out_h)], "tracks": []})
 
     def _persist_live_capture_run(
         self, meta: dict[str, Any], frames: list[dict[str, Any]], stats: dict[str, Any],
@@ -219,7 +219,6 @@ class StreamRecordingController:
         config = {"detector": "live_pipeline", "sample_rate": 1, "confidence": 0.4, "camera_id": self.camera_id}
         try:
             from dashboard.services.video_report_store import save_report_run
-
             return save_report_run(
                 filename=meta["filename"], report=report, config=config, frame_detections=frames,
                 source_resolution=[int(w), int(h)], source_fps=fps, db=db, run_type="live_capture",
@@ -309,6 +308,17 @@ class StreamRecordingController:
 class StreamRecordingMixin:
     """Mixin exposing stream recording lifecycle methods on StreamManager."""
 
+    if TYPE_CHECKING:
+        video_source: Any
+        cfg: dict[str, Any]
+        width: int
+        height: int
+        _recording_controller: StreamRecordingController
+        _lock: Any
+        _is_hibernating: bool
+        _latest_telemetry: dict[str, Any]
+        def _resume_video_source(self) -> None: ...
+
     @property
     def is_recording(self) -> bool:
         """Return True while the stream is actively recording to MP4."""
@@ -317,11 +327,7 @@ class StreamRecordingMixin:
 
     def start_recording(self, **kwargs: Any) -> dict[str, Any]:
         """Start MP4 recording and wake a hibernating video source if needed."""
-        src_fps = (
-            getattr(self.video_source, "source_fps", None)
-            or getattr(self.video_source, "measured_fps", None)
-            or getattr(self.video_source, "fps", None)
-        )
+        src_fps = getattr(self.video_source, "source_fps", None) or getattr(self.video_source, "measured_fps", None) or getattr(self.video_source, "fps", None)
         cfg_fps = self.cfg.get("video", {}).get("framerate", 20.0)
         if kwargs.get("fps") is None:
             kwargs["fps"] = float(src_fps if src_fps and src_fps > 0 else cfg_fps)

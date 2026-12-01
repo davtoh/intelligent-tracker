@@ -49,6 +49,8 @@
       zones: extras.zones || [], tripwires: extras.tripwires || [], heatmap: extras.heatmap || null,
       hudPosition: extras.hudPosition || window.CanvasHudOverlay?.getHudPosition?.(activeCameraGetter?.()), telemetry: extras.telemetry || null,
     });
+    const bevPip = el('live-bev-pip-canvas');
+    if (!paused && !window.LivePlayer?.isBurnedAnnotationMode?.() && bevPip && !bevPip.hidden) (window.StudioOverlays?.syncLiveBevPip ? window.StudioOverlays.syncLiveBevPip(true) : window.BEVMinimap?.redraw?.(bevPip, null, extras.zones || [], activeCameraGetter?.()));
   }
 
   function getActiveScales(cssW, cssH, videoImg, sourceRes) {
@@ -57,7 +59,6 @@
       ? u.resolveScaleFactors(cssW, cssH, sourceRes, videoImg.naturalWidth, videoImg.naturalHeight)
       : { scaleX: cssW / videoImg.naturalWidth, scaleY: cssH / videoImg.naturalHeight };
   }
-
   function findHoveredTrack(mx, my, canvas, videoImg, tracks) {
     if (!videoImg?.naturalWidth) return null;
     const { width: cssW, height: cssH } = getCssDimensions(canvas);
@@ -68,7 +69,6 @@
     }
     return null;
   }
-
   function updateTooltipPosition(track, canvas, videoImg) {
     const tooltip = el('track-tooltip');
     if (!tooltip || !track || !videoImg?.naturalWidth) return;

@@ -1,15 +1,18 @@
 """Unified Track <-> WorldEntity <-> Persistent Entity synchronization bridge."""
 
+import math
 import threading
 import time
 from typing import Any
 
 from intelligent_tracker.world._bridge_helpers import (
     append_bounded_trajectory,
+    build_ephemeral_world_entity,
     calibrate_entity_confidence,
     compute_global_track_xy,
     decorate_track_identity,
     detach_track_from_other_entities,
+    ephemeral_track_world_id,
     promote_session_node,
     remove_track_from_zones,
     scoped_session_id,
@@ -32,6 +35,7 @@ class WorldEntityBridge:
         db: Any = None,
         *,
         sync_interval: float = 0.5,
+        position_sync_interval: float = 0.12,
         stale_ttl: float = 30.0,
         coasting_grace_seconds: float = 2.0,
         coordinate_mapper: GlobalCoordinateMapper | None = None,
@@ -42,26 +46,15 @@ class WorldEntityBridge:
         self.world_graph = world_graph
         self.db = db
         self.sync_interval = max(0.0, float(sync_interval))
+        self.position_sync_interval = min(self.sync_interval, max(0.0, float(position_sync_interval))) if self.sync_interval > 0 else 0.0
         self.stale_ttl = max(0.0, float(stale_ttl))
         self.coasting_grace_seconds = max(0.0, float(coasting_grace_seconds))
-        self.coordinate_mapper = (
-            coordinate_mapper
-            if coordinate_mapper is not None
-            else getattr(world_graph, "coordinate_mapper", None)
-        )
-        self.handoff_coordinator = (
-            handoff_coordinator
-            if handoff_coordinator is not None
-            else getattr(world_graph, "handoff_coordinator", None)
-        )
-        self.confidence_engine = (
-            confidence_engine
-            if confidence_engine is not None
-            else getattr(world_graph, "confidence_engine", None)
-        )
+        self.coordinate_mapper = coordinate_mapper if coordinate_mapper is not None else getattr(world_graph, "coordinate_mapper", None)
+        self.handoff_coordinator = handoff_coordinator if handoff_coordinator is not None else getattr(world_graph, "handoff_coordinator", None)
+        self.confidence_engine = confidence_engine if confidence_engine is not None else getattr(world_graph, "confidence_engine", None)
         self.max_trajectory_points = max(1, int(max_trajectory_points))
         self._lock = threading.Lock()
-        self._last_sync: dict[tuple[str, int], tuple[float, str, str]] = {}
+        self._last_sync: dict[tuple[str, int], tuple[float, str, str, float, tuple[float, float] | None]] = {}
 
     def _resolve_entity_meta(
         self,
@@ -94,6 +87,7 @@ class WorldEntityBridge:
         confidence: float = 0.0,
         zone_id: str = "",
         timestamp: float | None = None,
+        emit_event: bool = True,
     ) -> WorldEntity:
         """Bind an identified Track to its canonical cross-camera WorldEntity node."""
         now = float(timestamp) if timestamp is not None else time.time()
@@ -120,7 +114,7 @@ class WorldEntityBridge:
             visual_similarity=float(confidence), camera_id=camera_id, zone_id=zone_id, timestamp=now,
         )
         entity.restricted = entity.restricted or (resolved_cat.lower() in _RESTRICTED_CATEGORIES)
-        return self._finalize_entity_sync(entity, camera_id, track, zone_id, now)
+        return self._finalize_entity_sync(entity, camera_id, track, zone_id, now, emit_event=emit_event)
 
     def sync_session_track(
         self,
@@ -132,6 +126,7 @@ class WorldEntityBridge:
         category: str = "",
         zone_id: str = "",
         timestamp: float | None = None,
+        emit_event: bool = True,
     ) -> WorldEntity:
         """Register or update a temporary session-scoped WorldEntity for an unenrolled Track."""
         now = float(timestamp) if timestamp is not None else time.time()
@@ -150,7 +145,7 @@ class WorldEntityBridge:
         entity.session_id = scoped_sid
         entity.name = label or getattr(track, "identity_label", "") or f"Session {session_id}"
         entity.category = category or getattr(track, "label", None) or "unknown"
-        return self._finalize_entity_sync(entity, camera_id, track, zone_id, now)
+        return self._finalize_entity_sync(entity, camera_id, track, zone_id, now, emit_event=emit_event)
 
     def _finalize_entity_sync(
         self,
@@ -159,17 +154,14 @@ class WorldEntityBridge:
         track: Any,
         zone_id: str,
         now: float,
+        *,
+        emit_event: bool = True,
     ) -> WorldEntity:
         """Update common camera/position/zone fields, upsert WorldEntity, and cache throttle stamp."""
         tid = int(track.track_id)
         entity.camera_tracks[camera_id] = tid
         mapper = self.coordinate_mapper or getattr(self.world_graph, "coordinate_mapper", None)
-        xy = compute_global_track_xy(
-            track,
-            camera_id=camera_id,
-            coordinate_mapper=mapper,
-            world_graph=self.world_graph,
-        )
+        xy = compute_global_track_xy(track, camera_id=camera_id, coordinate_mapper=mapper, world_graph=self.world_graph)
         if xy is not None:
             entity.global_xy = xy
             append_bounded_trajectory(entity, xy, now, max_points=self.max_trajectory_points)
@@ -179,9 +171,11 @@ class WorldEntityBridge:
         if scoped_zone:
             entity.active_zones.setdefault(camera_id, set()).add(scoped_zone)
 
-        result = self.world_graph.upsert_entity(entity)
+        result = self.world_graph.upsert_entity(entity, emit_event=emit_event)
         with self._lock:
-            self._last_sync[(camera_id, tid)] = (now, entity.world_entity_id, scoped_zone)
+            prev = self._last_sync.get((camera_id, tid))
+            ev_ts = now if emit_event else (prev[3] if prev is not None else now)
+            self._last_sync[(camera_id, tid)] = (now, entity.world_entity_id, scoped_zone, ev_ts, xy)
         return result
 
     def sync_camera_tracks(
@@ -207,15 +201,9 @@ class WorldEntityBridge:
         return updated
 
     def _sync_single_camera_track(
-        self,
-        camera_id: str,
-        tid: int,
-        trk: Any,
-        raw_zone: str,
-        now: float,
-        force: bool,
+        self, camera_id: str, tid: int, trk: Any, raw_zone: str, now: float, force: bool,
     ) -> WorldEntity | None:
-        """Sync one track if its identity/zone changed or its throttle interval elapsed."""
+        """Sync one track on identity/zone change, event interval, or moving position cadence."""
         entity_id = getattr(trk, "entity_id", None)
         session_id = getattr(trk, "session_id", None)
         if entity_id is not None:
@@ -223,31 +211,35 @@ class WorldEntityBridge:
         elif session_id is not None:
             target_we_id = f"session:{scoped_session_id(camera_id, session_id)}"
         else:
-            return None
+            target_we_id = ephemeral_track_world_id(camera_id, tid)
 
         scoped_zone = scoped_zone_id(self.world_graph, camera_id, raw_zone)
         with self._lock:
             prev = self._last_sync.get((camera_id, int(tid)))
+        emit_event = True
         if not force and prev is not None and prev[1] == target_we_id and prev[2] == scoped_zone:
-            if (now - prev[0]) < self.sync_interval:
-                return None
+            if (now - prev[3]) < self.sync_interval:
+                if (now - prev[0]) < self.position_sync_interval:
+                    return None
+                mapper = self.coordinate_mapper or getattr(self.world_graph, "coordinate_mapper", None)
+                cur_xy = compute_global_track_xy(trk, camera_id=camera_id, coordinate_mapper=mapper, world_graph=self.world_graph)
+                if prev[4] is not None and cur_xy is not None and math.hypot(cur_xy[0] - prev[4][0], cur_xy[1] - prev[4][1]) < 1e-3:
+                    return None
+                emit_event = False
 
         if entity_id is not None:
             return self.sync_track_identification(
                 camera_id, trk, int(entity_id),
-                name=getattr(trk, "entity_name", "") or "",
-                category=getattr(trk, "entity_category", "") or "",
-                confidence=float(getattr(trk, "reid_score", 0.0) or 0.0),
-                zone_id=raw_zone, timestamp=now,
+                name=getattr(trk, "entity_name", "") or "", category=getattr(trk, "entity_category", "") or "",
+                confidence=float(getattr(trk, "reid_score", 0.0) or 0.0), zone_id=raw_zone, timestamp=now, emit_event=emit_event,
             )
-        if session_id is None:
-            return None
-        return self.sync_session_track(
-            camera_id, trk, session_id,
-            label=getattr(trk, "identity_label", "") or "",
-            category=getattr(trk, "label", "") or "",
-            zone_id=raw_zone, timestamp=now,
-        )
+        if session_id is not None:
+            return self.sync_session_track(
+                camera_id, trk, session_id, label=getattr(trk, "identity_label", "") or "",
+                category=getattr(trk, "label", "") or "", zone_id=raw_zone, timestamp=now, emit_event=emit_event,
+            )
+        entity = build_ephemeral_world_entity(self.world_graph, camera_id, trk, now)
+        return self._finalize_entity_sync(entity, camera_id, trk, raw_zone, now, emit_event=emit_event)
 
     def reassign_track(
         self,
