@@ -32,14 +32,19 @@
       const conds = [
         r.event_type ? `type:${r.event_type}` : '',
         r.zone_id ? `zone:${r.zone_id}` : '',
+        r.entity_name ? `entity:${r.entity_name}` : (r.entity_id ? `entity#${r.entity_id}` : ''),
         r.camera_id ? `cam:${r.camera_id}` : '',
         r.min_dwell_time !== null && r.min_dwell_time !== undefined ? `dwell>=${r.min_dwell_time}s` : '',
       ].filter(Boolean).join(' · ') || 'All events';
-      const sevClass = r.target_severity === 'critical' ? 'badge-category restricted' : 'badge-category vip';
+      const sevClass = r.target_severity === 'critical'
+        ? 'badge-category restricted'
+        : (r.target_severity === 'info' ? 'panel-badge' : 'badge-category vip');
+      const alertTag = r.promote_to_alert === false ? 'LOG' : 'ALERT';
       return `<div class="alert-rule-row" data-rule-id="${id}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
         <div style="min-width:0;flex:1;">
           <strong>${escapeHtml(r.name)}</strong>
           <span class="${sevClass}" style="margin-left:6px;">${escapeHtml(String(r.target_severity || 'warning').toUpperCase())}</span>
+          <span class="panel-badge" style="margin-left:4px;font-size:10px;">${alertTag}</span>
           <span class="text-subtle" style="margin-left:8px;font-size:12px;">${escapeHtml(conds)}</span>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
@@ -79,6 +84,7 @@
       if (statusEl) {
         statusEl.textContent = savedMin ? `Default: ${savedMin}+` : 'Default: All';
       }
+      window.AlertConfigModal?.syncPolicyInputs?.(state.policy);
       return state.policy;
     } catch (err) {
       console.debug('[AlertRules] Failed to load policy:', err);
@@ -92,12 +98,15 @@
     if (!name) return null;
     const dwellRaw = String(document.getElementById('alert-rule-min-dwell')?.value || '').trim();
     const minDwell = dwellRaw !== '' && Number.isFinite(Number(dwellRaw)) ? Number(dwellRaw) : null;
+    const promoteEl = document.getElementById('alert-rule-promote-alert');
     const payload = {
       name,
       event_type: String(document.getElementById('alert-rule-event-type')?.value || '').trim(),
       zone_id: String(document.getElementById('alert-rule-zone')?.value || '').trim(),
+      entity_name: String(document.getElementById('alert-rule-entity-name')?.value || '').trim(),
       min_dwell_time: minDwell,
       target_severity: String(document.getElementById('alert-rule-severity')?.value || 'warning').trim() || 'warning',
+      promote_to_alert: promoteEl ? Boolean(promoteEl.checked) : true,
       add_tags: String(document.getElementById('alert-rule-tags')?.value || '').trim(),
       enabled: true,
     };
@@ -108,7 +117,7 @@
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    ['alert-rule-name', 'alert-rule-event-type', 'alert-rule-zone', 'alert-rule-min-dwell', 'alert-rule-tags'].forEach((id) => {
+    ['alert-rule-name', 'alert-rule-event-type', 'alert-rule-zone', 'alert-rule-entity-name', 'alert-rule-min-dwell', 'alert-rule-tags'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });

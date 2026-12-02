@@ -90,7 +90,8 @@ def build_event_filter_clauses(
     table_alias: str = "", entity_id: int | None = None, camera_id: str | None = None,
     zone_id: str | None = None, event_type: str | None = None,
     start_time: float | None = None, end_time: float | None = None,
-    severity: str | None = None, min_severity: str | None = None, read_only: bool = False,
+    severity: str | None = None, min_severity: str | None = None,
+    read_only: bool = False, alerts_only: bool = False,
 ) -> tuple[list[str], list[Any]]:
     """Build parameterized SQL WHERE clauses shared by MemoryMixin and EventsAdminMixin."""
     p = f"{table_alias}." if table_alias else ""
@@ -118,6 +119,8 @@ def build_event_filter_clauses(
         _append_severity_clause(clauses, params, p, min_levels)
     if read_only:
         clauses.append(f"COALESCE({p}is_read, 0) = 1")
+    if alerts_only:
+        clauses.append(f"COALESCE({p}is_alert, 1) = 1")
     return clauses, params
 
 
@@ -144,8 +147,11 @@ def matches_event_filters(
     zone_id: str | None = None,
     start_time: float | None = None,
     end_time: float | None = None,
+    alerts_only: bool = False,
 ) -> bool:
     """In-memory parity filter matching SQL semantics for EventBus fallback queries."""
+    if alerts_only and not bool(item.get("is_alert", True)):
+        return False
     if camera_id and str(item.get("camera_id") or "") != camera_id.strip():
         return False
     if event_type and event_type.strip():

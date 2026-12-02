@@ -125,6 +125,31 @@ def _check_filters_and_facets(db: Any, failures: list[str]) -> None:
         failures.append(f"Scoped zone_id leaked into facets: {facets.get('zones')}")
 
 
+def _check_threshold_and_entity_rules(db: Any, failures: list[str]) -> None:
+    """Verify v7 alarm_min_severity threshold, entity-specific rules, and is_alert unread gating."""
+    from intelligent_tracker.events.promotion_engine import AlertPromotionEngine
+
+    if db.get_schema_version() < 7:
+        failures.append(f"Expected schema v7+, got v{db.get_schema_version()}")
+    db.update_alert_policy(extra={"alarm_min_severity": "critical"})
+    db.create_alert_rule(
+        name="P1 Tripwire Critical", event_type="tripwire_cross", entity_name="P1",
+        target_severity="critical", promote_to_alert=True,
+    )
+    engine = AlertPromotionEngine(db=db)
+    p1_doc = engine.evaluate({"event_type": "tripwire_cross", "entity_name": "P1", "severity": "info", "metadata": {}})
+    other_doc = engine.evaluate({"event_type": "tripwire_cross", "entity_name": "P2", "severity": "warning", "metadata": {}})
+    if not p1_doc.get("is_alert") or p1_doc.get("severity") != "critical":
+        failures.append(f"Entity rule failed for P1 tripwire_cross: {p1_doc}")
+    if other_doc.get("is_alert"):
+        failures.append(f"alarm_min_severity=critical failed to gate non-matching warning: {other_doc}")
+    before_unread = db.count_unread_timeline_events(alerts_only=True)
+    db.index_timeline_event("Passive log", event_type="zone_entry", camera_id="cam_1", is_alert=False)
+    after_unread = db.count_unread_timeline_events(alerts_only=True)
+    if after_unread != before_unread:
+        failures.append(f"is_alert=False event incremented unread alerts: {before_unread} -> {after_unread}")
+
+
 def run_probe() -> dict[str, Any]:
     """Run all alerts store governance checks in an isolated TemporaryDirectory DB."""
     from intelligent_tracker.database import TrackerDB
@@ -136,6 +161,7 @@ def run_probe() -> dict[str, Any]:
             _check_is_read_ssot(db, failures)
             _check_noise_and_promotion(db, failures)
             _check_filters_and_facets(db, failures)
+            _check_threshold_and_entity_rules(db, failures)
         finally:
             db.close()
 

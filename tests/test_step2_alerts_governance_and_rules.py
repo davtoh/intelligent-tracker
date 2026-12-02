@@ -224,11 +224,11 @@ class TestAlertRulesSchemaPromotionAndFiltering(unittest.TestCase):
         """SQLite v6 creates tables idempotently, supports CRUD, and rolls back on sqlite3.Error."""
         import sqlite3
 
-        self.assertEqual(self.db.get_schema_version(), 6)
+        self.assertGreaterEqual(self.db.get_schema_version(), 6)
         self.db._conn.execute("PRAGMA user_version = 5;")
         self.db._conn.commit()
         self.db._init_schema()
-        self.assertEqual(self.db.get_schema_version(), 6)
+        self.assertGreaterEqual(self.db.get_schema_version(), 6)
 
         r = self.db.create_alert_rule(name="Vault Dwell", event_type="zone_dwell", zone_id="vault", min_dwell_time=10.0, target_severity="critical")
         self.assertEqual(r["target_severity"], "critical")

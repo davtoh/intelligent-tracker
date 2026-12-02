@@ -25,6 +25,7 @@
     const minSevEl = document.getElementById('alerts-filter-min-severity');
     const typeEl = document.getElementById('alerts-filter-type');
     const zoneEl = document.getElementById('alerts-filter-zone');
+    const alertsOnlyEl = document.getElementById('alerts-filter-alerts-only');
     const cameraVal = camEl ? String(camEl.value ?? '').trim() : String(window.App?.getActiveCameraId?.() ?? '').trim();
     return {
       camera_id: cameraVal,
@@ -32,6 +33,7 @@
       min_severity: (minSevEl?.value || '').trim(),
       event_type: (typeEl?.value || '').trim(),
       zone_id: (zoneEl?.value || '').trim(),
+      alerts_only: Boolean(alertsOnlyEl?.checked),
     };
   }
 
@@ -46,6 +48,7 @@
     if (filters.min_severity) params.set('min_severity', filters.min_severity);
     if (filters.event_type) params.set('event_type', filters.event_type);
     if (filters.zone_id) params.set('zone_id', filters.zone_id);
+    if (filters.alerts_only) params.set('alerts_only', 'true');
     if (filters.start_time !== undefined && filters.start_time !== '') params.set('start_time', String(filters.start_time));
     if (filters.end_time !== undefined && filters.end_time !== '') params.set('end_time', String(filters.end_time));
     return `/events?${params.toString()}`;
@@ -117,11 +120,14 @@
     const actionCell = window.AlertsAdmin?.buildActionButtonsHtml?.(ev) || '<span class="text-subtle">--</span>';
     const evId = ev.id !== undefined && ev.id !== null ? String(ev.id) : '';
     const isChecked = state.selectAllMatching || (evId && state.selectedIds.has(evId));
+    const kindBadge = ev.is_alert === false
+      ? '<span class="panel-badge" style="margin-left:4px;font-size:10px;opacity:0.7;">LOG</span>'
+      : '<span class="panel-badge" style="margin-left:4px;font-size:10px;">ALERT</span>';
     return `
-      <tr class="${rowClass}" data-event-id="${escapeHtml(evId)}" data-is-read="${ev.is_read ? '1' : '0'}">
+      <tr class="${rowClass}" data-event-id="${escapeHtml(evId)}" data-is-read="${ev.is_read ? '1' : '0'}" data-is-alert="${ev.is_alert === false ? '0' : '1'}">
         <td><input type="checkbox" class="alert-row-select" data-event-id="${escapeHtml(evId)}" ${isChecked ? 'checked' : ''} onchange="window.AlertsView?.toggleRowSelection?.('${escapeHtml(evId)}', this.checked)" /></td>
         <td>${escapeHtml(timeStr)}</td><td><strong>${escapeHtml(type)}</strong></td>
-        <td><span class="${severityClass}">${escapeHtml(severityText)}</span></td>
+        <td><span class="${severityClass}">${escapeHtml(severityText)}</span>${kindBadge}</td>
         <td>${sourceCell}</td>
         <td>${escapeHtml(entityLabel)}</td><td>${escapeHtml(detailText)}</td>
         <td>${snapshotBtn}${seekBtn ? ` ${seekBtn}` : ''}</td>
@@ -232,12 +238,16 @@
   function bindControls() {
     window.AlertsAdmin?.bindAdminControls?.(readFiltersFromDom);
     window.AlertRules?.bindControls?.();
+    window.AlertConfigModal?.bindControls?.();
     bindOnce('alerts-filter-apply', 'click', () => { state.offset = 0; loadAlerts(); });
+    bindOnce('alerts-filter-alerts-only', 'change', () => { state.offset = 0; loadAlerts(); });
     bindOnce('alerts-filter-reset', 'click', () => {
       ['alerts-filter-camera', 'alerts-filter-severity', 'alerts-filter-min-severity', 'alerts-filter-type', 'alerts-filter-zone'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+      const alertsOnlyEl = document.getElementById('alerts-filter-alerts-only');
+      if (alertsOnlyEl) alertsOnlyEl.checked = false;
       state.offset = 0;
       loadAlerts({ filters: readFiltersFromDom() });
     });

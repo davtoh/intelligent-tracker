@@ -30,18 +30,13 @@ def _matches_filters(
     item: dict[str, Any], camera_id: Optional[str], severity: Optional[str],
     event_type: Optional[str], zone_id: Optional[str],
     start_time: Optional[float], end_time: Optional[float],
-    min_severity: Optional[str] = None,
+    min_severity: Optional[str] = None, alerts_only: bool = False,
 ) -> bool:
     """Apply structured filters in-memory to an EventBus event dict."""
     return matches_event_filters(
-        item,
-        camera_id=camera_id,
-        severity=severity,
-        min_severity=min_severity,
-        event_type=event_type,
-        zone_id=zone_id,
-        start_time=start_time,
-        end_time=end_time,
+        item, camera_id=camera_id, severity=severity, min_severity=min_severity,
+        event_type=event_type, zone_id=zone_id, start_time=start_time,
+        end_time=end_time, alerts_only=alerts_only,
     )
 
 
@@ -54,7 +49,7 @@ def _collect_bus_events(
     mgr: Any, fetch_window: int, seen: set[tuple[Any, Any, float]],
     camera_id: Optional[str], severity: Optional[str], event_type: Optional[str],
     zone_id: Optional[str], start_time: Optional[float], end_time: Optional[float],
-    min_severity: Optional[str] = None,
+    min_severity: Optional[str] = None, alerts_only: bool = False,
 ) -> tuple[list[dict[str, Any]], set[tuple[Any, Any, float]]]:
     """Collect filtered EventBus events and track their deduplication keys."""
     items: list[dict[str, Any]] = []
@@ -64,7 +59,8 @@ def _collect_bus_events(
     for ev in mgr.event_bus.get_recent_events(limit=max(fetch_window, 200)):
         item = _event_to_dict(ev)
         if not _matches_filters(
-            item, camera_id, severity, event_type, zone_id, start_time, end_time, min_severity=min_severity
+            item, camera_id, severity, event_type, zone_id, start_time, end_time,
+            min_severity=min_severity, alerts_only=alerts_only,
         ):
             continue
         key = _dedupe_key(item)
@@ -80,7 +76,7 @@ def _collect_db_events(
     bus_keys: set[tuple[Any, Any, float]], camera_id: Optional[str],
     severity: Optional[str], event_type: Optional[str], zone_id: Optional[str],
     start_time: Optional[float], end_time: Optional[float],
-    min_severity: Optional[str] = None,
+    min_severity: Optional[str] = None, alerts_only: bool = False,
 ) -> tuple[list[dict[str, Any]], int]:
     """Collect filtered TrackerDB timeline events and total matching row count."""
     if db is None or not hasattr(db, "search_timeline_events"):
@@ -88,7 +84,7 @@ def _collect_db_events(
     rows = db.search_timeline_events(
         camera_id=camera_id, zone_id=zone_id, event_type=event_type,
         start_time=start_time, end_time=end_time, severity=severity,
-        min_severity=min_severity, limit=fetch_window, offset=0,
+        min_severity=min_severity, alerts_only=alerts_only, limit=fetch_window, offset=0,
     )
     items: list[dict[str, Any]] = []
     for row in rows:
@@ -100,7 +96,7 @@ def _collect_db_events(
     db_total = db.count_timeline_events(
         camera_id=camera_id, zone_id=zone_id, event_type=event_type,
         start_time=start_time, end_time=end_time, severity=severity,
-        min_severity=min_severity,
+        min_severity=min_severity, alerts_only=alerts_only,
     ) if hasattr(db, "count_timeline_events") else 0
     return items, db_total
 
@@ -118,7 +114,7 @@ def query_merged_events(
     mgr: Any, db: Any, *, camera_id: Optional[str] = None, severity: Optional[str] = None,
     min_severity: Optional[str] = None, event_type: Optional[str] = None,
     zone_id: Optional[str] = None, start_time: Optional[float] = None, end_time: Optional[float] = None,
-    limit: int = 50, offset: int = 0, paginated: bool = False,
+    alerts_only: bool = False, limit: int = 50, offset: int = 0, paginated: bool = False,
 ) -> list[dict[str, Any]] | dict[str, Any]:
     """Merge live EventBus alerts with TrackerDB timeline events and optionally paginate."""
     safe_limit = max(1, min(500, int(limit)))
@@ -128,13 +124,13 @@ def query_merged_events(
     if db is not None and not getattr(db, "_closed", False) and hasattr(db, "search_timeline_events"):
         merged, db_total = _collect_db_events(
             db, fetch_window, seen, set(), camera_id, severity, event_type,
-            zone_id, start_time, end_time, min_severity=min_severity,
+            zone_id, start_time, end_time, min_severity=min_severity, alerts_only=alerts_only,
         )
         bus_keys: set[tuple[Any, Any, float]] = set()
     else:
         merged, bus_keys = _collect_bus_events(
             mgr, fetch_window, seen, camera_id, severity, event_type,
-            zone_id, start_time, end_time, min_severity=min_severity,
+            zone_id, start_time, end_time, min_severity=min_severity, alerts_only=alerts_only,
         )
         db_total = 0
     merged.sort(key=lambda e: float(e.get("timestamp") or 0.0), reverse=True)

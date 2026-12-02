@@ -20,6 +20,7 @@ def _build_admin_filter_where(
     end_time: float | None = None,
     read_only: bool = False,
     min_severity: str | None = None,
+    alerts_only: bool = False,
 ) -> tuple[str, list[Any]]:
     """Build parameterized WHERE clause for timeline admin clear and export queries."""
     clauses, params = build_event_filter_clauses(
@@ -31,6 +32,7 @@ def _build_admin_filter_where(
         start_time=start_time,
         end_time=end_time,
         read_only=read_only,
+        alerts_only=alerts_only,
     )
     where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     return where_sql, params
@@ -42,16 +44,17 @@ class EventsAdminMixin:
     _conn: Any
     _lock: Any
 
-    def count_unread_timeline_events(self) -> int:
-        """Return total count of unread timeline events."""
+    def count_unread_timeline_events(self, alerts_only: bool = True) -> int:
+        """Return total count of unread timeline events (defaulting to promoted alerts)."""
         with self._lock:
             if self._conn is None:
                 return 0
             cur = self._conn.cursor()
             try:
-                row = cur.execute(
-                    "SELECT COUNT(*) FROM world_timeline_events WHERE COALESCE(is_read, 0) = 0"
-                ).fetchone()
+                sql = "SELECT COUNT(*) FROM world_timeline_events WHERE COALESCE(is_read, 0) = 0"
+                if alerts_only:
+                    sql += " AND COALESCE(is_alert, 1) = 1"
+                row = cur.execute(sql).fetchone()
                 return int(row[0]) if row else 0
             except sqlite3.Error:
                 return 0
@@ -151,16 +154,19 @@ class EventsAdminMixin:
         self,
         camera_id: str | None = None,
         severity: str | None = None,
+        min_severity: str | None = None,
         event_type: str | None = None,
         zone_id: str | None = None,
         start_time: float | None = None,
         end_time: float | None = None,
+        alerts_only: bool = False,
         limit: int = 1000,
     ) -> list[dict[str, Any]]:
-        """Query timeline events ordered by timestamp descending for CSV/JSON export."""
+        """Query timeline events ordered by timestamp descending for CSV/JSON/SRT/VTT export."""
         where_sql, params = _build_admin_filter_where(
-            camera_id=camera_id, severity=severity, event_type=event_type,
-            zone_id=zone_id, start_time=start_time, end_time=end_time,
+            camera_id=camera_id, severity=severity, min_severity=min_severity,
+            event_type=event_type, zone_id=zone_id, start_time=start_time,
+            end_time=end_time, alerts_only=alerts_only,
         )
         params.append(max(1, min(10000, int(limit))))
         sql = f"SELECT * FROM world_timeline_events{where_sql} ORDER BY timestamp DESC LIMIT ?"

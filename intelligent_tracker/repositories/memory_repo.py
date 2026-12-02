@@ -42,8 +42,8 @@ _INSERT_TIMELINE_SQL = """
 INSERT INTO world_timeline_events (
     event_type, entity_id, entity_name, category, camera_id, zone_id,
     timestamp, confidence, title, summary, tags, metadata_json,
-    video_filename, media_offset_sec, run_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    video_filename, media_offset_sec, run_id, is_alert
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -76,6 +76,7 @@ def _hydrate_row(row: sqlite3.Row, json_col: str, out_key: str) -> dict[str, Any
     if "is_read" in data:
         data["is_read"] = bool(data["is_read"])
     if out_key == "metadata":
+        data["is_alert"] = bool(data.get("is_alert", 1))
         data["run_id"] = str(data.get("run_id") or data[out_key].get("run_id") or "").strip()
         data["severity"] = str(data[out_key].get("severity") or "info").strip().lower()
         data["source_ref"] = source_ref_from_row(data)
@@ -88,6 +89,7 @@ def _build_timeline_where(
     start_time: float | None, end_time: float | None,
     severity: str | None = None,
     min_severity: str | None = None,
+    alerts_only: bool = False,
 ) -> tuple[str, str, list[Any], str]:
     """Build shared FROM/WHERE/ORDER BY SQL clauses for timeline queries."""
     clauses: list[str] = []
@@ -102,15 +104,9 @@ def _build_timeline_where(
         order_by = "ORDER BY e.timestamp DESC"
 
     filter_clauses, filter_params = build_event_filter_clauses(
-        table_alias="e",
-        entity_id=entity_id,
-        camera_id=camera_id,
-        zone_id=zone_id,
-        event_type=event_type,
-        start_time=start_time,
-        end_time=end_time,
-        severity=severity,
-        min_severity=min_severity,
+        table_alias="e", entity_id=entity_id, camera_id=camera_id, zone_id=zone_id,
+        event_type=event_type, start_time=start_time, end_time=end_time,
+        severity=severity, min_severity=min_severity, alerts_only=alerts_only,
     )
     clauses.extend(filter_clauses)
     params.extend(filter_params)
@@ -123,12 +119,12 @@ def _build_timeline_query(
     zone_id: str | None, event_type: str | None,
     start_time: float | None, end_time: float | None, limit: int,
     severity: str | None = None, offset: int = 0,
-    min_severity: str | None = None,
+    min_severity: str | None = None, alerts_only: bool = False,
 ) -> tuple[str, list[Any]]:
     """Build parameterized SQL and bind args for timeline FTS/filter queries."""
     from_sql, where_sql, params, order_by = _build_timeline_where(
         match_expr, entity_id, camera_id, zone_id, event_type,
-        start_time, end_time, severity, min_severity=min_severity,
+        start_time, end_time, severity, min_severity=min_severity, alerts_only=alerts_only,
     )
     select_col = "e.*, bm25(world_timeline_fts) AS rank" if match_expr else "e.*, 0.0 AS rank"
     params.extend([max(1, int(limit)), max(0, int(offset))])
@@ -227,7 +223,7 @@ class MemoryMixin:
         timestamp: float | None = None, confidence: float = 1.0, title: str = "",
         tags: str = "", metadata: dict[str, Any] | None = None,
         video_filename: str = "", media_offset_sec: float | None = None,
-        run_id: str = "",
+        run_id: str = "", is_alert: bool = True,
     ) -> int:
         """Insert a timeline event and automatically index it into ``world_timeline_fts``."""
         ts = float(timestamp) if timestamp is not None else time.time()
@@ -239,7 +235,7 @@ class MemoryMixin:
             event_type.strip(), entity_id, entity_name.strip(), category.strip(),
             camera_id.strip(), zone_id.strip(), ts, float(confidence),
             title.strip(), summary.strip(), tags.strip(), json.dumps(meta, sort_keys=True),
-            v_fn, m_off, rid,
+            v_fn, m_off, rid, 1 if is_alert else 0,
         )
         with self._lock:
             if self._conn is None:
@@ -289,14 +285,14 @@ class MemoryMixin:
         start_time: float | None = None, end_time: float | None = None,
         limit: int = 25, require_all: bool = False,
         severity: str | None = None, offset: int = 0,
-        min_severity: str | None = None,
+        min_severity: str | None = None, alerts_only: bool = False,
     ) -> list[dict[str, Any]]:
         """Search timeline events using FTS5 BM25 ranking plus structured filters."""
         match_expr = _build_fts_match_expr(query, require_all=require_all)
         sql, params = _build_timeline_query(
             match_expr, entity_id, camera_id, zone_id, event_type,
             start_time, end_time, limit, severity=severity, offset=offset,
-            min_severity=min_severity,
+            min_severity=min_severity, alerts_only=alerts_only,
         )
         return self._fetch_hydrated_rows(sql, params, "metadata_json", "metadata")
 
@@ -305,13 +301,13 @@ class MemoryMixin:
         zone_id: str | None = None, event_type: str | None = None,
         start_time: float | None = None, end_time: float | None = None,
         severity: str | None = None, require_all: bool = False,
-        min_severity: str | None = None,
+        min_severity: str | None = None, alerts_only: bool = False,
     ) -> int:
         """Count timeline events matching FTS5 query and structured filters."""
         match_expr = _build_fts_match_expr(query, require_all=require_all)
         from_sql, where_sql, params, _ = _build_timeline_where(
             match_expr, entity_id, camera_id, zone_id, event_type,
-            start_time, end_time, severity, min_severity=min_severity,
+            start_time, end_time, severity, min_severity=min_severity, alerts_only=alerts_only,
         )
         sql = f"SELECT COUNT(*) {from_sql}{where_sql}"
         with self._lock:

@@ -279,34 +279,20 @@ async def list_sighting_sources(request: Request, db: TrackerDB = Depends(get_db
 @router.get("/events")
 async def list_recent_events(
     request: Request,
-    camera_id: Optional[str] = None,
-    severity: Optional[str] = None,
-    min_severity: Optional[str] = None,
-    event_type: Optional[str] = None,
-    zone_id: Optional[str] = None,
-    start_time: Optional[float] = None,
-    end_time: Optional[float] = None,
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-    paginated: bool = False,
-    db: TrackerDB = Depends(get_db),
+    camera_id: Optional[str] = None, severity: Optional[str] = None,
+    min_severity: Optional[str] = None, event_type: Optional[str] = None,
+    zone_id: Optional[str] = None, start_time: Optional[float] = None,
+    end_time: Optional[float] = None, alerts_only: bool = False,
+    limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+    paginated: bool = False, db: TrackerDB = Depends(get_db),
 ):
     """Get recent security and tracking alerts merged from EventBus and TrackerDB."""
     mgr = get_active_stream_manager(camera_id, conn=request) if camera_id else get_active_stream_manager(conn=request)
     return await asyncio.to_thread(
-        query_merged_events,
-        mgr,
-        db,
-        camera_id=camera_id,
-        severity=severity,
-        min_severity=min_severity,
-        event_type=event_type,
-        zone_id=zone_id,
-        start_time=start_time,
-        end_time=end_time,
-        limit=limit,
-        offset=offset,
-        paginated=paginated,
+        query_merged_events, mgr, db, camera_id=camera_id, severity=severity,
+        min_severity=min_severity, event_type=event_type, zone_id=zone_id,
+        start_time=start_time, end_time=end_time, alerts_only=alerts_only,
+        limit=limit, offset=offset, paginated=paginated,
     )
 
 

@@ -120,6 +120,7 @@ class EventFTSIndex:
             "metadata": doc["metadata"],
             "video_filename": doc.get("video_filename", ""),
             "media_offset_sec": float(doc.get("media_offset_sec", 0.0) or 0.0),
+            "is_alert": bool(doc.get("is_alert", True)),
         }
         try:
             return int(self.db.index_timeline_event(**kwargs))
