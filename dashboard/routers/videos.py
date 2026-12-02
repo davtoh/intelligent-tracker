@@ -83,6 +83,12 @@ async def list_videos():
                     "duration": probe.get("duration", 0),
                     "fps": probe.get("fps", 0),
                 })
+    from dashboard.services.recording_dvr_bridge import active_dvr_video_entries
+    active_entries = active_dvr_video_entries()
+    if active_entries:
+        active_names = {item["filename"] for item in active_entries}
+        files = [item for item in files if item["filename"] not in active_names]
+        files = active_entries + files
     return files
 
 

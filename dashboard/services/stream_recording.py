@@ -11,6 +11,7 @@ import uuid
 
 import numpy as np
 
+from dashboard.services.recording_dvr_bridge import create_recording_writer, finalize_dvr_session
 from dashboard.services.recording_transcode_helper import maybe_queue_h264_transcode
 from intelligent_tracker.video import PipelineVideoWriter
 
@@ -118,13 +119,13 @@ class StreamRecordingController:
             safe_name = sanitize_recording_filename(self.camera_id, filename)
             os.makedirs(target_dir, exist_ok=True)
             out_path = os.path.join(target_dir, safe_name)
-            self._writer = self._writer_factory(
-                out_path, fps=float(fps), resolution=resolution,
-                max_frames=max_frames, max_duration_s=max_duration_s,
+            self._writer, dvr_id = create_recording_writer(
+                self.camera_id, out_path, fps=float(fps), resolution=resolution,
+                max_frames=max_frames, max_duration_s=max_duration_s, writer_factory=self._writer_factory,
             )
             self._active_meta = {
                 "recording_id": uuid.uuid4().hex[:12], "camera_id": self.camera_id,
-                "filename": safe_name, "output_path": out_path,
+                "filename": safe_name, "output_path": out_path, "dvr_id": dvr_id,
                 "fps": float(fps), "annotated": False if proc_mode == "capture_only" else bool(annotated),
                 "status": "recording", "started_at": time.time(), "stopped_at": None,
                 "processing_mode": proc_mode, "deferred_job_id": None,
@@ -253,6 +254,7 @@ class StreamRecordingController:
         recorded_frames: list[dict[str, Any]], stats: dict[str, Any],
     ) -> None:
         """Persist live_capture run or enqueue deferred indexing strictly outside _lock."""
+        finalize_dvr_session(meta)
         updates: dict[str, Any] = {}
         if should_defer:
             job_id = _enqueue_deferred_recording(svc, meta, self.camera_id)
@@ -264,13 +266,11 @@ class StreamRecordingController:
                 updates["report_run_id"] = run_rec["run_id"]
         job_mgr = self._job_mgr_getter() if callable(self._job_mgr_getter) else None
         transcode_job_id = maybe_queue_h264_transcode(meta, job_mgr=job_mgr, enabled=self._auto_transcode)
-        if transcode_job_id:
-            updates["transcode_job_id"] = transcode_job_id
+        if transcode_job_id: updates["transcode_job_id"] = transcode_job_id
         if updates:
             meta.update(updates)
             with self._lock:
-                if self._last_meta is not None and self._last_meta.get("recording_id") == meta.get("recording_id"):
-                    self._last_meta.update(updates)
+                if self._last_meta and self._last_meta.get("recording_id") == meta.get("recording_id"): self._last_meta.update(updates)
 
     def stop(self) -> dict[str, Any]:
         """Stop an active recording and return finalized file telemetry."""

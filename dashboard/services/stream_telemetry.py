@@ -159,19 +159,34 @@ def _resolve_detector_telemetry(manager: Any) -> tuple[str, str]:
     return str(model), status
 
 
+def _build_media_and_dvr_telemetry(manager: Any) -> dict[str, Any]:
+    """Extract file-seek metadata and active rolling DVR window info for live telemetry."""
+    vs = getattr(manager, "video_source", None)
+    offset_s = getattr(vs, "last_media_time_s", None) if vs is not None else None
+    duration_s = getattr(vs, "duration_s", None) if vs is not None else None
+    is_seekable = bool(getattr(vs, "is_seekable", False)) if vs is not None else False
+    dvr_info: dict[str, Any] | None = None
+    try:
+        from dashboard.services.dvr_service import get_dvr_service
+        dvr_info = get_dvr_service().get_active_for_camera(manager.camera_id)
+    except Exception:
+        dvr_info = None
+    return {
+        "media_offset_sec": round(float(offset_s), 3) if offset_s is not None else None,
+        "media_duration_s": round(float(duration_s), 3) if duration_s is not None else None,
+        "is_seekable": is_seekable,
+        "dvr": dvr_info,
+    }
+
+
 def build_stream_telemetry(
     manager: Any, tracks: dict[int, Any], curr_t: float,
     measured_fps: float, shape: tuple[int, ...], frame_count: int, *, step_res: Any = None,
 ) -> dict[str, Any]:
     """Construct comprehensive telemetry payload with ground plane projections."""
-    rec_status = (
-        manager.get_recording_status()
-        if hasattr(manager, "get_recording_status")
-        else {"is_recording": False}
-    )
+    rec_status = manager.get_recording_status() if hasattr(manager, "get_recording_status") else {"is_recording": False}
     detector_model, detector_status = _resolve_detector_telemetry(manager)
-    src_w = int(shape[1]) if len(shape) >= 2 else 0
-    src_h = int(shape[0]) if len(shape) >= 1 else 0
+    src_w, src_h = (int(shape[1]) if len(shape) >= 2 else 0), (int(shape[0]) if len(shape) >= 1 else 0)
     inf_seq = int(getattr(step_res, "inference_frame_seq", frame_count) if step_res is not None else frame_count)
     inf_lag = round(max(0.0, float(getattr(step_res, "inference_lag_ms", 0.0) if step_res is not None else 0.0)), 1)
     svc = getattr(manager, "_processing_mode_service", None)
@@ -185,10 +200,8 @@ def build_stream_telemetry(
         "frame_count": frame_count, "frame_seq": frame_count,
         "inference_frame_seq": inf_seq, "inference_lag_ms": inf_lag,
         "homography_calibrated": bool(getattr(manager, "homography", None) and manager.homography.is_calibrated),
-        "overlays": dict(manager.overlays),
-        "active_tracks": _extract_track_telemetry(tracks, manager.homography),
-        "zones": _build_zones_data(manager.analytics),
-        "tripwires": _build_tripwires_data(manager.analytics),
+        "overlays": dict(manager.overlays), "active_tracks": _extract_track_telemetry(tracks, manager.homography),
+        "zones": _build_zones_data(manager.analytics), "tripwires": _build_tripwires_data(manager.analytics),
         "recent_alerts": _extract_recent_alerts(manager.event_bus),
         "unread_alert_count": _resolve_unread_alert_count(manager), "recording": rec_status,
         "priority_tier": getattr(step_res, "priority_tier", cam_sched.get("priority_tier", "P2")),
@@ -196,6 +209,6 @@ def build_stream_telemetry(
         "motion_active": bool(getattr(step_res, "motion_active", cam_sched.get("motion_active", False))),
         "load_shed_stage": getattr(step_res, "load_shed_stage", cam_sched.get("load_shed_stage", "normal")),
         "replay_active": bool(getattr(step_res, "replay_active", False)),
-        "armed": bool(getattr(manager, "is_armed", False)),
-        "is_armed": bool(getattr(manager, "is_armed", False)),
+        "armed": bool(getattr(manager, "is_armed", False)), "is_armed": bool(getattr(manager, "is_armed", False)),
+        **_build_media_and_dvr_telemetry(manager),
     }

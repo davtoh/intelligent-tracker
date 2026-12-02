@@ -22,6 +22,7 @@ from dashboard.routers.camera_diagnostics import router as camera_diagnostics_ro
 from dashboard.routers.camera_recording import router as camera_recording_router
 from dashboard.routers.categories import router as categories_router
 from dashboard.routers.categories_and_collision import router as categories_and_collision_router
+from dashboard.routers.dvr import router as dvr_router
 from dashboard.routers.events_admin import router as events_admin_router
 from dashboard.routers.gallery_health import router as gallery_health_router
 from dashboard.routers.learned_classes import router as learned_classes_router
@@ -45,6 +46,7 @@ __all__ = [
     "camera_recording_router",
     "categories_router",
     "categories_and_collision_router",
+    "dvr_router",
     "events_admin_router",
     "gallery_health_router",
     "learned_classes_router",

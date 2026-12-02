@@ -61,6 +61,7 @@ from dashboard.routers import (
     camera_recording_router,
     categories_router,
     categories_and_collision_router,
+    dvr_router,
     events_admin_router,
     gallery_health_router,
     learned_classes_router,
@@ -186,6 +187,8 @@ def _init_runtime_services(application: FastAPI):
             lifecycle_manager=lifecycle_mgr, db=db, confidence_engine=conf_engine, world_query_engine=world_query_engine,
             world_graph=world_graph, event_bus=event_bus, event_fts_index=event_fts_index,
         )
+        from dashboard.services.dvr_service import get_dvr_service
+        application.state.dvr_service = get_dvr_service()
         wire_pool_scenarios(pool, scen_mgr)
         run_startup_gallery_reembed(db)
         return pool, primary_sm, lifecycle_mgr, owned_db
@@ -260,13 +263,15 @@ def create_app() -> FastAPI:
     # Mount domain APIRouters
     for router in (
         system_router, cameras_router, camera_diagnostics_router,
-        camera_recording_router, categories_router, categories_and_collision_router,
+        camera_recording_router, categories_router, categories_and_collision_router, dvr_router,
         events_admin_router, alert_rules_router, gallery_health_router, learned_classes_router,
         processing_mode_router, multiview_router,
         streaming_router, scenarios_router, review_router, rsac_router, analytics_router,
         tagging_router, videos_router, topology_router, world_router,
     ):
         application.include_router(router)
+    from dashboard.services.dvr_service import get_dvr_service
+    application.state.dvr_service = get_dvr_service()
 
     application.add_api_route("/", serve_index, methods=["GET"], response_class=HTMLResponse)
     register_observation_routes(application)

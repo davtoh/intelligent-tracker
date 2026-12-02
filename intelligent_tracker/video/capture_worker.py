@@ -17,6 +17,7 @@ from intelligent_tracker.video.capture_helpers import (
     rewind_or_reopen_loop_video,
 )
 from intelligent_tracker.video.frame_timing import advance_frame_deadline, read_media_time_s
+from intelligent_tracker.video.seek_helper import apply_pending_seek, compute_video_duration_s
 from intelligent_tracker.video.synthetic import SyntheticFrameGenerator
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ def _step_capture_iteration(
             return False, next_deadline, consecutive_empty, reconnect_attempts
         ok, reconnect_attempts = worker._handle_reconnection(reconnect_attempts)
         return ok, next_deadline, consecutive_empty, reconnect_attempts
+    apply_pending_seek(worker)
     timeout = getattr(worker, "warmup_timeout", 5.0) if getattr(worker, "_needs_warmup", True) else getattr(worker, "read_timeout", 2.0)
     ret, frame = guard.read(worker._cap, timeout=timeout, stop_event=worker._stop_event)
     if not ret or frame is None:
@@ -169,14 +171,10 @@ class CaptureWorkerMixin:
         """Open video capture stream or synthetic generator."""
         if self.is_synthetic:
             self._cap = SyntheticFrameGenerator(
-                width=self.target_width or 640,
-                height=self.target_height or 480,
-                fps=int(self.fps_limit or 30),
+                width=self.target_width or 640, height=self.target_height or 480, fps=int(self.fps_limit or 30),
             )
-            self.width, self.height = self._cap.width, self._cap.height
-            self.source_fps = float(self._cap.fps)
-            self._is_connected = True
-            self._needs_warmup = True
+            self.width, self.height, self.source_fps = self._cap.width, self._cap.height, float(self._cap.fps)
+            self._duration_s, self._is_connected, self._needs_warmup = None, True, True
             return True
 
         try:
@@ -185,8 +183,8 @@ class CaptureWorkerMixin:
                 self._is_connected = False
                 return False
             self._configure_capture_dimensions()
-            self._is_connected = True
-            self._needs_warmup = True
+            self._duration_s = compute_video_duration_s(self._cap, self.source_fps, self.is_file)
+            self._is_connected, self._needs_warmup = True, True
             return True
         except Exception as e:
             logger.warning("Error opening video capture '%s': %s", self.source, e)
