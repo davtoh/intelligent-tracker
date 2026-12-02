@@ -68,11 +68,21 @@
         img.src = `data:image/jpeg;base64,${data.snapshot_base64}`;
         img.style.display = 'block';
       }
-      if (meta) meta.innerHTML = `<span style="color:#10b981;">✓ Connected</span> | ${escapeHtml(data.resolution)} @ ${data.fps} FPS`;
+      const note = data.in_use && data.active_stream_id ? ` | Active (${escapeHtml(data.active_stream_id)})` : '';
+      if (meta) meta.innerHTML = `<span style="color:#10b981;">✓ Connected</span> | ${escapeHtml(data.resolution)} @ ${data.fps} FPS${note}`;
       return;
     }
     if (img) img.style.display = 'none';
     if (meta) {
+      if (data?.in_use) {
+        const detail = data.error || 'Camera is already in use by an active channel';
+        meta.innerHTML = `<span style="color:#f59e0b;">● In Use</span>: ${escapeHtml(detail)}`;
+        return;
+      }
+      if (data?.error_code === 'NO_PHYSICAL_CAMERA_AVAILABLE') {
+        meta.innerHTML = `<span style="color:#ef4444;">✗ No Physical Camera</span>: ${escapeHtml(data.error || 'No physical hardware camera available (only virtual cameras detected)')}`;
+        return;
+      }
       const label = errMsg ? 'Request Error' : 'Connection Failed';
       const detail = errMsg || data?.error || 'Unknown error';
       meta.innerHTML = `<span style="color:#ef4444;">✗ ${label}</span>: ${escapeHtml(detail)}`;
@@ -113,16 +123,16 @@
   function renderDiscoveredCards(devices) {
     return devices.map(dev => {
       const devName = dev.device_name || dev.details?.device_name || dev.name || '';
-      const virtBadge = dev.details?.is_virtual
+      const isVirtual = Boolean(dev.details?.is_virtual || dev.type === 'virtual');
+      const primaryBadge = isVirtual
         ? '<span class="badge" style="background:rgba(99,102,241,0.2);color:#818cf8;border:1px solid #6366f1;">VIRTUAL</span>'
-        : '';
+        : `<span class="badge ${dev.type === 'usb' ? 'badge-usb' : 'badge-onvif'}">${escapeHtml((dev.type || 'rtsp').toUpperCase())}</span>`;
       return `
         <div class="discovered-device-card glass-panel">
           <div class="dev-info">
             <div class="dev-title">${escapeHtml(dev.name)}</div>
             <div class="dev-sub">
-              <span class="badge ${dev.type === 'usb' ? 'badge-usb' : 'badge-onvif'}">${escapeHtml((dev.type || 'rtsp').toUpperCase())}</span>
-              ${virtBadge}<span>#${escapeHtml(String(dev.source))}</span>
+              ${primaryBadge}<span>#${escapeHtml(String(dev.source))}</span>
               ${dev.resolution ? `<span>${escapeHtml(dev.resolution)}</span>` : ''}
               ${dev.fps ? `<span>${dev.fps} FPS</span>` : ''}
             </div>
