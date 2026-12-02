@@ -196,8 +196,10 @@
       window.VideoLibrary?.hideCodecNotice();
 
       window.MediaEmptyState?.hideEmpty?.(videoPlayer, 'block');
-      videoPlayer.src = url;
-      if (typeof videoPlayer.load === 'function') videoPlayer.load();
+      if (!window.DvrLibraryBridge?.loadSource?.(videoPlayer, url, filename, options)) {
+        videoPlayer.src = url;
+        if (typeof videoPlayer.load === 'function') videoPlayer.load();
+      }
       videoPlayer.currentTime = pendingPlaybackRestore.time;
       if (timelineSlider) timelineSlider.value = pendingPlaybackRestore.pct;
       updateTimeline(true, pendingPlaybackRestore, true);

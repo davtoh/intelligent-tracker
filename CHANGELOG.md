@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-02] feat: Step 5 M3: DVR Timeshift UI, #videos MSE Bridge & Admin RBAC Modal
+- **Type**: feat
+- **Summary**: Zero-CDN CMAF/fMP4 DVR MSE player, unified #live timeshift/seek scrubber, #videos DVR bridge, AuthSession RBAC CSRF interceptor, and #modal-admin-config UI (OBS-062, OBS-063, OBS-065, OBS-084)
+- **Files** (15):
+  - `dashboard/static/index.html`
+  - `dashboard/static/partials/tabs/live.html`
+  - `dashboard/static/video_scrubber.js`
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+  - `dashboard/static/css/admin_modal.css`
+  - `dashboard/static/css/live_dvr.css`
+  - `dashboard/static/js/admin_config_modal.js`
+  - `dashboard/static/js/auth_session.js`
+  - ... (+7 more)
+- **Verification**: tests/test_step5_dvr_timeshift_and_rbac.py (8/8), sphinx -W, surface --verify --strict (0 mismatches)
+
 ## [2026-12-02] feat: Step 4 M3: Journey Events Merger, UTC Filters/Pagination, Padded Video Cuts & Transcripts
 - **Type**: feat
 - **Summary**: Unified sightings + world_timeline_events journey assembly, UTC ISO timestamp filtering & pagination, ffmpeg/OpenCV padded source-video clip cuts with synced .vtt/.srt sidecars, GET /api/journey/export-transcript, and #journey controls/ExportDialog/deep-link (OBS-068, OBS-069, OBS-070, OBS-073).
@@ -130,18 +145,3 @@
   - `dashboard/static/js/app_ui_helpers.js`
   - ... (+9 more)
 - **Verification**: 1227/1227 unittest OK; spa_nine_tab_cdp_probe ok; scan --strict 0 active defects; surface --verify 0 mismatches; sphinx -W 0 warnings
-
-## [2026-11-27] feat: Step 2: Synthetic Re-ID Parity, Live ROI-Draw Enrollment & Camera/Batch Config
-- **Type**: feat
-- **Summary**: Aligned MockDetector with SyntheticFrameGenerator P1/P2, added debounced ROI collision and recognize-roi suggestions, auto-reset #gallery filters on enrollment, preserved tracked_categories and agnostic_nms across camera edit, preserved tracked_categories in batch config_meta, and added gallery entity pickers and COCO vs RSAC helper copy.
-- **Files** (16):
-  - `intelligent_tracker/detectors/mock_detector.py`
-  - `dashboard/schemas.py`
-  - `dashboard/routers/cameras.py`
-  - `dashboard/camera_pool.py`
-  - `dashboard/services/camera_pool_queries.py`
-  - `dashboard/services/video_analytics_service.py`
-  - `dashboard/routers/system.py`
-  - `dashboard/static/js/universal_enrollment.js`
-  - ... (+8 more)
-- **Verification**: tests/test_step2_synthetic_reid_and_config.py + 9 related suites (73 passed), replay_pipeline_probe PASS, video_studio_contract_probe PASS, surface --verify (0 mismatches), scan --strict (0 tactical defects)

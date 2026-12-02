@@ -61,14 +61,14 @@
 
 ---
 
-## Step 5: Frontier Architecture — Rolling DVR Timeshift & Centralized Admin RBAC *(Deferred to Next Turn / Milestone)*
-- [ ] **Goal**: Implement a storage-capped rolling ring-buffered video format enabling instant `#videos` playback and live-edge past scrubbing via `#scrubber-timeline-slider` for both live recordings and video-backed `#live` cameras (`OBS-084`, `OBS-063`, `OBS-062`), plus a centralized YAML-backed Admin Configuration UI with `VIEW`/`ADMIN` RBAC and a local CLI super-user flag aligned with `documentation/enterprise_hub_integration.rst` (`OBS-065`).
-- [ ] **Embedded SPIKE-4 Spec (`OBS-084`, `OBS-062`, `OBS-063` — Rolling DVR Format)**:
-  - *Riskiest Assumption*: Single-file MP4 recording blocks playback/seeking until `moov` atom finalization, whereas fragmented MP4 (`fMP4`) / HLS CMAF ring segments (`hls_flags delete_segments`) allow concurrent playback, instant scrubbing, and bounded disk eviction without Windows/macOS file locks.
-  - *Metric & Thresholds*: Time-to-first-frame `< 1.5s`, past-scrub latency `< 500ms`, zero `PermissionError`/corrupt segments during oldest-segment eviction, disk usage strictly `<= configured_cap_mb`.
-  - *Decision Rule*: Benchmark fMP4/CMAF ring vs `<video>`/MSE/HLS.js in a scratch prototype before writing production DVR controllers.
-- [ ] **Embedded Design Gate (`OBS-065`)**: Author `ADR-24` in `docs/architecture/IDEAL_WORLD_ARCHITECTURE.md` defining config schema, `VIEW`/`ADMIN` tokens, and `enterprise_hub_integration.rst` contract before scaffolding auth middleware.
-- [ ] **Verifier**: `diagnose.py tests tests/test_step5_dvr_timeshift_and_rbac.py` + `diagnose.py probe run video_studio_contract_probe` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`.
+## Step 5: Frontier Architecture — Rolling DVR Timeshift & Centralized Admin RBAC
+- [x] **Goal**: Implement a storage-capped rolling ring-buffered video format enabling instant `#videos` playback and live-edge past scrubbing via `#scrubber-timeline-slider` for both live recordings and video-backed `#live` cameras (`OBS-084`, `OBS-063`, `OBS-062`), plus a centralized YAML-backed Admin Configuration UI with `VIEW`/`ADMIN` RBAC and a local CLI super-user flag aligned with `documentation/enterprise_hub_integration.rst` (`OBS-065`).
+- [x] **Embedded SPIKE-4 Spec (`OBS-084`, `OBS-062`, `OBS-063` — Rolling DVR Format)**:
+  - [x] *Riskiest Assumption*: Single-file MP4 recording blocks playback/seeking until `moov` atom finalization, whereas fragmented MP4 (`fMP4`) / HLS CMAF ring segments (`hls_flags delete_segments`) allow concurrent playback, instant scrubbing, and bounded disk eviction without Windows/macOS file locks.
+  - [x] *Metric & Thresholds*: Time-to-first-frame `< 1.5s`, past-scrub latency `< 500ms`, zero `PermissionError`/corrupt segments during oldest-segment eviction, disk usage strictly `<= configured_cap_mb`.
+  - [x] *Decision Rule*: Benchmark fMP4/CMAF ring vs `<video>`/MSE/HLS.js in a scratch prototype before writing production DVR controllers.
+- [x] **Embedded Design Gate (`OBS-065`)**: Author `ADR-24` in `docs/architecture/IDEAL_WORLD_ARCHITECTURE.md` defining config schema, `VIEW`/`ADMIN` tokens, and `enterprise_hub_integration.rst` contract before scaffolding auth middleware.
+- [x] **Verifier**: `diagnose.py tests tests/test_step5_dvr_timeshift_and_rbac.py` + `diagnose.py probe run video_studio_contract_probe` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`.
 
 ---
 
