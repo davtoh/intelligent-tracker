@@ -182,9 +182,11 @@ class CameraPoolQueryMixin:
     def list_cameras(self) -> list[dict[str, Any]]:
         """Return real-time status and telemetry for all configured cameras."""
         with self._lock:
+            configs = self.camera_configs if isinstance(self.camera_configs, dict) else {}
             snapshot = [
                 (cam_id, dict(cfg), self.streams.get(cam_id))
-                for cam_id, cfg in self.camera_configs.items()
+                for cam_id, cfg in configs.items()
+                if isinstance(cfg, dict)
             ]
         return [build_camera_status_row(cam_id, cfg, mgr) for cam_id, cfg, mgr in snapshot]
 
@@ -192,10 +194,12 @@ class CameraPoolQueryMixin:
         """Return hardware USB indices currently owned by running streams."""
         indices: set[int] = set()
         with self._lock:
+            configs = self.camera_configs if isinstance(self.camera_configs, dict) else {}
             for cam_id, mgr in (self.streams or {}).items():
                 if not mgr or not getattr(mgr, "is_running", False):
                     continue
-                cfg = (self.camera_configs or {}).get(cam_id, {})
+                raw_cfg = configs.get(cam_id)
+                cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
                 vs = getattr(mgr, "video_source", None)
                 candidates = (
                     getattr(mgr, "source_override", None),

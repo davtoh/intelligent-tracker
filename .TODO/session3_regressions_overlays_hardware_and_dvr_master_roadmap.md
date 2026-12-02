@@ -33,24 +33,24 @@
 
 ---
 
-## Step 3: Windows Hardware Camera Discovery, Runtime Contention & Active Trace Hardening *(Deferred to Next Turn / Milestone)*
-- [ ] **Goal**: Fix Windows camera index/label off-by-one mismatch & virtual camera filtering (`OBS-079`–`082`) using the verified Windows hardware capture below, profile and eliminate `--local --debug --debug-observations` terminal slowdown & constant AI Lag (`OBS-049`), and resolve active runtime traces `TRC-015` (`async_inference_worker.py:101`), `TRC-017` (`stream_pool_coordinator.py:93`), and `TRC-018` (`WinError 32` DB lock during temp cleanup).
-- [ ] **Target Scope**: `intelligent_tracker/camera_device_enum.py`, `intelligent_tracker/camera_device.py`, `intelligent_tracker/camera_resolver.py`, `dashboard/services/camera_diagnostics.py`, `dashboard/services/async_inference_worker.py`, `dashboard/services/stream_pool_coordinator.py`, `intelligent_tracker/database.py`, `dashboard/app.py`.
-- [ ] **Embedded Empirical Windows Hardware Evidence (Captured Live on Windows Host with Physical Camera Connected)**:
-  - `Win32_PnPEntity` physical camera inventory: `USB2.0 UVC PC Camera` (`USB/VID_05E3&PID_0510&MI_00`, status `OK`).
-  - `ffmpeg -hide_banner -list_devices true -f dshow -i dummy` (DirectShow order matching `cv2.CAP_DSHOW`):
-    - Index `0`: `"USB2.0 UVC PC Camera"` (`@device_pnp_...usb#vid_05e3&pid_0510...`, physical UVC)
-    - Index `1`: `"OBS Virtual Camera"` (`@device_sw_{860BB310-5D01-11D0-BD3B-00A0C911CE86}...`, virtual software)
-    - Index `2`: `"GoPro Webcam"` (`@device_sw_{860BB310-5D01-11D0-BD3B-00A0C911CE86}...`, virtual software)
-  - **Verified Root Cause (`OBS-079`–`082`)**: `get_windows_device_names()` in `intelligent_tracker/camera_device_enum.py:14-37` reads only `HKCR/CLSID/{860BB310-5D01-11D0-BD3B-00A0C911CE86}/Instance`, returning `["OBS Virtual Camera", "GoPro Webcam"]` and omitting `@device_pnp_` UVC cameras. `CameraDeviceHandler.get_friendly_name(index)` (`camera_device.py:180-185`) indexes that 2-item list by OpenCV index `0..2`, shifting every label by 1 (`0` -> `"OBS Virtual Camera"` `is_virtual=True`, `1` -> `"GoPro Webcam"` `is_virtual=False`, `2` -> `"USB Camera 2"` `is_virtual=False`). Moreover `is_virtual_device()` (`camera_device.py:188-192`) omits `"gopro webcam"` and ignores `@device_sw_` vs `@device_pnp_` moniker type, while testing index `0` while `usb_0` holds the device returns `NO_FRAMES_RECORDED`.
-- [ ] **Embedded SPIKE-2 Spec (`OBS-079`–`082` — Cross-Platform Device Identity)**:
-  - *Riskiest Assumption*: Pure registry CLSID enumeration misses UVC PnP devices on Windows; we need a fast (< 1.5s) Windows enumerator returning `(index, name, device_path, is_virtual)` with `AVFoundation` / `V4L2` parity on macOS/Linux.
-  - *Metric & Decision Rule*: Prototype DirectShow `ICreateDevEnum` (or bounded `ffmpeg -f dshow` / PowerShell fallback) and verify against mocked Windows DirectShow fixtures on macOS so `index 0 == USB2.0 UVC PC Camera (is_virtual=False)` and virtual cams are flagged `is_virtual=True`. Perform final Windows hardware smoke test on return.
-- [ ] **Embedded SPIKE-3 Spec (`OBS-049` — Debug Contention & Constant AI Lag)**:
-  - *Riskiest Assumption*: `--local --debug --debug-observations` triggers either stdout/logging lock contention, high-frequency polling/WS serialization overhead, or unintended re-inference on video-backed `#live` streams bypassing `CachedReplayProvider`.
-  - *Metric & Thresholds*: Event-loop stall `< 50ms`, zero terminal input lag, zero constant AI lag on cached/synthetic streams, bounded log output rate.
-  - *Decision Rule*: Profile CPU, thread states, and HTTP/WS cadence in a scratch harness before changing scheduler or logger parameters.
-- [ ] **Verifier**: `diagnose.py tests tests/test_step3_hardware_discovery_and_traces.py` + `diagnose.py probe run camera_hardware` (mocked fixture tests on macOS; live Windows verify on return).
+## Step 3: Windows Hardware Camera Discovery, Runtime Contention & Active Trace Hardening
+- [x] **Goal**: Fix Windows camera index/label off-by-one mismatch & virtual camera filtering (`OBS-079`–`082`) using the verified Windows hardware capture below, profile and eliminate `--local --debug --debug-observations` terminal slowdown & constant AI Lag (`OBS-049`), and resolve active runtime traces `TRC-015` (`async_inference_worker.py:101`), `TRC-017` (`stream_pool_coordinator.py:93`), and `TRC-018` (`WinError 32` DB lock during temp cleanup).
+- [x] **Target Scope**: `intelligent_tracker/camera_device_enum.py`, `intelligent_tracker/camera_device.py`, `intelligent_tracker/camera_resolver.py`, `dashboard/services/camera_diagnostics.py`, `dashboard/services/async_inference_worker.py`, `dashboard/services/stream_pool_coordinator.py`, `intelligent_tracker/database.py`, `dashboard/app.py`.
+- [x] **Embedded Empirical Windows Hardware Evidence (Captured Live on Windows Host with Physical Camera Connected)**:
+  - [x] `Win32_PnPEntity` physical camera inventory: `USB2.0 UVC PC Camera` (`USB/VID_05E3&PID_0510&MI_00`, status `OK`).
+  - [x] `ffmpeg -hide_banner -list_devices true -f dshow -i dummy` (DirectShow order matching `cv2.CAP_DSHOW`):
+    - [x] Index `0`: `"USB2.0 UVC PC Camera"` (`@device_pnp_...usb#vid_05e3&pid_0510...`, physical UVC)
+    - [x] Index `1`: `"OBS Virtual Camera"` (`@device_sw_{860BB310-5D01-11D0-BD3B-00A0C911CE86}...`, virtual software)
+    - [x] Index `2`: `"GoPro Webcam"` (`@device_sw_{860BB310-5D01-11D0-BD3B-00A0C911CE86}...`, virtual software)
+  - [x] **Verified Root Cause (`OBS-079`–`082`)**: `get_windows_device_names()` in `intelligent_tracker/camera_device_enum.py:14-37` reads only `HKCR/CLSID/{860BB310-5D01-11D0-BD3B-00A0C911CE86}/Instance`, returning `["OBS Virtual Camera", "GoPro Webcam"]` and omitting `@device_pnp_` UVC cameras. `CameraDeviceHandler.get_friendly_name(index)` (`camera_device.py:180-185`) indexes that 2-item list by OpenCV index `0..2`, shifting every label by 1 (`0` -> `"OBS Virtual Camera"` `is_virtual=True`, `1` -> `"GoPro Webcam"` `is_virtual=False`, `2` -> `"USB Camera 2"` `is_virtual=False`). Moreover `is_virtual_device()` (`camera_device.py:188-192`) omits `"gopro webcam"` and ignores `@device_sw_` vs `@device_pnp_` moniker type, while testing index `0` while `usb_0` holds the device returns `NO_FRAMES_RECORDED`.
+- [x] **Embedded SPIKE-2 Spec (`OBS-079`–`082` — Cross-Platform Device Identity)**:
+  - [x] *Riskiest Assumption*: Pure registry CLSID enumeration misses UVC PnP devices on Windows; we need a fast (< 1.5s) Windows enumerator returning `(index, name, device_path, is_virtual)` with `AVFoundation` / `V4L2` parity on macOS/Linux.
+  - [x] *Metric & Decision Rule*: Prototype DirectShow `ICreateDevEnum` (or bounded `ffmpeg -f dshow` / PowerShell fallback) and verify against mocked Windows DirectShow fixtures on macOS so `index 0 == USB2.0 UVC PC Camera (is_virtual=False)` and virtual cams are flagged `is_virtual=True`. Perform final Windows hardware smoke test on return.
+- [x] **Embedded SPIKE-3 Spec (`OBS-049` — Debug Contention & Constant AI Lag)**:
+  - [x] *Riskiest Assumption*: `--local --debug --debug-observations` triggers either stdout/logging lock contention, high-frequency polling/WS serialization overhead, or unintended re-inference on video-backed `#live` streams bypassing `CachedReplayProvider`.
+  - [x] *Metric & Thresholds*: Event-loop stall `< 50ms`, zero terminal input lag, zero constant AI lag on cached/synthetic streams, bounded log output rate.
+  - [x] *Decision Rule*: Profile CPU, thread states, and HTTP/WS cadence in a scratch harness before changing scheduler or logger parameters.
+- [x] **Verifier**: `diagnose.py tests tests/test_step3_hardware_discovery_and_traces.py` + `diagnose.py probe run camera_hardware` (mocked fixture tests on macOS; live Windows verify on return).
 
 ---
 

@@ -159,11 +159,13 @@ def _check_restart_preserves_scenario(tmp: Path, failures: list[str], checks: di
     cfg = tmp / "restart_cams.json"
     cam_cfg = {"id": "cam_r", "name": "RestartCam", "source": str(vid), "enabled": False}
     cfg.write_text(json.dumps([cam_cfg]), encoding="utf-8")
-    pool = CameraPool(config_file=str(cfg), db_path=str(tmp / "restart.db"), autostart=False)
+    restart_db = str(tmp / "restart.db")
+    pool = CameraPool(config_file=str(cfg), db_path=restart_db, autostart=False)
+    scen = None
     try:
         active_cfg = {**cam_cfg, "enabled": True}
         sm = pool._coordinator.create_and_register_stream("cam_r", active_cfg, start=False)
-        scen = ScenarioManager(config_path=str(tmp / "scen_r.yaml"))
+        scen = ScenarioManager(config_path=str(tmp / "scen_r.yaml"), db_path=restart_db)
         scen.save_zone("cam_r", "z_r", [[0, 0], [100, 0], [100, 100], [0, 100]])
         scen.save_homography("cam_r", [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)])
         scen.apply_to_stream_manager(sm)
@@ -180,6 +182,8 @@ def _check_restart_preserves_scenario(tmp: Path, failures: list[str], checks: di
         if not preserved:
             failures.append("P1-8: restart_stream() dropped ScenarioManager zones/homography or friendly name")
     finally:
+        if scen is not None:
+            scen.close()
         pool.stop_all()
 
 

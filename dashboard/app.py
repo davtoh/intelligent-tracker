@@ -159,42 +159,39 @@ _probe_video_file = VideoTranscodeService.probe_video
 
 def _init_runtime_services(application: FastAPI):
     """Initialize CameraPool, ScenarioManager, TrackerDB, and StreamLifecycleManager."""
+    from dashboard.services.app_lifecycle_helpers import run_startup_gallery_reembed, teardown_partial_runtime, wire_pool_scenarios
+
     cfg_file = os.getenv("CAMERAS_CONFIG_PATH") or "configs/cameras.json"
     db_file = os.getenv("TRACKER_DB_PATH") or os.getenv("TRACKER_DB") or "data/tracker.db"
     scen_file = os.getenv("SCENARIOS_CONFIG_PATH") or "configs/scenarios.yaml"
-    pool = CameraPool(config_file=cfg_file, db_path=db_file)
-    primary_sm = pool.primary_stream
-    db = TrackerDB(db_file)
-    owned_db: Optional[TrackerDB] = db
-    scen_mgr = ScenarioManager(
-        config_path=scen_file, db=db, db_path=db_file,
-        world_graph=getattr(pool, "world_graph", None), coordinate_mapper=getattr(pool, "coordinate_mapper", None),
-    )
-    if getattr(pool, "handoff_coordinator", None) is not None:
-        pool.handoff_coordinator.topology, pool.handoff_coordinator.transition_registry = scen_mgr.topology, scen_mgr.world_transitions
-    if getattr(pool, "_coordinator", None) is not None:
-        pool._coordinator.scenario_manager = scen_mgr
-    lifecycle_mgr = StreamLifecycleManager(db=db, camera_pool=pool)
-    world_graph = getattr(pool, "world_graph", None) or getattr(scen_mgr, "world_graph", None)
-    event_bus = getattr(pool, "event_bus", None) or getattr(primary_sm, "event_bus", None)
-    event_fts_index = getattr(pool, "event_fts_index", None) or getattr(primary_sm, "event_fts_index", None)
-    conf_engine = getattr(pool, "confidence_engine", None) or getattr(primary_sm, "confidence_engine", None) or ConfidenceEngine(db=db)
-    provider = GeminiSemanticProvider() if os.getenv("WORLD_QUERY_PROVIDER", "").strip().lower() == "gemini" else None
-    world_query_engine = WorldQueryEngine(db=db, confidence_engine=conf_engine, world_graph=world_graph, provider=provider)
-    bind_app_state(
-        application, camera_pool=pool, stream_manager=primary_sm, scenario_manager=scen_mgr,
-        lifecycle_manager=lifecycle_mgr, db=db, confidence_engine=conf_engine, world_query_engine=world_query_engine,
-        world_graph=world_graph, event_bus=event_bus, event_fts_index=event_fts_index,
-    )
-    from dashboard.services.camera_pool_queries import snapshot_pool_streams
-    for sm in snapshot_pool_streams(pool).values():
-        scen_mgr.apply_to_stream_manager(sm)
+    pool, owned_db, lifecycle_mgr = None, None, None
     try:
-        from intelligent_tracker.reid.gallery_reembed import reembed_mismatched_signatures
-        reembed_mismatched_signatures(db)
-    except Exception as exc:
-        logger.warning("Startup gallery re-embed check skipped: %s", exc)
-    return pool, primary_sm, lifecycle_mgr, owned_db
+        pool = CameraPool(config_file=cfg_file, db_path=db_file)
+        primary_sm = pool.primary_stream
+        db = TrackerDB(db_file)
+        owned_db = db
+        scen_mgr = ScenarioManager(
+            config_path=scen_file, db=db, db_path=db_file,
+            world_graph=getattr(pool, "world_graph", None), coordinate_mapper=getattr(pool, "coordinate_mapper", None),
+        )
+        lifecycle_mgr = StreamLifecycleManager(db=db, camera_pool=pool)
+        world_graph = getattr(pool, "world_graph", None) or getattr(scen_mgr, "world_graph", None)
+        event_bus = getattr(pool, "event_bus", None) or getattr(primary_sm, "event_bus", None)
+        event_fts_index = getattr(pool, "event_fts_index", None) or getattr(primary_sm, "event_fts_index", None)
+        conf_engine = getattr(pool, "confidence_engine", None) or getattr(primary_sm, "confidence_engine", None) or ConfidenceEngine(db=db)
+        provider = GeminiSemanticProvider() if os.getenv("WORLD_QUERY_PROVIDER", "").strip().lower() == "gemini" else None
+        world_query_engine = WorldQueryEngine(db=db, confidence_engine=conf_engine, world_graph=world_graph, provider=provider)
+        bind_app_state(
+            application, camera_pool=pool, stream_manager=primary_sm, scenario_manager=scen_mgr,
+            lifecycle_manager=lifecycle_mgr, db=db, confidence_engine=conf_engine, world_query_engine=world_query_engine,
+            world_graph=world_graph, event_bus=event_bus, event_fts_index=event_fts_index,
+        )
+        wire_pool_scenarios(pool, scen_mgr)
+        run_startup_gallery_reembed(db)
+        return pool, primary_sm, lifecycle_mgr, owned_db
+    except Exception:
+        teardown_partial_runtime(pool, owned_db, lifecycle_mgr)
+        raise
 
 
 @asynccontextmanager

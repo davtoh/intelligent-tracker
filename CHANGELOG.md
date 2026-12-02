@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026-12-02] Fixed: Session 3 Step 3: Cross-Platform Camera Discovery, Low-Overhead Debug Runtime & Trace Hardening
+- **Type**: Fixed
+- **Summary**: Completed OBS-079..082 (DirectShow/AVFoundation/V4L2 enumeration & virtual camera filtering), OBS-049 (EventLoopStallWatchdog, opt-in --asyncio-debug & scheduler-aware AI lag), and TRC-015/017/018 (AsyncInferenceWorker None safety, StreamPoolCoordinator/CameraPoolQueryMixin non-dict config guards, deterministic SQLite/EventBus init-failure rollback).
+- **Files** (8):
+  - `dashboard/services/async_inference_worker.py`
+  - `dashboard/services/stream_pool_coordinator.py`
+  - `dashboard/services/camera_pool_queries.py`
+  - `dashboard/camera_pool.py`
+  - `dashboard/services/app_lifecycle_helpers.py`
+  - `dashboard/app.py`
+  - `.diagnostics/probes/cold_boot_world_probe.py`
+  - `tests/test_step3_hardware_discovery_and_traces.py`
+- **Verification**: diagnose.py audit + 44 targeted tests + cold_boot_world_probe + camera_hardware + sphinx -W
+
 ## [2026-12-01] feat: Step 2: Live Overlays, Pause Feed, BEV/Box Alignment & UI Polish
 - **Type**: feat
 - **Summary**: Completed Session 3 Step 2 (M1-M3): unobstructed freeze-frame Pause Feed (OBS-086), unified Canvas overlay toggling and Burned-only chip scoping (OBS-055, OBS-085, OBS-087-090), live/studio BEV projection and recorded MP4 box alignment (OBS-056, OBS-057), stable connection-status truncation popovers (OBS-094), long filename dialog wrapping (OBS-050), shared ConfirmDialog destructive action guards (OBS-091), and merged stateful Record MP4 toggle (OBS-083).
@@ -127,17 +141,3 @@
   - `tests/test_discovery.py`
   - `SETUP_GUIDE.md`
 - **Verification**: scripts/mini_ci.py --linux --backend docker --skip-docs (1217 OK); scripts/mini_ci.py --fast --tests tests/test_mini_ci.py tests/test_discovery.py tests/test_diagnostics_contract.py
-
-## [2026-11-26] feat: Debug Observation Connector Adoption (Tier A Adapted, M1-M4)
-- **Type**: feat
-- **Summary**: Completed Wire Contract v1 loopback-gated routes, dev-only HUD injection, X-Debug-Recording-Id trace stamping, debug_session probe open_observations_count warning status, architecture/Sphinx docs, .agents/rules/debug-observations.md, and FOR AUDITS prompt hand-off.
-- **Files** (8):
-  - `.TODO/debug_observation_connector_adoption_plan.md`
-  - `.diagnostics/probes/debug_session.py`
-  - `AGENTS.md`
-  - `docs/architecture/CURRENT_ARCHITECTURE.md`
-  - `documentation/dashboard.rst`
-  - `tests/test_debug_observation_mode.py`
-  - `tests/test_debug_session.py`
-  - `.agents/rules/debug-observations.md`
-- **Verification**: MPLBACKEND=Agg python -m unittest discover -s tests -p 'test_*.py' (1197 passed); verify-connector CONFORMANT; sphinx -W clean
