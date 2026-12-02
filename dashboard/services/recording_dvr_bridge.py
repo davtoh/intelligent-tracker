@@ -13,7 +13,7 @@ from intelligent_tracker.video.writers import PipelineVideoWriter
 def create_recording_writer(
     camera_id: str, output_path: str, *, fps: float, resolution: tuple[int, int],
     max_frames: int | None, max_duration_s: float | None, writer_factory: Any,
-    dvr_service: Any = None, max_storage_mb: float = 512.0, segment_seconds: int = 2,
+    dvr_service: Any = None, max_storage_mb: float | None = None, segment_seconds: int | None = None,
 ) -> tuple[Any, str | None]:
     """Instantiate RollingDvrWriter when using default factory, else invoke custom writer_factory."""
     if writer_factory is not None and writer_factory is not PipelineVideoWriter:
@@ -22,13 +22,17 @@ def create_recording_writer(
             max_frames=max_frames, max_duration_s=max_duration_s,
         )
         return writer, None
+    from dashboard.services.admin_config_service import get_admin_config_service
+    dvr_defaults = get_admin_config_service().get_dvr_defaults()
+    resolved_max_mb = float(max_storage_mb) if max_storage_mb is not None else float(dvr_defaults.get("max_storage_mb", 512.0))
+    resolved_seg_s = int(segment_seconds) if segment_seconds is not None else int(dvr_defaults.get("segment_seconds", 2))
     safe_cam = re.sub(r"[^a-zA-Z0-9_-]", "_", str(camera_id or "cam"))[:32]
     dvr_id = f"{safe_cam}_{uuid.uuid4().hex[:8]}"
     out_p = Path(output_path)
     cfg = DvrRingConfig(
         dvr_id=dvr_id, dvr_dir=out_p.parent / ".dvr" / dvr_id, output_path=out_p,
-        fps=float(fps), resolution=resolution, segment_seconds=segment_seconds,
-        max_storage_mb=max_storage_mb, max_frames=max_frames, max_duration_s=max_duration_s,
+        fps=float(fps), resolution=resolution, segment_seconds=resolved_seg_s,
+        max_storage_mb=resolved_max_mb, max_frames=max_frames, max_duration_s=max_duration_s,
     )
     writer = RollingDvrWriter(cfg)
     if writer.using_fallback:

@@ -15,8 +15,10 @@ Exports the 8 domain APIRouters:
 - world: World intelligence Q&A, entity confidence, and FTS5 timeline search
 """
 
+from dashboard.routers.admin_config import router as admin_config_router
 from dashboard.routers.alert_rules import router as alert_rules_router
 from dashboard.routers.analytics import router as analytics_router
+from dashboard.routers.auth import router as auth_router
 from dashboard.routers.cameras import router as cameras_router
 from dashboard.routers.camera_diagnostics import router as camera_diagnostics_router
 from dashboard.routers.camera_recording import router as camera_recording_router
@@ -39,8 +41,10 @@ from dashboard.routers.videos import router as videos_router
 from dashboard.routers.world import router as world_router
 
 __all__ = [
+    "admin_config_router",
     "alert_rules_router",
     "analytics_router",
+    "auth_router",
     "cameras_router",
     "camera_diagnostics_router",
     "camera_recording_router",

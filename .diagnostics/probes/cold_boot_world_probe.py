@@ -236,6 +236,7 @@ def run_probe() -> dict[str, Any]:
             "TRACKER_DB_PATH": str(db_path),
             "CAMERAS_CONFIG_PATH": str(cfg_path),
             "SCENARIOS_CONFIG_PATH": str(scen_path),
+            "IT_AUTH_MODE": "superuser",
         }
         with unittest.mock.patch.dict(os.environ, env_patch, clear=False):
             from fastapi.testclient import TestClient

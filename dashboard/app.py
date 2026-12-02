@@ -54,8 +54,10 @@ from dashboard.dependencies import (
     set_shutting_down,
 )
 from dashboard.routers import (
+    admin_config_router,
     alert_rules_router,
     analytics_router,
+    auth_router,
     cameras_router,
     camera_diagnostics_router,
     camera_recording_router,
@@ -252,6 +254,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    from dashboard.services.auth_middleware import RbacAuthMiddleware
+    application.add_middleware(RbacAuthMiddleware)
     application.add_middleware(GracefulCancellationMiddleware)
     application.add_middleware(DiagnosticTraceMiddleware)
     _attach_static_no_cache(application)
@@ -262,7 +266,7 @@ def create_app() -> FastAPI:
 
     # Mount domain APIRouters
     for router in (
-        system_router, cameras_router, camera_diagnostics_router,
+        auth_router, admin_config_router, system_router, cameras_router, camera_diagnostics_router,
         camera_recording_router, categories_router, categories_and_collision_router, dvr_router,
         events_admin_router, alert_rules_router, gallery_health_router, learned_classes_router,
         processing_mode_router, multiview_router,
