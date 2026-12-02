@@ -31,24 +31,23 @@ async def _wait_for_frame_or_shutdown(
     shutdown_evt: asyncio.Event,
     timeout: float = 1.5,
 ) -> bool:
-    """Wait for either a new frame notification, shutdown signal, or safety timeout."""
-    frame_task = asyncio.create_task(frame_event.wait())
-    shutdown_task = asyncio.create_task(shutdown_evt.wait())
-    try:
-        done, pending = await asyncio.wait(
-            (frame_task, shutdown_task),
-            timeout=timeout,
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        for task in pending:
-            task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-        return shutdown_task in done or shutdown_evt.is_set() or is_shutting_down()
-    except BaseException:
-        frame_task.cancel()
-        shutdown_task.cancel()
-        raise
+    """Wait for a new frame, shutdown signal, or timeout without per-frame task-pair churn."""
+    if shutdown_evt.is_set() or is_shutting_down():
+        return True
+    if frame_event.is_set():
+        return False
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(0.0, float(timeout))
+    while True:
+        remaining = deadline - loop.time()
+        if remaining <= 0.0:
+            return shutdown_evt.is_set() or is_shutting_down()
+        try:
+            await asyncio.wait_for(frame_event.wait(), timeout=min(remaining, 0.1))
+            return shutdown_evt.is_set() or is_shutting_down()
+        except asyncio.TimeoutError:
+            if shutdown_evt.is_set() or is_shutting_down():
+                return True
 
 
 async def _stream_frame_generator(

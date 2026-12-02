@@ -40,6 +40,16 @@ def _add_debug_args(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Enable local-only Frontier debug observation connector & HUD (FRONTIER_DEBUG_OBSERVATIONS=1).",
     )
+    parser.add_argument(
+        "--asyncio-debug",
+        action="store_true",
+        help="Opt-in to PYTHONASYNCIODEBUG=1 during --debug sessions (disabled by default to avoid loop overhead).",
+    )
+    parser.add_argument(
+        "--verbose-console",
+        action="store_true",
+        help="Emit Uvicorn/console DEBUG logs to terminal during --debug (default keeps console at INFO).",
+    )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -104,11 +114,19 @@ def _configure_debug_env(args: argparse.Namespace) -> tuple[bool, dict[str, str]
     """Apply CLI debug/observation flags to environment and return (debug_active, debug_env)."""
     if args.debug_observations:
         os.environ["FRONTIER_DEBUG_OBSERVATIONS"] = "1"
+    if getattr(args, "verbose_console", False):
+        os.environ["IT_VERBOSE_CONSOLE"] = "1"
+    if getattr(args, "asyncio_debug", False):
+        os.environ["IT_ASYNCIO_DEBUG"] = "1"
     debug_active = bool(args.debug or args.clean_debug)
     debug_env: dict[str, str] = {}
     if debug_active:
         debug_dir = Path(args.debug_dir) if args.debug_dir else None
-        debug_env = prepare_debug_session_env(debug_dir, clean=bool(args.clean_debug))
+        debug_env = prepare_debug_session_env(
+            debug_dir,
+            clean=bool(args.clean_debug),
+            asyncio_debug=bool(getattr(args, "asyncio_debug", False)),
+        )
     return debug_active, debug_env
 
 
@@ -137,7 +155,7 @@ def main(argv: list[str] | None = None) -> None:
         "host": host,
         "port": port,
         "reload": reload,
-        "log_level": "debug" if debug_active else "info",
+        "log_level": "debug" if (debug_active and getattr(args, "verbose_console", False)) else "info",
         "proxy_headers": True,
     }
     forwarded_allow_ips = os.getenv("FORWARDED_ALLOW_IPS", "").strip()

@@ -50,7 +50,9 @@ class TestDebugSessionAndInspector(unittest.TestCase):
             self.assertEqual(Path(env_vals["TRACKER_DB_PATH"]), self.debug_dir / "tracker.db")
             self.assertEqual(Path(env_vals["CAMERAS_CONFIG_PATH"]), self.debug_dir / "cameras.json")
             self.assertEqual(Path(env_vals["SCENARIOS_CONFIG_PATH"]), self.debug_dir / "scenarios.yaml")
-            self.assertEqual(env_vals["PYTHONASYNCIODEBUG"], "1")
+            self.assertNotIn("PYTHONASYNCIODEBUG", env_vals)
+            opt_in_env = prepare_debug_session_env(self.debug_dir, clean=False, asyncio_debug=True)
+            self.assertEqual(opt_in_env["PYTHONASYNCIODEBUG"], "1")
 
     def test_runtime_capture_deduplication_and_context(self) -> None:
         info = install_debug_runtime(self.debug_dir)

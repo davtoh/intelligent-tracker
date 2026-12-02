@@ -238,3 +238,32 @@ def get_issue_context(
     needle = (match.get("message") or "").splitlines()[0][:80]
     log_ctx = _find_log_context(target / "debug.log", needle, context_lines)
     return {"issue": match, "log_context": log_ctx}
+
+
+def sanitize_breadcrumbs(breadcrumbs: Optional[list[Any]], max_items: int = 30) -> list[dict[str, Any]]:
+    """Keep at most the last max_items breadcrumb dicts with bounded scalar field lengths."""
+    if not breadcrumbs:
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for item in list(breadcrumbs)[-max_items:]:
+        if not isinstance(item, dict):
+            continue
+        entry: dict[str, Any] = {}
+        for k, v in list(item.items())[:10]:
+            key = str(k)[:40]
+            entry[key] = v if (isinstance(v, (int, float, bool)) or v is None) else str(v)[:200]
+        if entry:
+            cleaned.append(entry)
+    return cleaned
+
+
+def sanitize_viewport(viewport: Optional[dict[str, Any]]) -> dict[str, int]:
+    """Extract bounded integer width/height dimensions from a viewport payload."""
+    if not isinstance(viewport, dict):
+        return {}
+    result: dict[str, int] = {}
+    for key in ("width", "height"):
+        val = viewport.get(key)
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+            result[key] = min(int(val), 16384)
+    return result

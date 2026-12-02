@@ -113,15 +113,17 @@ class AsyncInferenceWorker:
         if self._scheduler is not None:
             self._scheduler.record_inference_start(self._camera_id, now=mono_ts)
         t0 = time.perf_counter()
+        duration_ms = 0.0
         try:
             result = self._processor.step(frame, timestamp=wall_ts, max_dim=self._max_dim)
         except Exception:
             logger.exception("AsyncInferenceWorker failed during processor.step")
             return
         finally:
+            duration_ms = (time.perf_counter() - t0) * 1000.0
             if self._scheduler is not None:
                 self._scheduler.record_inference_end(
-                    self._camera_id, (time.perf_counter() - t0) * 1000.0, now=mono_ts
+                    self._camera_id, duration_ms, now=mono_ts
                 )
         if result is None:
             return
@@ -131,6 +133,8 @@ class AsyncInferenceWorker:
         setattr(result, "inference_frame_seq", int(seq))
         setattr(result, "inference_timestamp", float(wall_ts))
         setattr(result, "_inference_monotonic_ts", float(mono_ts))
+        setattr(result, "_inference_done_mono_ts", float(mono_ts) + (duration_ms / 1000.0))
+        setattr(result, "_inference_duration_ms", float(duration_ms))
         with self._lock:
             self._latest_result = result
 
@@ -207,11 +211,14 @@ def _merge_cached_step_result(
         inf_ts = float(getattr(cached, "inference_timestamp", getattr(cached, "timestamp", wall_now)) or wall_now)
         raw_mono = getattr(cached, "_inference_monotonic_ts", None)
         inf_mono = float(raw_mono) if raw_mono is not None else mono_now
+        raw_age_ms = max(0.0, (mono_now - inf_mono) * 1000.0)
+        target_fps = float(getattr(decision, "target_fps", 0.0) or 0.0) if decision is not None else 0.0
+        lag_ms = max(0.0, raw_age_ms - (1000.0 / target_fps)) if target_fps > 0.0 else raw_age_ms
         merged = FrameStepResult(
             frame=frame, tracks=cached.tracks, analytics=cached.analytics,
             identifications=cached.identifications, timestamp=wall_now, fps=cached.fps, frame_count=frame_seq,
         )
-        return _stamp_step_provenance(merged, inf_seq, inf_ts, (mono_now - inf_mono) * 1000.0, decision=decision)
+        return _stamp_step_provenance(merged, inf_seq, inf_ts, lag_ms, decision=decision)
     return _stamp_step_provenance(
         FrameStepResult(frame=frame, timestamp=wall_now, fps=0.0, frame_count=frame_seq),
         0, wall_now, 0.0, decision=decision,
