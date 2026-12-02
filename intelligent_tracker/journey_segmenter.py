@@ -4,7 +4,7 @@
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from intelligent_tracker.journey_models import EntityJourney, JourneyHop
@@ -18,16 +18,23 @@ __all__ = [
 
 
 def parse_sighting_timestamp(ts_val: Any) -> float:
-    """Parse numeric or ISO-8601 timestamp value into epoch seconds."""
+    """Parse numeric or ISO-8601 timestamp value into UTC epoch seconds."""
     if isinstance(ts_val, (int, float)):
         return float(ts_val)
     if isinstance(ts_val, str):
+        text = ts_val.strip()
+        if not text:
+            return 0.0
         try:
-            return float(ts_val)
+            return float(text)
         except (ValueError, TypeError):
             pass
+        iso_text = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
         try:
-            return datetime.fromisoformat(ts_val).timestamp()
+            dt = datetime.fromisoformat(iso_text)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
         except Exception:
             return 0.0
     return 0.0

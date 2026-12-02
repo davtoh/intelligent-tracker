@@ -84,6 +84,14 @@ def format_events_transcript(
     return _render_cues(cues, fmt)
 
 
+def _hop_value(hop: dict[str, Any], primary: str, fallback: str, default: float = 0.0) -> float:
+    """Read a numeric field from a hop dict supporting both canonical and legacy keys."""
+    val = hop.get(primary)
+    if val is None:
+        val = hop.get(fallback)
+    return float(val) if val is not None else default
+
+
 def format_journey_transcript(
     journey: dict[str, Any],
     fmt: str = "srt",
@@ -96,22 +104,29 @@ def format_journey_transcript(
     if not hops:
         return "WEBVTT\n\n" if str(fmt or "srt").strip().lower() == "vtt" else ""
     entity_label = _clean_cue_text(str(journey.get("entity_name") or f"Entity #{journey.get('entity_id', '')}"))
-    base_ts = min(float(h.get("first_seen") or 0.0) for h in hops)
+    base_ts = min(_hop_value(h, "start_time", "first_seen", 0.0) for h in hops)
     cues: list[tuple[float, float, str]] = []
     for idx, hop in enumerate(hops):
+        dwell = _hop_value(hop, "duration_seconds", "dwell_sec", 0.0)
         if clip_windows is not None and idx < len(clip_windows):
             start_s, end_s = float(clip_windows[idx][0]), float(clip_windows[idx][1])
         else:
-            raw_off = hop.get("media_offset_sec")
-            start_s = float(raw_off) if raw_off is not None and float(raw_off) > 0.0 else max(
-                0.0, float(hop.get("first_seen") or 0.0) - base_ts
-            )
-            dwell = float(hop.get("dwell_sec") or 0.0)
-            end_s = start_s + (max(1.0, dwell) if dwell > 0.0 else float(default_duration))
+            raw_off = hop.get("media_start_sec") if hop.get("media_start_sec") is not None else hop.get("media_offset_sec")
+            if raw_off is not None and float(raw_off) > 0.0:
+                start_s = float(raw_off)
+            else:
+                start_s = max(0.0, _hop_value(hop, "start_time", "first_seen", 0.0) - base_ts)
+            raw_end = hop.get("media_end_sec")
+            if raw_end is not None and float(raw_end) > start_s:
+                end_s = float(raw_end)
+            else:
+                end_s = start_s + (max(1.0, dwell) if dwell > 0.0 else float(default_duration))
         cam = _clean_cue_text(str(hop.get("camera_id") or hop.get("video_filename") or "source"))
-        zone = _clean_cue_text(str(hop.get("zone_id") or "General Area"))
-        dwell_str = f"{float(hop.get('dwell_sec') or 0.0):.1f}s"
+        zone = "Free Space" if hop.get("is_free_space") else _clean_cue_text(str(hop.get("zone_id") or "Free Space"))
+        count = int(_hop_value(hop, "sightings_count", "sighting_count", 1.0))
+        events = [str(e) for e in (hop.get("event_types") or []) if e]
+        ev_suffix = f" | Events: {', '.join(events)}" if events else ""
         header = f"Hop {idx + 1}: {entity_label} @ {cam} ({zone})"
-        detail = f"Dwell: {dwell_str} | Sightings: {int(hop.get('sighting_count') or 1)}"
+        detail = f"Seen: {dwell:.1f}s | Sightings: {count}{ev_suffix}"
         cues.append((start_s, end_s, f"{header}\n{detail}"))
     return _render_cues(cues, fmt)

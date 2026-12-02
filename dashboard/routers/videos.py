@@ -239,6 +239,10 @@ async def serve_video_stream(filename: str, request: Request):
             media_type = "video/x-matroska"
         elif safe_name.endswith(".avi"):
             media_type = "video/x-msvideo"
+        elif safe_name.endswith(".vtt"):
+            media_type = "text/vtt; charset=utf-8"
+        elif safe_name.endswith(".srt"):
+            media_type = "application/x-subrip; charset=utf-8"
         return FileResponse(path, media_type=media_type)
     raise HTTPException(status_code=404, detail="Video file not found")
 

@@ -239,6 +239,20 @@
       }
       return true;
     }
+    if (tabId === 'tab-journey') {
+      const q = String(sourceRef.entityName || sourceRef.entity_name || sourceRef.entityId || sourceRef.entity || sourceRef.trackId || sourceRef.track_id || '').trim();
+      const input = document.getElementById('journey-search-query');
+      if (input && q) input.value = q;
+      window.JourneyControls?.setFilterState?.({
+        startTime: sourceRef.startTime ?? sourceRef.from ?? '',
+        endTime: sourceRef.endTime ?? sourceRef.to ?? '',
+        cameraId: camId,
+        zoneId,
+        page: 1,
+      });
+      if (q) await window.JourneySearch?.search?.(q);
+      return true;
+    }
     return false;
   }
 

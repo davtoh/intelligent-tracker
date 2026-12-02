@@ -42,6 +42,15 @@
       const trackBadge = hop.track_id !== undefined && hop.track_id !== null && hop.track_id !== ''
         ? `<span class="badge badge-secondary hop-track-badge">Track #${escapeHtml(hop.track_id)}</span>`
         : '';
+      const isFree = Boolean(hop.is_free_space || (!hop.zone_id && !(hop.event_types && hop.event_types.length)));
+      const locHtml = isFree
+        ? `<span>Free Space (No Zone)</span> • <span>Seen: ${hop.duration_seconds}s</span>`
+        : `<span>Zone: ${escapeHtml(hop.zone_id || 'Event')}</span> • <span>Dwell: ${hop.duration_seconds}s</span>`;
+      const evBadges = (hop.event_types || []).map((ev) => {
+        const sev = String(hop.max_severity || '').toLowerCase();
+        const cls = (sev === 'critical' || sev === 'high') ? 'badge-danger' : 'badge-warning';
+        return `<span class="badge ${cls} hop-event-badge">${escapeHtml(ev)}</span>`;
+      }).join(' ');
 
       return `
         ${transitBadge}
@@ -50,12 +59,11 @@
           <div class="hop-details">
             <div class="hop-title">
               <strong>${escapeHtml(hop.camera_name)}</strong>
-              ${trackBadge}
+              ${trackBadge} ${evBadges}
               <span class="hop-time">${startTimeStr}</span>
             </div>
             <div class="hop-meta">
-              <span>Zone: ${escapeHtml(hop.zone_id || 'General Area')}</span> •
-              <span>Dwell: ${hop.duration_seconds}s</span> •
+              ${locHtml} •
               <span>Sightings: ${hop.sightings_count}</span>
               ${seekBtn} ${jumpBtns}
             </div>
@@ -69,6 +77,7 @@
   function renderJourneyResults(journey) {
     const container = document.getElementById('journey-results-container');
     if (!container) return;
+    window.JourneyControls?.updatePagination?.(journey);
 
     if (!journey.hops || journey.hops.length === 0) {
       container.innerHTML = '<div class="empty-state">No camera transitions detected for this entity.</div>';
@@ -89,7 +98,7 @@
     `;
   }
 
-  async function searchJourney(entityNameOrId) {
+  async function searchJourney(entityNameOrId, opts = {}) {
     const container = document.getElementById('journey-results-container');
     if (!container) return;
     const q = String(entityNameOrId ?? '').trim();
@@ -101,7 +110,9 @@
     container.innerHTML = '<div class="loading-state">🔍 Reconstructing cross-camera trajectory journey...</div>';
 
     try {
-      const param = /^\d+$/.test(q) ? `track_id=${encodeURIComponent(q)}` : `entity_name=${encodeURIComponent(q)}`;
+      const param = window.JourneyControls?.buildSearchParams
+        ? window.JourneyControls.buildSearchParams(q, opts)
+        : (/^\d+$/.test(q) ? `track_id=${encodeURIComponent(q)}` : `entity_name=${encodeURIComponent(q)}`);
       const res = await fetch(`/api/journey/search?${param}`);
       if (!res.ok) {
         container.innerHTML = '<div class="empty-state">No journey sightings found for this entity.</div>';
@@ -115,7 +126,7 @@
     }
   }
 
-  async function exportJourneyVideo(entityNameOrId) {
+  async function exportJourneyVideo(entityNameOrId, opts = {}) {
     const btn = document.getElementById('btn-journey-export');
     const statusDiv = document.getElementById('journey-export-status');
     const q = String(entityNameOrId ?? '').trim();
@@ -127,7 +138,9 @@
     if (statusDiv) statusDiv.innerHTML = '⏳ Slicing footage and concatenating MP4 video with tactical HUD title cards...';
 
     try {
-      const payload = /^\d+$/.test(q) ? { track_id: parseInt(q, 10) } : { entity_name: q };
+      const payload = window.JourneyControls?.buildExportPayload
+        ? window.JourneyControls.buildExportPayload(q, opts)
+        : (/^\d+$/.test(q) ? { track_id: parseInt(q, 10) } : { entity_name: q });
       const res = await fetch('/api/journey/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -141,12 +154,22 @@
 
       const data = await res.json();
       if (statusDiv) {
+        const vttTrack = data.subtitle_vtt_url
+          ? `<track kind="subtitles" srclang="en" label="Journey Transcript" src="${escapeHtml(data.subtitle_vtt_url)}" default />`
+          : '';
+        const vttLink = data.subtitle_vtt_url
+          ? `<a href="${escapeHtml(data.subtitle_vtt_url)}" class="btn btn-sm btn-secondary" download>💬 .vtt</a>`
+          : '';
+        const srtLink = data.subtitle_srt_url
+          ? `<a href="${escapeHtml(data.subtitle_srt_url)}" class="btn btn-sm btn-secondary" download>📝 .srt</a>`
+          : '';
         statusDiv.innerHTML = `
           <div class="alert alert-success">
             ✅ <strong>Journey MP4 Ready!</strong>
             <a href="${data.video_url}" target="_blank" class="btn btn-sm btn-primary" download>⬇️ Download MP4 (${escapeHtml(data.video_file)})</a>
+            ${vttLink} ${srtLink}
             <div class="video-preview-box" style="margin-top: 10px;">
-              <video src="${data.video_url}" controls autoplay style="max-width: 100%; border-radius: 6px;"></video>
+              <video src="${data.video_url}" controls autoplay style="max-width: 100%; border-radius: 6px;">${vttTrack}</video>
             </div>
           </div>
         `;
@@ -250,6 +273,7 @@
     if (btnSearch) {
       btnSearch.addEventListener('click', () => {
         hideSuggestions();
+        window.JourneyControls?.resetPage?.();
         searchJourney((input?.value || '').trim());
       });
     }
@@ -257,7 +281,12 @@
     if (btnExport) {
       btnExport.addEventListener('click', () => {
         hideSuggestions();
-        exportJourneyVideo((input?.value || '').trim());
+        const q = (input?.value || '').trim();
+        if (window.JourneyControls?.openExportDialog && window.ExportDialog?.open) {
+          window.JourneyControls.openExportDialog(q);
+        } else {
+          exportJourneyVideo(q);
+        }
       });
     }
 
@@ -299,6 +328,7 @@
       });
     }
     bindOutsideDismiss();
+    window.JourneyControls?.bind?.();
   }
 
   window.JourneySearch = {

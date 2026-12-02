@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026-12-02] feat: Step 4 M3: Journey Events Merger, UTC Filters/Pagination, Padded Video Cuts & Transcripts
+- **Type**: feat
+- **Summary**: Unified sightings + world_timeline_events journey assembly, UTC ISO timestamp filtering & pagination, ffmpeg/OpenCV padded source-video clip cuts with synced .vtt/.srt sidecars, GET /api/journey/export-transcript, and #journey controls/ExportDialog/deep-link (OBS-068, OBS-069, OBS-070, OBS-073).
+- **Files** (20):
+  - `dashboard/routers/topology.py`
+  - `dashboard/routers/videos.py`
+  - `dashboard/schemas_journey.py`
+  - `dashboard/services/journey_export_service.py`
+  - `dashboard/static/js/app_navigation.js`
+  - `dashboard/static/js/journey_controls.js`
+  - `dashboard/static/js/journey_search.js`
+  - `dashboard/static/partials/scripts_studio.html`
+  - ... (+12 more)
+
 ## [2026-12-02] Fixed: Session 3 Step 3: Cross-Platform Camera Discovery, Low-Overhead Debug Runtime & Trace Hardening
 - **Type**: Fixed
 - **Summary**: Completed OBS-079..082 (DirectShow/AVFoundation/V4L2 enumeration & virtual camera filtering), OBS-049 (EventLoopStallWatchdog, opt-in --asyncio-debug & scheduler-aware AI lag), and TRC-015/017/018 (AsyncInferenceWorker None safety, StreamPoolCoordinator/CameraPoolQueryMixin non-dict config guards, deterministic SQLite/EventBus init-failure rollback).
@@ -131,13 +145,3 @@
   - `dashboard/static/js/universal_enrollment.js`
   - ... (+8 more)
 - **Verification**: tests/test_step2_synthetic_reid_and_config.py + 9 related suites (73 passed), replay_pipeline_probe PASS, video_studio_contract_probe PASS, surface --verify (0 mismatches), scan --strict (0 tactical defects)
-
-## [2026-11-27] feat: Local Mini-CI Linux Parity Verification (Milestone 2)
-- **Type**: feat
-- **Summary**: Verified scripts/mini_ci.py --linux end-to-end via Docker (1,217 tests OK), hardened Windows-to-WSL pure-LF stdin delivery, added nodejs to Docker CI image, patched test_discovery container check, and documented WSL/Docker setup in SETUP_GUIDE.md
-- **Files** (4):
-  - `scripts/mini_ci.py`
-  - `tests/test_mini_ci.py`
-  - `tests/test_discovery.py`
-  - `SETUP_GUIDE.md`
-- **Verification**: scripts/mini_ci.py --linux --backend docker --skip-docs (1217 OK); scripts/mini_ci.py --fast --tests tests/test_mini_ci.py tests/test_discovery.py tests/test_diagnostics_contract.py
