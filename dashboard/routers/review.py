@@ -130,25 +130,25 @@ async def list_review_queue(
 
 @router.post("/api/review/bulk-dismiss")
 async def bulk_dismiss_review_queue(
+    request: Request,
     req: BulkDismissRequest | None = Body(default=None),
+    al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
-    """Bulk-dismiss review queue candidates matching IDs or triage filters."""
+    """Bulk-dismiss review queue candidates with negative-exemplar & confidence coupling."""
+    from dashboard.services.review_gallery_coupling import bulk_dismiss_with_coupling
+
     payload = req or BulkDismissRequest()
-    dismissed = await asyncio.to_thread(
-        db.bulk_dismiss_review_items,
-        item_ids=payload.item_ids,
-        status=payload.status,
-        matched=payload.matched,
-        reason=payload.reason,
-        reviewed_by=payload.reviewer,
+    pool = get_camera_pool(request)
+    res = await asyncio.to_thread(
+        bulk_dismiss_with_coupling,
+        db, al_mgr,
+        item_ids=payload.item_ids, status=payload.status, matched=payload.matched,
+        reason=payload.reason, reviewer=payload.reviewer, pool=pool, request=request,
+        reload_galleries=reload_all_galleries,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
     )
-    remaining_pending = await asyncio.to_thread(db.count_review_items, status="pending")
-    return {
-        "status": "success",
-        "dismissed": dismissed,
-        "total_pending": remaining_pending,
-    }
+    return {"status": "success", **res}
 
 
 @router.get("/api/review/decisions")
@@ -233,9 +233,11 @@ async def confirm_review_item(
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
     """Confirm a review item, record audit decision, reload galleries, and sync runs."""
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="confirm", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         notes=(req.notes if req else None) or "",
     )
     _handle_review_result(res, item_id)
@@ -251,9 +253,11 @@ async def reassign_review_item(
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
     """Reassign a review item to another entity and sync matching ``video_runs``."""
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="reassign", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         target_entity_id=req.target_entity_id, notes=req.notes or "",
     )
     _handle_review_result(res, item_id)
@@ -272,9 +276,11 @@ async def enroll_new_review_item(
     cat = await asyncio.to_thread(
         lambda: ensure_known_category(resolve_rsac_for_request(request, db=db), req.category)
     )
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="enroll_new", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         name=req.name, category=cat, security_role=req.security_role or "", notes=req.notes or "",
     )
     _handle_review_result(res, item_id)
@@ -290,9 +296,11 @@ async def dismiss_review_item(
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
     """Dismiss a review item, record audit decision, and return sync metadata."""
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="dismiss", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         notes=(req.notes if req else None) or "",
     )
     _handle_review_result(res, item_id)

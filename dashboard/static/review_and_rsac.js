@@ -165,11 +165,11 @@
     const suggested = item.suggested_name ?? item.matched_entity_name;
     const matchLabel = suggested ? `Matched: <strong>${escapeHtml(suggested)}</strong>` : 'Unidentified Borderline Track';
     const tsText = formatReviewTimestamp(item.timestamp ?? item.created_at);
-    const seekBtn = window.VideoTimelineLinks?.buildSeekInStudioButtonHtml(item.video_filename, item.media_offset_sec) || '';
+    const seekBtn = window.VideoTimelineLinks?.buildSeekInStudioButtonHtml(item.video_filename, item.media_offset_sec, item.run_id) || '';
     const jumpBtns = window.VideoTimelineLinks?.buildSourceJumpButtonsHtml?.({
       cameraId: item.camera_id, videoFilename: item.video_filename, runId: item.run_id,
-      mediaOffsetSec: item.media_offset_sec, trackId: item.track_id, entityId: item.matched_entity_id,
-    }, { includeVideo: false }) || '';
+      mediaOffsetSec: item.media_offset_sec, trackId: item.track_id, entityId: item.suggested_entity_id ?? item.matched_entity_id,
+    }, { includeVideo: false, includeStudio: false, includeLive: !item.video_filename }) || '';
     const linkRow = [seekBtn, jumpBtns].filter(Boolean).join(' ');
     const provenanceHtml = buildProvenanceHtml(item);
     const reasonBadge = window.ReviewUndoAndFlag?.renderReasonBadgeHtml?.(item) || '';

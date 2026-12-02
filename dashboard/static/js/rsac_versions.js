@@ -81,10 +81,14 @@
     container.innerHTML = '<div class="empty-state">Loading descriptor version history...</div>';
 
     try {
-      const res = await fetch(`/api/entities/${entityId}/versions`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      renderVersionEntries(data.versions || [], entityId, modal);
+      if (typeof window.GalleryGroundTruth?.loadGroundTruthPanel === 'function') {
+        await window.GalleryGroundTruth.loadGroundTruthPanel(entityId, entityName, modal, container, renderVersionEntries);
+      } else {
+        const res = await fetch(`/api/entities/${entityId}/versions`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderVersionEntries(data.versions || [], entityId, modal);
+      }
     } catch (err) {
       container.innerHTML = `<div class="empty-state">Failed to load versions: ${escapeHtml(err.message)}</div>`;
     }
@@ -101,6 +105,7 @@
       if (modal) modal.style.display = 'none';
       showToast('Descriptor Rolled Back', `Entity descriptor restored to verified snapshot v${version}!`, 'success');
       if (typeof window.loadGallery === 'function') window.loadGallery();
+      else if (typeof window.GalleryTimeline?.loadGallery === 'function') window.GalleryTimeline.loadGallery();
     } catch (err) {
       showToast('Rollback Failed', err.message, 'error');
     }

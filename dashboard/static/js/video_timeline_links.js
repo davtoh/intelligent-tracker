@@ -198,8 +198,10 @@
     const ref = normalizeJumpRef(rawRef);
     const encoded = escapeHtml(JSON.stringify(ref));
     const parts = [];
-    if (ref.cameraId) {
+    if (ref.cameraId && opts.includeLive !== false) {
       parts.push(`<button type="button" class="btn btn-xs btn-outline btn-jump-live" data-jump-tab="tab-live" data-source-ref="${encoded}" title="Open in Live Monitor">📺 Live</button>`);
+    }
+    if (ref.cameraId && opts.includeStudio !== false) {
       parts.push(`<button type="button" class="btn btn-xs btn-outline btn-jump-studio" data-jump-tab="tab-studio" data-source-ref="${encoded}" title="Open in Scenario Studio">🎨 Studio</button>`);
     }
     if (ref.videoFilename && opts.includeVideo !== false) {

@@ -138,7 +138,8 @@ def _fetch_entities_summary(db, category: Optional[str]) -> list[dict]:
         ent_dict["thumbnail_url"] = _resolve_entity_thumbnail_url(sigs)
         ent_dict["last_seen"] = sightings[0]["timestamp"] if sightings else ent_dict["created_at"]
         result.append(ent_dict)
-    return result
+    from dashboard.services.review_gallery_coupling import enrich_entity_summaries_with_ground_truth
+    return enrich_entity_summaries_with_ground_truth(db, result)
 
 
 @router.get("/entities")
