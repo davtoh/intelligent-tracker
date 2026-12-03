@@ -7,21 +7,21 @@
 
 ---
 
-## Step 1: P0/P1 Runtime Crashes, DVR/Auth Concurrency, Hardware Recovery & Studio/Videos Regressions *(Active)*
-- [ ] **Child Plan**: `.TODO/step_1_session4_p0_runtime_hardware_and_ui_fixes.md` (`--parent session4_runtime_hardening_studio_dvr_and_timestamps_master_roadmap --milestone 1`).
-- [ ] **Goal**: Fix backend P0 crashes (`TRC-021` `ndarray` in `/api/entities/{id}/ground-truth`, `ADM-01` `FrozenInstanceError` on `DvrRingConfig` live update), DVR/auth concurrency hygiene (`DVR-01`), existing-entity ROI avatar refresh (`OBS-106`), non-blocking `"real"` camera save/recovery & active-stream test preview (`OBS-097`–`099`, `105`, `TRC-019`, `TRC-020`), and Studio/Live/Videos UI regressions (`OBS-107`, `110`, `113`–`114`, `117`, `120`, `123`–`124`).
-- [ ] **Verifier**:
-  - [ ] `diagnose.py audit --path dashboard/services/review_gallery_coupling.py dashboard/services/admin_config_service.py intelligent_tracker/video/dvr_ring.py dashboard/services/stream_recording.py dashboard/services/auth_service.py dashboard/routers/dvr.py dashboard/routers/analytics.py --max-lines 350 --max-fn-lines 40`
-  - [ ] `diagnose.py tests tests/test_step1_session4_backend_and_dvr.py tests/test_step1_session4_camera_recovery.py tests/test_step1_session4_studio_and_scrubber.py`
-  - [ ] `diagnose.py probe run deep_link_navigation_probe`
-  - [ ] `diagnose.py probe run video_studio_contract_probe`
-  - [ ] `diagnose.py probe run spa_nine_tab_cdp_probe`
-  - [ ] `diagnose.py surface --verify --strict`
-- [ ] **Review Gate**: Fresh reviewer inspects diff, modularity budgets (zero expansion of near-ceiling `studio.js` `349L`, `stream_recording.py` `349L`, `analytics_repo.py` `348L`, `gallery_timeline.js` `348L`), and all tests/probes before marking Step 1 complete and planning Step 2.
+## Step 1: P0/P1 Runtime Crashes, DVR/Auth Concurrency, Hardware Recovery & Studio/Videos Regressions
+- [x] **Child Plan**: `.TODO/step_1_session4_p0_runtime_hardware_and_ui_fixes.md` (`--parent session4_runtime_hardening_studio_dvr_and_timestamps_master_roadmap --milestone 1`).
+- [x] **Goal**: Fix backend P0 crashes (`TRC-021` `ndarray` in `/api/entities/{id}/ground-truth`, `ADM-01` `FrozenInstanceError` on `DvrRingConfig` live update), DVR/auth concurrency hygiene (`DVR-01`), existing-entity ROI avatar refresh (`OBS-106`), non-blocking `"real"` camera save/recovery & active-stream test preview (`OBS-097`–`099`, `105`, `TRC-019`, `TRC-020`), and Studio/Live/Videos UI regressions (`OBS-107`, `110`, `113`–`114`, `117`, `120`, `123`–`124`).
+- [x] **Verifier**:
+  - [x] `diagnose.py audit --path dashboard/services/review_gallery_coupling.py dashboard/services/admin_config_service.py intelligent_tracker/video/dvr_ring.py dashboard/services/stream_recording.py dashboard/services/auth_service.py dashboard/routers/dvr.py dashboard/routers/analytics.py --max-lines 350 --max-fn-lines 40`
+  - [x] `diagnose.py tests tests/test_step1_session4_backend_and_dvr.py tests/test_step1_session4_camera_recovery.py tests/test_step1_session4_studio_and_scrubber.py`
+  - [x] `diagnose.py probe run deep_link_navigation_probe`
+  - [x] `diagnose.py probe run video_studio_contract_probe`
+  - [x] `diagnose.py probe run spa_nine_tab_cdp_probe`
+  - [x] `diagnose.py surface --verify --strict`
+- [x] **Review Gate**: Fresh reviewer inspects diff, modularity budgets (zero expansion of near-ceiling `studio.js` `349L`, `stream_recording.py` `349L`, `analytics_repo.py` `348L`, `gallery_timeline.js` `348L`), and all tests/probes before marking Step 1 complete and planning Step 2.
 
 ---
 
-## Step 2: Real-Time Wall-Clock Timestamps Ground Truth *(Deferred to Next Turn / Milestone)*
+## Step 2: Real-Time Wall-Clock Timestamps Ground Truth *(Active)*
 - [ ] **Goal**: Make real-world wall-clock timestamps the consistent ground truth across recordings, HUDs, tables, and scrubbers (`OBS-127`). Persist recording `started_at` / `base_epoch` on `video_runs` (both `batch` and `live_capture`), display local wall-clock time on `#live` HUD (`CanvasHudOverlay` & telemetry pill), `#live-dvr-time-label` (from `dvr.started_at`), `#videos` scrubber/library/report cards, and normalize `#timeline` UTC DB strings to browser local time consistently with `#alerts` and `#journey`.
 - [ ] **Target Scope**: `intelligent_tracker/repositories/video_schema.py`, `intelligent_tracker/repositories/video_run_helpers.py`, `intelligent_tracker/batch_reporting.py`, `dashboard/services/stream_recording.py`, `dashboard/routers/videos.py`, `dashboard/static/js/canvas_hud_overlay.js`, `dashboard/static/js/live_dvr_scrubber.js`, `dashboard/static/js/scrubber_playback_state.js`, `dashboard/static/js/gallery_timeline.js`, `dashboard/static/js/video_library.js`.
 - [ ] **Verifier**: `diagnose.py tests tests/test_step2_session4_timestamps.py` + `diagnose.py probe run sightings_provenance_probe` + `diagnose.py surface --verify --strict`.

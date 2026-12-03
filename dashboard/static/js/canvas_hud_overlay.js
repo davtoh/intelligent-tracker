@@ -111,7 +111,7 @@
     const trackCount = Array.isArray(scene.tracks) ? scene.tracks.length : 0;
     const zoneCount = Array.isArray(scene.zones) ? scene.zones.length : 0;
     const fps = scene.telemetry?.fps != null ? `${Number(scene.telemetry.fps).toFixed(1)} FPS` : 'LIVE';
-    const title = scene.cameraName || scene.cameraId || 'Live Canvas';
+    const title = scene.cameraName || scene.cameraId || 'Canvas';
     const line1 = `${title} • ${fps}`;
     const line2 = `Tracks: ${trackCount}${zoneCount ? ` • Zones: ${zoneCount}` : ''}`;
 

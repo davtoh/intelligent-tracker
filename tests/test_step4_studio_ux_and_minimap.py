@@ -165,8 +165,8 @@ class TestStep4StudioUxAndMinimap(unittest.TestCase):
         files = [JS_DIR / "overlay_control_bar.js", JS_DIR / "unified_canvas_overlay.js", JS_DIR / "studio_media.js", JS_DIR / "studio_canvas.js", STATIC_DIR / "studio.js"]
         out = _run_node_vm(files, body)
         self.assertTrue(out["barHasPills"])
-        self.assertGreaterEqual(out["strokeRects"], 1)
-        self.assertTrue(any("Alice" in t for t in out["texts"]))
+        self.assertEqual(out["strokeRects"], 0)
+        self.assertFalse(any("Alice" in t for t in out["texts"]))
         self.assertTrue(any("Vault" in t for t in out["texts"]))
 
     def test_world_minimap_zoom_pan_and_fit(self) -> None:

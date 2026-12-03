@@ -167,12 +167,15 @@
   function updateTimelineUI(videoPlayer, timelineSlider, timelineTimeDisplay, options = {}) {
     if (!videoPlayer) return;
     const rawDur = options.useFallbackOnly ? NaN : Number(videoPlayer.duration);
-    const hasDuration = Number.isFinite(rawDur) && rawDur > 0;
+    const dvrDur = options.useFallbackOnly ? 0 : (Number(videoPlayer.__dvrDurationSec) || Number(options.dvrDuration) || 0);
+    const bufEnd = !options.useFallbackOnly && videoPlayer.buffered?.length > 0 ? Number(videoPlayer.buffered.end(videoPlayer.buffered.length - 1)) || 0 : 0;
+    const effectiveDur = Number.isFinite(rawDur) && rawDur > 0 ? Math.max(rawDur, dvrDur) : (dvrDur > 0 ? dvrDur : bufEnd);
+    const hasDuration = Number.isFinite(effectiveDur) && effectiveDur > 0;
     const fallback = options.fallbackState || null;
     const cur = hasDuration
       ? (Number(videoPlayer.currentTime) || 0)
       : (Number(fallback?.time) || Number(videoPlayer.currentTime) || 0);
-    const dur = hasDuration ? rawDur : (Number(fallback?.duration) || 0);
+    const dur = hasDuration ? effectiveDur : (Number(fallback?.duration) || 0);
     const pct = dur > 0
       ? Math.max(0, Math.min(100, (cur / dur) * 100))
       : Math.max(0, Math.min(100, Number(fallback?.pct) || 0));

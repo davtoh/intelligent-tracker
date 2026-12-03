@@ -96,7 +96,7 @@ class TestStep1Session3StudioIsolation(unittest.TestCase):
         out = _run_node_vm(files, body)
         self.assertFalse(any("LeakedPerson" in t or "WrongCamPerson" in t for t in out["camTexts"]))
         self.assertFalse(any("LeakedPerson" in t for t in out["otherVidTexts"]))
-        self.assertTrue(any("LeakedPerson" in t for t in out["matchedVidTexts"]))
+        self.assertFalse(any("LeakedPerson" in t for t in out["matchedVidTexts"]))
 
     def test_studio_overlay_bar_renders_spatial_calibration_pills(self) -> None:
         body = """

@@ -40,14 +40,14 @@
     const { width: cssW, height: cssH } = getCssDimensions(canvas);
     ctx.clearRect(0, 0, cssW, cssH);
     if (!videoImg?.naturalWidth || !cssW || !cssH) return;
-    const overlay = window.UnifiedCanvasOverlay, extras = latestState.sceneExtras || {};
-    const scales = overlay.resolveScaleFactors(cssW, cssH, extras.sourceRes, videoImg.naturalWidth, videoImg.naturalHeight);
+    const overlay = window.UnifiedCanvasOverlay, extras = latestState.sceneExtras || {}, camId = extras.cameraId || activeCameraGetter?.() || el('active-camera-select')?.value || null;
+    const scales = overlay.resolveScaleFactors(cssW, cssH, extras.sourceRes, videoImg.naturalWidth, videoImg.naturalHeight), camName = extras.cameraName || el('active-camera-select')?.selectedOptions?.[0]?.textContent || camId;
     overlay.renderScene(ctx, {
       clear: false, clearWidth: cssW, clearHeight: cssH,
       transform: { offsetX: 0, offsetY: 0, scaleX: scales.scaleX, scaleY: scales.scaleY, renderW: cssW, renderH: cssH },
       visibility: readLiveOverlayVisibility(), tracks: latestState.tracks, hoveredTrack: latestState.hoveredTrack,
-      zones: extras.zones || [], tripwires: extras.tripwires || [], heatmap: extras.heatmap || null,
-      hudPosition: extras.hudPosition || window.CanvasHudOverlay?.getHudPosition?.(activeCameraGetter?.()), telemetry: extras.telemetry || null,
+      zones: extras.zones || [], tripwires: extras.tripwires || [], heatmap: extras.heatmap || null, cameraId: camId, cameraName: camName,
+      hudPosition: extras.hudPosition || window.CanvasHudOverlay?.getHudPosition?.(camId), telemetry: extras.telemetry || (!window.latestTelemetry?.camera_id || window.latestTelemetry.camera_id === camId ? window.latestTelemetry : null) || null,
     });
     const bevPip = el('live-bev-pip-canvas');
     if (!paused && !window.LivePlayer?.isBurnedAnnotationMode?.() && bevPip && !bevPip.hidden) (window.StudioOverlays?.syncLiveBevPip ? window.StudioOverlays.syncLiveBevPip(true) : window.BEVMinimap?.redraw?.(bevPip, null, extras.zones || [], activeCameraGetter?.()));

@@ -12,9 +12,10 @@
     activeCamera: null, isVideo: false, mode: 'idle', bevQuadMode: 'all',
     points: [], zones: [], tripwires: [], homography: null, topologyLinks: [],
     overlays: { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true, heatmap: false, bev_minimap: false, hud_bar: true, clutter: false },
-    overlayVisibility: { zones: true, tripwires: true, bev: true, hud: true },
-    canvas: null, ctx: null, bevCanvas: null,
+    overlayVisibility: { zones: true, tripwires: true, bev: true, hud: true, bboxes: false },
+    canvas: null, ctx: null, bevCanvas: null, cameraName: null,
   };
+  const isVideoId = (id) => /\.(mp4|mkv|avi|mov|webm|m4v|m3u8)$/i.test(String(id || '')) || String(id || '').startsWith('video:');
 
   const showToast = (t, b, type = 'info') => (typeof window.showToast === 'function' ? window.showToast(t, b, type) : console.warn(`[${type.toUpperCase()}] ${t}: ${b}`));
 
@@ -57,15 +58,10 @@
   }
 
   function resolveStudioTracks() {
-    if (!studioState.activeCamera) return { tracks: [], sourceResolution: null };
-    if (studioState.isVideo) {
-      const vidTracks = window.ScrubberOverlay?.getCurrentTracks?.(studioState.activeCamera);
-      return { tracks: Array.isArray(vidTracks) ? vidTracks : [], sourceResolution: null };
-    }
+    if (!studioState.activeCamera || studioState.isVideo || studioState.overlayVisibility?.bboxes !== true) return { tracks: [], sourceResolution: null };
     const tel = window.latestTelemetry;
-    const sameCam = tel?.camera_id ? tel.camera_id === studioState.activeCamera : (!window.App?.getActiveCameraId || window.App.getActiveCameraId() === studioState.activeCamera);
-    if (Array.isArray(tel?.active_tracks) && sameCam) return { tracks: tel.active_tracks, sourceResolution: tel.source_resolution || tel.frame_size || null };
-    return { tracks: [], sourceResolution: null };
+    return Array.isArray(tel?.active_tracks) && tel?.camera_id === studioState.activeCamera
+      ? { tracks: tel.active_tracks, sourceResolution: tel.source_resolution || tel.frame_size || null } : { tracks: [], sourceResolution: null };
   }
 
   function clearStudioLiveImage() {
@@ -79,9 +75,10 @@
 
   function drawOverlay(cursorPt) {
     const { tracks, sourceResolution } = resolveStudioTracks();
+    const tel = !studioState.isVideo && window.latestTelemetry?.camera_id === studioState.activeCamera ? window.latestTelemetry : null;
     window.StudioCanvas?.drawOverlay(studioState.ctx, studioState.canvas, studioState.mode, studioState.points, cursorPt, {
-      zones: studioState.zones, tripwires: studioState.tripwires, homography: studioState.homography,
-      bevQuadMode: studioState.bevQuadMode, tracks, sourceResolution, overlayVisibility: studioState.overlayVisibility, activeCamera: studioState.activeCamera,
+      zones: studioState.zones, tripwires: studioState.tripwires, homography: studioState.homography, telemetry: tel,
+      bevQuadMode: studioState.bevQuadMode, tracks, sourceResolution, overlayVisibility: studioState.overlayVisibility, activeCamera: studioState.activeCamera, cameraName: studioState.cameraName,
     });
   }
 
@@ -140,6 +137,7 @@
     if (pref && [...sel.options].some((o) => o.value === pref)) { sel.value = pref; studioState.activeCamera = pref; }
     else studioState.activeCamera = sel.value || null;
     studioState.isVideo = sel.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
+    studioState.cameraName = sel.selectedOptions?.[0]?.textContent || studioState.activeCamera;
   }
 
   function setupCanvasListeners() {
@@ -147,7 +145,7 @@
       onClick: (pt) => handleCanvasClick(pt),
       onMouseDown: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseDown?.(pt, studioState.canvas), drawOverlay(pt)) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseDown?.(pt)),
       onMouseMove: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseMove?.(pt, studioState.canvas), drawOverlay(pt)) : (studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseMove?.(pt)) || drawOverlay(pt)),
-      onMouseUp: (pt) => (studioState.mode === 'place_hud' ? window.StudioHudTool?.onMouseUp?.(pt, studioState.canvas, studioState.activeCamera)?.then?.(() => drawOverlay()) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt)),
+      onMouseUp: (pt) => (studioState.mode === 'place_hud' ? window.StudioHudTool?.onMouseUp?.(pt, studioState.canvas, studioState.activeCamera)?.then?.(() => setStudioMode('idle')) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt)),
       onDblClick: () => handleCanvasDblClick(),
     });
   }
@@ -178,6 +176,7 @@
 
   async function loadCameraScenario(cameraId) {
     if (!cameraId) return;
+    if (studioState.isVideo || isVideoId(cameraId)) { studioState.zones = []; studioState.tripwires = []; studioState.homography = null; window.StudioOverlays?.renderScenarioListUI?.(); drawOverlay(); renderBEVMinimap(); return; }
     try {
       const res = await fetch(`/api/scenarios/${encodeURIComponent(cameraId)}`);
       if (!res.ok) return;
@@ -198,8 +197,8 @@
   }
 
   function requireActiveCamera() {
-    if (studioState.activeCamera) return true;
-    showToast('No Channel Selected', 'Select a camera or video channel first.', 'warning');
+    if (studioState.activeCamera && !studioState.isVideo && !isVideoId(studioState.activeCamera)) return true;
+    showToast(studioState.isVideo ? 'Video Channel Read-Only' : 'No Channel Selected', studioState.isVideo ? 'Select a camera profile to edit zones, tripwires, or calibration.' : 'Select a camera profile first.', 'warning');
     return false;
   }
 
@@ -217,9 +216,9 @@
   const jsonPost = (body) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
   function saveZone(zoneData) {
-    if (!zoneData?.camera_id && !requireActiveCamera()) return Promise.resolve();
+    if (isVideoId(zoneData?.camera_id) || (!zoneData?.camera_id && !requireActiveCamera())) return Promise.resolve();
     return studioRequest('/api/scenarios/zones', jsonPost(zoneData), 'Zone Saved', `Spatial zone '${zoneData.name}' saved.`, 'Error saving zone', () => {
-      updateStudioStatus(`Zone '${zoneData.name}' saved successfully.`); loadCameraScenario(zoneData.camera_id);
+      setStudioMode('idle'); updateStudioStatus(`Zone '${zoneData.name}' saved successfully.`); loadCameraScenario(zoneData.camera_id);
     });
   }
 
@@ -230,9 +229,9 @@
   }
 
   function saveTripwire(tripwireData) {
-    if (!tripwireData?.camera_id && !requireActiveCamera()) return Promise.resolve();
+    if (isVideoId(tripwireData?.camera_id) || (!tripwireData?.camera_id && !requireActiveCamera())) return Promise.resolve();
     return studioRequest('/api/scenarios/tripwires', jsonPost(tripwireData), 'Tripwire Saved', `Directional tripwire '${tripwireData.name}' saved.`, 'Error saving tripwire', () => {
-      updateStudioStatus(`Tripwire '${tripwireData.name}' saved successfully.`); loadCameraScenario(tripwireData.camera_id);
+      setStudioMode('idle'); updateStudioStatus(`Tripwire '${tripwireData.name}' saved successfully.`); loadCameraScenario(tripwireData.camera_id);
     });
   }
 
@@ -243,10 +242,9 @@
   }
 
   function saveHomographyCalibration(data) {
-    if (!data?.camera_id && !requireActiveCamera()) return Promise.resolve();
+    if (isVideoId(data?.camera_id) || (!data?.camera_id && !requireActiveCamera())) return Promise.resolve();
     return studioRequest('/api/scenarios/homography', jsonPost(data), 'Calibration Saved', `Homography calibrated for ${data.camera_id}.`, 'Calibration Error', (result) => {
-      studioState.homography = result.homography || data;
-      studioState.points = []; studioState.mode = 'idle';
+      studioState.homography = result.homography || data; setStudioMode('idle');
       updateStudioStatus(`Homography calibrated for ${data.camera_id} (${data.metric_width}m x ${data.metric_height}m).`);
       drawOverlay(); renderBEVMinimap(true);
     });
@@ -301,10 +299,12 @@
       if (!rawVal) return;
       const isVideo = rawVal.startsWith('video:') || e.target.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
       const targetId = rawVal.startsWith('video:') ? rawVal.slice(6) : rawVal;
-      studioState.activeCamera = targetId;
-      studioState.isVideo = isVideo;
+      studioState.activeCamera = targetId; studioState.isVideo = isVideo;
+      studioState.cameraName = e.target.selectedOptions?.[0]?.textContent || targetId;
+      window.StudioShapeEditor?.cancelDrag?.(); setStudioMode('idle');
       window.ActiveSourceContext?.set?.(isVideo ? { kind: 'video', videoFilename: targetId } : { kind: 'camera', cameraId: targetId }, { skipLegacyCamera: true });
-      updateStudioStatus(`Loaded scenario profile for '${targetId}'.`); loadCameraScenario(targetId); applyStudioChannel(targetId, isVideo);
+      updateStudioStatus(isVideo ? `Previewing recorded video '${targetId}' (read-only).` : `Loaded scenario profile for '${targetId}'.`);
+      loadCameraScenario(targetId); applyStudioChannel(targetId, isVideo);
     });
     document.getElementById('btn-add-transition-link')?.addEventListener('click', () => window.ScenarioModals?.openTransitionLinkModal(studioState.activeCamera));
     window.ScenarioModals?.init({

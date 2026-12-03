@@ -144,15 +144,19 @@
       overlay.drawTripwires?.(ctx, saved.tripwires.map((tw) => ({ ...tw, line: tw.line || tw.line_segment })), transform);
     }
     drawSavedHomographyQuad(ctx, saved, mode);
-    if (overlay?.renderScene && Array.isArray(saved.tracks) && saved.tracks.length > 0) {
+    if (overlay?.renderScene) {
+      const showBboxes = vis.bboxes === true;
+      const tracks = showBboxes && Array.isArray(saved.tracks) ? saved.tracks : [];
       const scales = saved.sourceResolution && overlay.resolveScaleFactors
         ? overlay.resolveScaleFactors(canvas.width, canvas.height, saved.sourceResolution, canvas.width, canvas.height)
         : { scaleX: 1, scaleY: 1 };
+      const camId = saved.activeCamera || null;
       overlay.renderScene(ctx, {
-        clear: false,
+        clear: false, clearWidth: canvas.width, clearHeight: canvas.height,
         transform: { offsetX: 0, offsetY: 0, scaleX: scales.scaleX, scaleY: scales.scaleY, renderW: canvas.width, renderH: canvas.height },
-        tracks: saved.tracks,
-        visibility: { ...vis, track_ids: vis.hud !== false, dwell_timers: vis.hud !== false, zones: false, tripwires: false, heatmap: false },
+        tracks, zones: saved.zones || [], cameraId: camId, cameraName: saved.cameraName || camId,
+        hudPosition: saved.hudPosition || window.CanvasHudOverlay?.getHudPosition?.(camId), telemetry: saved.telemetry || null,
+        visibility: { ...vis, bboxes: showBboxes, track_ids: showBboxes && vis.hud !== false, dwell_timers: showBboxes && vis.hud !== false, hud_bar: vis.hud !== false, zones: false, tripwires: false, heatmap: false },
       });
     }
   }

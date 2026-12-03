@@ -28,6 +28,12 @@
   function updateLoadedTitle(filename) {
     const titleEl = document.getElementById('scrubber-loaded-title');
     if (!titleEl) return;
+    if (!filename) {
+      titleEl.textContent = '📼 Video Playback Scrubber';
+      titleEl.title = 'Video Playback Scrubber';
+      window.TextTruncationManager?.clear?.(titleEl);
+      return;
+    }
     const fullTitle = 'Loaded: ' + filename;
     if (window.TextTruncationManager) {
       window.TextTruncationManager.apply(titleEl, {
@@ -36,6 +42,7 @@
         maxLength: 38,
         preserveExt: true,
         label: 'Loaded Video File',
+        onlyIfOverflow: true,
       });
     } else {
       titleEl.textContent = fullTitle;
