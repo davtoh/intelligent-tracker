@@ -97,28 +97,28 @@ flowchart LR
 
 ---
 
-### Phase 1: Backend Domain Services & StreamManager Decoupling (ACTIVE TURN)
+### Phase 1: Backend Domain Services & StreamManager Decoupling (COMPLETED)
 
 *Goal*: Extract cold collaborator services from `dashboard/stream_manager.py` into cohesive domain services under `dashboard/services/`, reducing `stream_manager.py` below the 500-line hard ceiling while preserving all 25 methods and hardware hibernation performance.
 
-- [ ] **Slice 1.1: Stream Subscriber Registry Service**
+- [x] **Slice 1.1: Stream Subscriber Registry Service**
   - **File**: `dashboard/services/stream_subscribers.py` (< 150 lines)
   - **Responsibilities**: Leased token generation (`add_subscriber`), heartbeat tracking (`heartbeat_subscriber`), stale lease eviction (3.0s TTL), WebSocket subscriber tracking, and hibernation callback invocation (`_resume_video_source`).
   - **Performance Guard**: Preserves atomic lock protection (`threading.Lock`) and zero-load hardware pausing.
 
-- [ ] **Slice 1.2: Frame Overlay Renderer Service**
+- [x] **Slice 1.2: Frame Overlay Renderer Service**
   - **File**: `dashboard/services/frame_overlay.py` (< 200 lines)
   - **Responsibilities**: HUD badge rendering, bounding box drawing, track label formatting, dwell timer formatting, zone highlight polygons, and tripwire vectors extracted from `StreamManager._worker_loop`.
 
-- [ ] **Slice 1.3: Video Transcoder & Metadata Service**
+- [x] **Slice 1.3: Video Transcoder & Metadata Service**
   - **File**: `dashboard/services/video_transcoder.py` (< 130 lines)
   - **Responsibilities**: Subprocess execution for `ffprobe` video stream probing (`_probe_video_file`) and `ffmpeg` transcode orchestration (`transcode_video`).
 
-- [ ] **Slice 1.4: Entity Tagger & Re-ID Registration Service**
+- [x] **Slice 1.4: Entity Tagger & Re-ID Registration Service**
   - **File**: `dashboard/services/entity_tagger.py` (< 150 lines)
   - **Responsibilities**: Interactive click-to-tag bounding box visual crop extraction, Re-ID embedding generation (`OnnxReIDExtractor`), disk thumbnail persistence, and SQLite signature/sighting registration (`tag_entity`).
 
-- [ ] **Slice 1.5: Decouple `dashboard/stream_manager.py` via Facade Delegation**
+- [x] **Slice 1.5: Decouple `dashboard/stream_manager.py` via Facade Delegation**
   - Delegate subscriber tracking to `StreamSubscriberRegistry`.
   - Delegate HUD annotation rendering to `FrameOverlayRenderer`.
   - Delegate click-to-tag logic to `EntityTaggerService`.
@@ -126,7 +126,7 @@ flowchart LR
   - Maintain 100% backward compatibility for all public properties (`subscriber_count`, `is_hibernating`, `add_subscriber`, `remove_subscriber`, `tag_entity`).
   - Reduce `dashboard/stream_manager.py` from 880 lines to $\le$ 650 lines (with class methods properly delegated).
 
-- [ ] **Slice 1.6: Step 5 Verification & Checkpoint**
+- [x] **Slice 1.6: Step 5 Verification & Checkpoint**
   - Run full test suite: `python -m unittest discover tests` (confirm 229+ tests pass).
   - Run hibernation suite: `python -m unittest tests/test_hibernation.py tests/test_lifecycle.py`.
   - Run contract smoke test: `python -m unittest tests/test_refactor_contract.py`.
