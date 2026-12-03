@@ -39,7 +39,8 @@ def extract_canonical_crop_embedding(crop_path: str, matcher: Any | None = None)
 
 def fallback_canonical_embedding(matcher: Any | None = None) -> np.ndarray:
     """Return a unit-norm canonical-dimension vector when a crop image is missing on disk."""
-    dim = resolve_canonical_reid_dim(getattr(matcher, "extractor", None))
+    ext = getattr(matcher, "extractor", None) or get_canonical_reid_extractor()
+    dim = resolve_canonical_reid_dim(ext)
     return np.ones(dim, dtype=np.float32) / float(np.sqrt(dim))
 
 

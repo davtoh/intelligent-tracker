@@ -14,6 +14,8 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 import dashboard.dependencies as deps
+import dashboard.services.review_gallery_coupling as rg_coupling
+import intelligent_tracker.active_learning_coupling as al_coupling
 from dashboard.app import app
 from dashboard.services.reversible_review_service import execute_review_action_with_audit, undo_review_decision
 from dashboard.services.review_gallery_coupling import (
@@ -21,11 +23,15 @@ from dashboard.services.review_gallery_coupling import (
     get_entity_ground_truth_summary,
 )
 from intelligent_tracker.active_learning import ActiveLearningManager
-from intelligent_tracker.active_learning_coupling import get_canonical_reid_extractor
+from intelligent_tracker.active_learning_coupling import (
+    fallback_canonical_embedding,
+    get_canonical_reid_extractor,
+)
 from intelligent_tracker.database import TrackerDB
 from intelligent_tracker.matching._gallery_matching import _score_compatible_gallery
 from intelligent_tracker.matching.gallery import GalleryMatcher
-from intelligent_tracker.reid.profile import CANONICAL_REID_DIM
+from intelligent_tracker.reid.onnx_extractor import OnnxReIDExtractor
+from intelligent_tracker.reid.profile import CANONICAL_REID_DIM, resolve_canonical_reid_dim
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,13 +69,30 @@ class TestReviewGalleryCouplingBackend(unittest.TestCase):
         self.assertEqual(res["status"], "confirmed")
         sigs = self.db.get_signatures(entity_id=eid)
         self.assertEqual(len(sigs), 1)
-        self.assertEqual(int(sigs[0]["embedding"].size), CANONICAL_REID_DIM)
+        expected_dim = resolve_canonical_reid_dim(get_canonical_reid_extractor())
+        self.assertGreater(expected_dim, 16)
+        self.assertEqual(int(sigs[0]["embedding"].size), expected_dim)
         self.assertEqual(sigs[0]["is_anchor"], 1)
 
         ext_emb = extract_review_crop_embedding(self.crop_a, matcher=None)
         self.assertIsNotNone(ext_emb)
-        self.assertEqual(int(ext_emb.size), CANONICAL_REID_DIM)
+        self.assertEqual(int(ext_emb.size), expected_dim)
         self.assertIsNone(extract_review_crop_embedding(os.path.join(self._tmp.name, "missing.jpg")))
+
+    def test_no_onnx_fallback_embedding_matches_active_dualmodel_dim(self) -> None:
+        with (
+            patch.object(al_coupling, "_CANONICAL_REID_EXTRACTOR", None),
+            patch.object(rg_coupling, "_CANONICAL_EXTRACTOR", None),
+            patch.object(OnnxReIDExtractor, "_resolve_model_path", return_value=None),
+        ):
+            ext = get_canonical_reid_extractor()
+            expected_dim = resolve_canonical_reid_dim(ext)
+            self.assertEqual(expected_dim, 2432)
+            crop_emb = extract_review_crop_embedding(self.crop_a, matcher=None)
+            self.assertIsNotNone(crop_emb)
+            self.assertEqual(int(crop_emb.size), expected_dim)
+            fb_emb = fallback_canonical_embedding(matcher=None)
+            self.assertEqual(int(fb_emb.size), expected_dim)
 
     def test_dismiss_creates_negative_suppresses_matcher_and_undo_reverts(self) -> None:
         eid = self.db.add_entity("Bob", "person")
@@ -132,7 +155,8 @@ class TestReviewGalleryCouplingBackend(unittest.TestCase):
         self.assertEqual(negs_old[0]["source"], "review_reassign")
         sigs_new = self.db.get_signatures(entity_id=eid_new)
         self.assertEqual(len(sigs_new), 1)
-        self.assertEqual(int(sigs_new[0]["embedding"].size), CANONICAL_REID_DIM)
+        expected_dim = resolve_canonical_reid_dim(get_canonical_reid_extractor())
+        self.assertEqual(int(sigs_new[0]["embedding"].size), expected_dim)
 
         undo_res = undo_review_decision(self.db, decision_id=res["decision_id"])
         self.assertEqual(undo_res["status"], "undone")
