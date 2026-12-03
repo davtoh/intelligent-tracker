@@ -86,8 +86,58 @@
       'probe',
       '⏳ Probing...',
       '⚡ Probe Hardware',
-      (data) => showToast(`Probe complete: Operational=${data.probe?.operational}`, data.probe?.operational ? 'success' : 'warning')
+      (data) => {
+        const operational = Boolean(data.probe?.operational);
+        const recovered = data.retry?.status === 'online';
+        const msg = recovered
+          ? 'Camera hardware recovered and stream restarted.'
+          : `Probe complete: Operational=${operational}`;
+        showToast(msg, operational || recovered ? 'success' : 'warning');
+        if (recovered || operational) {
+          refreshRecoveredLiveCamera(currentDiagCameraId);
+        }
+      }
     );
+  }
+
+  function refreshRecoveredLiveCamera(camId) {
+    if (!camId) return;
+    const activeSelect = document.getElementById('active-camera-select');
+    if (activeSelect && activeSelect.value === camId && typeof window.switchCamera === 'function') {
+      window.switchCamera(camId);
+    }
+    checkActiveCameraHealth();
+  }
+
+  async function retryCameraConnection(camId, btn) {
+    if (!camId) return null;
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Retrying...';
+    }
+    try {
+      const resp = await fetch(`/api/cameras/${encodeURIComponent(camId)}/retry`, { method: 'POST' });
+      const data = await resp.json();
+      if (resp.ok && data.status === 'online') {
+        showToast('Camera reconnected successfully.', 'success');
+        const banner = document.getElementById('active-camera-error-banner');
+        if (banner) banner.style.display = 'none';
+        refreshRecoveredLiveCamera(camId);
+      } else {
+        const detail = data?.health?.last_error || data?.detail || 'Camera still offline.';
+        showToast(`Retry failed: ${detail}`, 'warning');
+      }
+      return data;
+    } catch (e) {
+      showToast(`Network error: ${e.message}`, 'danger');
+      return null;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText || '🔄 Retry Connection';
+      }
+    }
   }
 
   function isLoadedCameraId(activeSelect, camId) {
@@ -137,11 +187,18 @@
           </span>
         </div>
         <div class="camera-error-banner-actions">
+          <button class="btn btn-xs btn-outline" id="btn-banner-retry" style="color: #93c5fd; border-color: rgba(147, 197, 253, 0.5);">
+            🔄 Retry Connection
+          </button>
           <button class="btn btn-xs btn-outline" id="btn-banner-diagnose" style="color: #f87171; border-color: rgba(239, 68, 68, 0.5);">
             🛠️ Diagnose
           </button>
         </div>
       `;
+      const btnRetry = banner.querySelector('#btn-banner-retry');
+      if (btnRetry) {
+        btnRetry.addEventListener('click', () => retryCameraConnection(diag.camera_id, btnRetry));
+      }
       const btnDiag = banner.querySelector('#btn-banner-diagnose');
       if (btnDiag) {
         btnDiag.addEventListener('click', () => openDiagnosticModal(diag.camera_id));
@@ -213,6 +270,7 @@
     openDiagnosticModal: openDiagnosticModal,
     closeDiagnosticModal: closeDiagnosticModal,
     checkActiveCameraHealth: checkActiveCameraHealth,
+    retryCameraConnection: retryCameraConnection,
   };
 
   document.addEventListener('DOMContentLoaded', init);

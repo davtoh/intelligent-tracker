@@ -46,19 +46,19 @@
 
 ---
 
-## Milestone 2: Hardware `"real"` Non-Blocking Save, Recovery & Active-Stream Test Preview *(Active)*
+## Milestone 2: Hardware `"real"` Non-Blocking Save, Recovery & Active-Stream Test Preview
 
-- [ ] **Scope**:
-  - [ ] Offload `pool.update_camera()` / hardware probing in `dashboard/routers/cameras.py` (`update_camera`) via `asyncio.to_thread` so unplugged `"real"` probing never stalls the FastAPI event loop (`OBS-105`).
-  - [ ] Fix `CameraConfigStore.update_entry()` (`dashboard/services/camera_config_store.py`) and `dashboard/camera_pool.py` so re-saving an errored/offline camera triggers `restart_stream()` even when `source` text (`"real"`) is unchanged (`OBS-097`).
-  - [ ] Wire `POST /api/cameras/{camera_id}/probe` (`dashboard/routers/camera_diagnostics.py`) or a UI `"Retry Connection"` action in `dashboard/static/js/camera_diagnostics_ui.js` to `POST /api/cameras/{camera_id}/retry`, and allow `/release` on `"real"` auto-resolved channels so plugging in a camera recovers `#live` without a server restart (`OBS-097`, `TRC-019`, `TRC-020`).
-  - [ ] Fix `_find_active_pool_snapshot()` (`dashboard/services/camera_diagnostics.py`) and `StreamWorker` (`dashboard/services/stream_worker.py`) to fall back to `get_latest_frame_jpeg(annotated=False)` when `#live` only has `?annotated=false` subscribers (`OBS-098`, `OBS-099`).
-  - [ ] Record accurate `"NO_PHYSICAL_CAMERA_AVAILABLE"` messaging in `dashboard/services/camera_source_bootstrap.py:_record_probe_error()` (`OBS-097`).
-- [ ] **Target Files**: `dashboard/routers/cameras.py`, `dashboard/routers/camera_diagnostics.py`, `dashboard/services/camera_diagnostics.py`, `dashboard/services/camera_config_store.py`, `dashboard/services/camera_source_bootstrap.py`, `dashboard/services/stream_worker.py`, `dashboard/static/js/camera_diagnostics_ui.js`, `tests/test_step1_session4_camera_recovery.py`.
+- [x] **Scope**:
+  - [x] Offload `pool.update_camera()` / hardware probing in `dashboard/routers/cameras.py` (`update_camera`) via `asyncio.to_thread` so unplugged `"real"` probing never stalls the FastAPI event loop (`OBS-105`).
+  - [x] Fix `CameraConfigStore.update_entry()` (`dashboard/services/camera_config_store.py`) and `dashboard/camera_pool.py` so re-saving an errored/offline camera triggers `restart_stream()` even when `source` text (`"real"`) is unchanged (`OBS-097`).
+  - [x] Wire `POST /api/cameras/{camera_id}/probe` (`dashboard/routers/camera_diagnostics.py`) or a UI `"Retry Connection"` action in `dashboard/static/js/camera_diagnostics_ui.js` to `POST /api/cameras/{camera_id}/retry`, and allow `/release` on `"real"` auto-resolved channels so plugging in a camera recovers `#live` without a server restart (`OBS-097`, `TRC-019`, `TRC-020`).
+  - [x] Fix `_find_active_pool_snapshot()` (`dashboard/services/camera_diagnostics.py`) and `StreamWorker` (`dashboard/services/stream_worker.py`) to fall back to `get_latest_frame_jpeg(annotated=False)` when `#live` only has `?annotated=false` subscribers (`OBS-098`, `OBS-099`).
+  - [x] Record accurate `"NO_PHYSICAL_CAMERA_AVAILABLE"` messaging in `dashboard/services/camera_source_bootstrap.py:_record_probe_error()` (`OBS-097`).
+- [x] **Target Files**: `dashboard/routers/cameras.py`, `dashboard/routers/camera_diagnostics.py`, `dashboard/services/camera_diagnostics.py`, `dashboard/services/camera_config_store.py`, `dashboard/services/camera_source_bootstrap.py`, `dashboard/services/stream_worker.py`, `dashboard/static/js/camera_diagnostics_ui.js`, `tests/test_step1_session4_camera_recovery.py`.
 
 ---
 
-## Milestone 3: Studio Isolation, BEV Badge Stability, Live HUD & `#videos` Live-DVR Scrubber *(Deferred to Next Turn / Milestone)*
+## Milestone 3: Studio Isolation, BEV Badge Stability, Live HUD & `#videos` Live-DVR Scrubber *(Active)*
 
 - [ ] **Scope**:
   - [ ] Guard `StudioShapeEditor.drawSelection` and `hitTest` (`dashboard/static/js/studio_shape_editor.js`) against disabled `overlayVisibility.zones` / `tripwires`, and reset `studioState.mode` to `'idle'` on channel switches, HUD placement completion, and saves (`OBS-107`).

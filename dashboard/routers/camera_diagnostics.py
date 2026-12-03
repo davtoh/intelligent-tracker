@@ -9,6 +9,7 @@ Provides:
 - Instant camera source probing and multi-channel system health summaries.
 """
 
+import asyncio
 import logging
 from typing import Any, Dict, Optional
 
@@ -70,6 +71,47 @@ async def get_camera_diagnostics(
     return report
 
 
+def _resolve_release_target(
+    pool: CameraPool, camera_id: str, source: str | int, device_name: Optional[str]
+) -> str | int:
+    """Resolve a configured source (including 'real'/'auto') to a local hardware index when possible."""
+    if isinstance(source, int) or str(source).isdigit():
+        return int(source)
+    mgr = pool.get_stream(camera_id) if hasattr(pool, "get_stream") else None
+    resolved_live = getattr(mgr, "_resolved_source", None)
+    if isinstance(resolved_live, int):
+        return resolved_live
+    if str(source).strip().lower() in ("real", "auto", "physical") or device_name:
+        from intelligent_tracker.camera_resolver import CameraPathResolver
+        resolved, _ = CameraPathResolver.resolve_camera_source(source, device_name=device_name)
+        if isinstance(resolved, int):
+            return resolved
+    return source
+
+
+def _run_channel_probe(
+    source: str | int, device_name: Optional[str]
+) -> Dict[str, Any]:
+    """Resolve and probe a camera channel synchronously (intended for asyncio.to_thread)."""
+    from intelligent_tracker.camera_resolver import CameraPathResolver
+    resolved_source, meta = CameraPathResolver.resolve_camera_source(source, device_name=device_name)
+    probe_result: Dict[str, Any] = {
+        "original_source": source,
+        "resolved_source": resolved_source,
+        "metadata": meta,
+    }
+    if isinstance(resolved_source, int):
+        dev_info = CameraDeviceHandler.probe_device(resolved_source)
+        probe_result["hardware_probe"] = dev_info
+        probe_result["operational"] = bool(dev_info and dev_info.get("valid"))
+    else:
+        from intelligent_tracker.discovery import test_camera_connection
+        test_res = test_camera_connection(str(resolved_source))
+        probe_result["network_probe"] = test_res
+        probe_result["operational"] = bool(test_res.get("success"))
+    return probe_result
+
+
 @router.post("/{camera_id}/release")
 async def release_camera_device(
     camera_id: str,
@@ -77,17 +119,19 @@ async def release_camera_device(
 ) -> Dict[str, Any]:
     """Release DirectShow COM or worker process lock holding this camera's hardware index."""
     cfg = pool.camera_configs.get(camera_id) if pool else None
-    if not cfg:
+    if not cfg or pool is None:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found in VMS pool")
 
-    source = cfg.get("source")
+    raw_source = cfg.get("source")
+    source: str | int = raw_source if isinstance(raw_source, (str, int)) else ""
+    device_name = cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
     health_mgr = CameraHealthManager()
-    release_result = health_mgr.release_device_lock(source)
+    release_target = await asyncio.to_thread(_resolve_release_target, pool, camera_id, source, device_name)
+    release_result = await asyncio.to_thread(health_mgr.release_device_lock, release_target)
 
-    # Re-probe device and update health
-    if str(source).isdigit() or isinstance(source, int):
-        idx = int(source)
-        dev_info = CameraDeviceHandler.probe_device(idx)
+    if isinstance(release_target, int) or str(release_target).isdigit():
+        idx = int(release_target)
+        dev_info = await asyncio.to_thread(CameraDeviceHandler.probe_device, idx)
         if dev_info:
             health_mgr.set_online(camera_id, fps=dev_info.get("fps", 30.0), diagnostics=dev_info)
             release_result["device_status"] = "AVAILABLE"
@@ -99,6 +143,7 @@ async def release_camera_device(
         "status": "success",
         "camera_id": camera_id,
         "source": source,
+        "resolved_source": release_target,
         "release_result": release_result,
     }
 
@@ -110,36 +155,22 @@ async def probe_camera_channel(
 ) -> Dict[str, Any]:
     """Perform real-time hardware or network probe on a registered camera channel."""
     cfg = pool.camera_configs.get(camera_id) if pool else None
-    if not cfg:
+    if not cfg or pool is None:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found in VMS pool")
 
-    source = cfg.get("source")
+    raw_source = cfg.get("source")
+    source: str | int = raw_source if isinstance(raw_source, (str, int)) else ""
     device_name = cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
+    probe_result = await asyncio.to_thread(_run_channel_probe, source, device_name)
 
-    from intelligent_tracker.camera_resolver import CameraPathResolver
-    resolved_source, meta = CameraPathResolver.resolve_camera_source(source, device_name=device_name)
-
-    probe_result = {
-        "original_source": source,
-        "resolved_source": resolved_source,
-        "metadata": meta,
-    }
-
-    if isinstance(resolved_source, int):
-        dev_info = CameraDeviceHandler.probe_device(resolved_source)
-        probe_result["hardware_probe"] = dev_info
-        probe_result["operational"] = bool(dev_info and dev_info.get("valid"))
-    else:
-        from intelligent_tracker.discovery import test_camera_connection
-        test_res = test_camera_connection(str(resolved_source))
-        probe_result["network_probe"] = test_res
-        probe_result["operational"] = bool(test_res.get("success"))
-
-    return {
-        "status": "success",
-        "camera_id": camera_id,
-        "probe": probe_result,
-    }
+    response: Dict[str, Any] = {"status": "success", "camera_id": camera_id, "probe": probe_result}
+    if probe_result.get("operational"):
+        mgr = pool.get_stream(camera_id) if hasattr(pool, "get_stream") else None
+        health = CameraHealthManager().get_health(camera_id)
+        if mgr is None or not getattr(mgr, "is_running", False) or health.status == "error":
+            from dashboard.services.camera_source_bootstrap import retry_camera_connection
+            response["retry"] = await asyncio.to_thread(retry_camera_connection, pool, camera_id)
+    return response
 
 
 @router.get("/diagnostics/traces/recent")

@@ -162,7 +162,7 @@ class StreamWorker:
         recorder = getattr(self.manager, "_recording_controller", None)
         is_rec = bool(recorder is not None and recorder.is_recording)
         annotated = None
-        if is_capture_only:
+        if is_capture_only or (not has_ann and not is_rec):
             with self.manager._lock:
                 if getattr(self.manager, "_latest_raw_jpeg", None) is not None:
                     self.manager._latest_jpeg = self.manager._latest_raw_jpeg

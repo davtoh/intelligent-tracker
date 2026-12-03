@@ -69,11 +69,12 @@ def _record_probe_error(
 ) -> None:
     """Persist pre-flight probe failure into CameraHealthManager and WorldGraph."""
     err_code = meta.get("error_code", "FILE_NOT_FOUND")
-    err_msg = (
-        f"Camera device #{resolved_source} unavailable: {raw_source}"
-        if err_code == "DEVICE_UNAVAILABLE"
-        else f"Source not found: {raw_source}"
-    )
+    if err_code == "NO_PHYSICAL_CAMERA_AVAILABLE":
+        err_msg = str(meta.get("error") or f"No physical hardware camera available ({raw_source})")
+    elif err_code == "DEVICE_UNAVAILABLE":
+        err_msg = f"Camera device #{resolved_source} unavailable: {raw_source}"
+    else:
+        err_msg = str(meta.get("error") or f"Source not found: {raw_source}")
     CameraHealthManager().set_error(
         camera_id, err_msg, error_code=err_code, attempted_paths=meta.get("attempted_paths"),
     )
@@ -172,6 +173,17 @@ def register_disabled_world_node(coordinator: Any, camera_id: str, cfg: dict[str
         source=str(cfg.get("source", "")),
         enabled=False,
     ))
+
+
+def needs_recovery_restart(
+    camera_id: str, cfg: dict[str, Any], source: Any | None, stream_mgr: Any
+) -> bool:
+    """Return True when an enabled camera is errored/offline and should restart on re-save."""
+    if not cfg.get("enabled", True):
+        return False
+    health_status = CameraHealthManager().get_health(camera_id).status
+    stream_inactive = stream_mgr is None or not getattr(stream_mgr, "is_running", False)
+    return health_status in ("error", "offline") or (source is not None and stream_inactive)
 
 
 def retry_camera_connection(pool: Any, camera_id: str) -> dict[str, Any]:
