@@ -29,24 +29,24 @@
 
 ---
 
-## Milestone 1: Backend P0 Crashes, DVR/Auth Concurrency & Gallery Avatar *(Active)*
+## Milestone 1: Backend P0 Crashes, DVR/Auth Concurrency & Gallery Avatar
 
-- [ ] **dashboard/services/review_gallery_coupling.py**: Add a `_serialize_negative_exemplar` helper strip-converting `embedding` (`np.ndarray`) to `dim: int` in `get_entity_ground_truth_summary` so `GET /api/entities/{id}/ground-truth` never raises `ValueError` in FastAPI `jsonable_encoder` (`TRC-021`).
-- [ ] **dashboard/services/admin_config_service.py**: Fix `_propagate_live_dvr()` (`ADM-01`) to update `RollingDvrWriter` via a clean public `DvrService` / `RollingDvrWriter.update_max_storage_mb()` method instead of mutating frozen `DvrRingConfig` attributes; guard `get_admin_config_service()` with a lock, cache parsed YAML settings with mtime/write invalidation so `RbacAuthMiddleware` avoids per-request disk reads, and reject `wipe_custom_data(["dvr"])` when active DVR sessions exist (`DVR-01`).
-- [ ] **intelligent_tracker/video/dvr_ring.py**: Drain FFmpeg `stderr` in a lightweight daemon reader thread (preventing 64KB pipe deadlock), move `remux_hls_to_mp4()` outside `self._lock` in `release()`, and expose thread-safe `update_max_storage_mb(mb)` (`DVR-01`).
-- [ ] **dashboard/services/recording_dvr_bridge.py**: Extract or coordinate writer `release()` outside `StreamRecordingController._lock` (keeping `dashboard/services/stream_recording.py` strictly `<= 349L`) so DVR finalization never blocks `status()` / `is_recording` callers (`DVR-01`).
-- [ ] **dashboard/services/auth_service.py**: Move `float(payload["exp"])` inside the `try...except` block of `verify_session_token` so malformed payloads fail closed to `None` (`DVR-01`).
-- [ ] **dashboard/routers/dvr.py**: Remove unused `from pathlib import Path` import (`DVR-01`).
-- [ ] **dashboard/routers/analytics.py**: Update `_resolve_entity_thumbnail_url()` to prefer the **newest** `is_anchor=1` signature (descending `id` among anchors) so ROI submissions for existing entities update `GET /entities` `thumbnail_url` immediately (`OBS-106`).
-- [ ] **tests/test_step1_session4_backend_and_dvr.py**: Add isolated unit/API tests covering `/api/entities/{id}/ground-truth` with numpy negative exemplars (`TRC-021`), live DVR `PUT /api/admin/config` (`ADM-01`), `verify_session_token` malformed `exp` + active DVR wipe guard (`DVR-01`), and existing-entity ROI avatar precedence (`OBS-106`).
-- [ ] **Verifier (Milestone 1)**:
-  - [ ] `diagnose.py audit --path dashboard/services/review_gallery_coupling.py dashboard/services/admin_config_service.py intelligent_tracker/video/dvr_ring.py dashboard/services/recording_dvr_bridge.py dashboard/services/stream_recording.py dashboard/services/auth_service.py dashboard/routers/dvr.py dashboard/routers/analytics.py --max-lines 350 --max-fn-lines 40`
-  - [ ] `diagnose.py tests tests/test_step1_session4_backend_and_dvr.py`
-  - [ ] `diagnose.py surface --verify --strict`
+- [x] **dashboard/services/review_gallery_coupling.py**: Add a `_serialize_negative_exemplar` helper strip-converting `embedding` (`np.ndarray`) to `dim: int` in `get_entity_ground_truth_summary` so `GET /api/entities/{id}/ground-truth` never raises `ValueError` in FastAPI `jsonable_encoder` (`TRC-021`).
+- [x] **dashboard/services/admin_config_service.py**: Fix `_propagate_live_dvr()` (`ADM-01`) to update `RollingDvrWriter` via a clean public `DvrService` / `RollingDvrWriter.update_max_storage_mb()` method instead of mutating frozen `DvrRingConfig` attributes; guard `get_admin_config_service()` with a lock, cache parsed YAML settings with mtime/write invalidation so `RbacAuthMiddleware` avoids per-request disk reads, and reject `wipe_custom_data(["dvr"])` when active DVR sessions exist (`DVR-01`).
+- [x] **intelligent_tracker/video/dvr_ring.py**: Drain FFmpeg `stderr` in a lightweight daemon reader thread (preventing 64KB pipe deadlock), move `remux_hls_to_mp4()` outside `self._lock` in `release()`, and expose thread-safe `update_max_storage_mb(mb)` (`DVR-01`).
+- [x] **dashboard/services/recording_dvr_bridge.py**: Extract or coordinate writer `release()` outside `StreamRecordingController._lock` (keeping `dashboard/services/stream_recording.py` strictly `<= 349L`) so DVR finalization never blocks `status()` / `is_recording` callers (`DVR-01`).
+- [x] **dashboard/services/auth_service.py**: Move `float(payload["exp"])` inside the `try...except` block of `verify_session_token` so malformed payloads fail closed to `None` (`DVR-01`).
+- [x] **dashboard/routers/dvr.py**: Remove unused `from pathlib import Path` import (`DVR-01`).
+- [x] **dashboard/routers/analytics.py**: Update `_resolve_entity_thumbnail_url()` to prefer the **newest** `is_anchor=1` signature (descending `id` among anchors) so ROI submissions for existing entities update `GET /entities` `thumbnail_url` immediately (`OBS-106`).
+- [x] **tests/test_step1_session4_backend_and_dvr.py**: Add isolated unit/API tests covering `/api/entities/{id}/ground-truth` with numpy negative exemplars (`TRC-021`), live DVR `PUT /api/admin/config` (`ADM-01`), `verify_session_token` malformed `exp` + active DVR wipe guard (`DVR-01`), and existing-entity ROI avatar precedence (`OBS-106`).
+- [x] **Verifier (Milestone 1)**:
+  - [x] `diagnose.py audit --path dashboard/services/review_gallery_coupling.py dashboard/services/admin_config_service.py intelligent_tracker/video/dvr_ring.py dashboard/services/recording_dvr_bridge.py dashboard/services/stream_recording.py dashboard/services/auth_service.py dashboard/routers/dvr.py dashboard/routers/analytics.py --max-lines 350 --max-fn-lines 40`
+  - [x] `diagnose.py tests tests/test_step1_session4_backend_and_dvr.py`
+  - [x] `diagnose.py surface --verify --strict`
 
 ---
 
-## Milestone 2: Hardware `"real"` Non-Blocking Save, Recovery & Active-Stream Test Preview *(Deferred to Next Turn / Milestone)*
+## Milestone 2: Hardware `"real"` Non-Blocking Save, Recovery & Active-Stream Test Preview *(Active)*
 
 - [ ] **Scope**:
   - [ ] Offload `pool.update_camera()` / hardware probing in `dashboard/routers/cameras.py` (`update_camera`) via `asyncio.to_thread` so unplugged `"real"` probing never stalls the FastAPI event loop (`OBS-105`).

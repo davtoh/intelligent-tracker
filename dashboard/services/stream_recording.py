@@ -11,7 +11,11 @@ import uuid
 
 import numpy as np
 
-from dashboard.services.recording_dvr_bridge import create_recording_writer, finalize_dvr_session
+from dashboard.services.recording_dvr_bridge import (
+    create_recording_writer,
+    finalize_dvr_session,
+    release_recording_writer,
+)
 from dashboard.services.recording_transcode_helper import maybe_queue_h264_transcode
 from intelligent_tracker.video import PipelineVideoWriter
 
@@ -153,8 +157,8 @@ class StreamRecordingController:
                 self._capture_step_snapshot(step_res, frame_to_write)
             finalized = self._finalize_locked(status="completed", curr_mode=curr_mode) if not self._writer.is_open else None
         if finalized is not None:
-            meta, should_defer, recorded_frames, stats = finalized
-            self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats)
+            writer, meta, should_defer, recorded_frames, stats = finalized
+            self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=writer)
         return written
 
     def _capture_step_snapshot(self, step_res: Any, written_frame: np.ndarray) -> None:
@@ -230,40 +234,35 @@ class StreamRecordingController:
 
     def _finalize_locked(
         self, status: str, curr_mode: str | None = None,
-    ) -> tuple[dict[str, Any], bool, list[dict[str, Any]], dict[str, Any]]:
-        """Release active writer and snapshot metadata/frames under lock (no SQLite I/O)."""
+    ) -> tuple[Any, dict[str, Any], bool, list[dict[str, Any]], dict[str, Any]]:
+        """Detach active writer and snapshot metadata/frames under lock (no release/I/O)."""
         meta = dict(self._active_meta or _idle_status(self.camera_id))
         recorded_frames = list(self._recorded_frames)
         stats = dict(self._live_stats)
         self._recorded_frames, self._live_stats = [], {}
-        if self._writer is not None:
-            self._writer.release()
-            meta.update(self._writer.snapshot())
+        writer, self._writer = self._writer, None
         final_mode = curr_mode or meta.get("processing_mode")
         is_capture_only = final_mode == "capture_only" or meta.get("processing_mode") == "capture_only"
         meta.update({"status": status, "is_recording": False, "stopped_at": time.time(), "processing_mode": final_mode})
         if is_capture_only:
             meta["annotated"] = False
-        self._writer = None
         self._active_meta = None
         self._last_meta = meta
-        return dict(meta), is_capture_only, recorded_frames, stats
+        return writer, dict(meta), is_capture_only, recorded_frames, stats
 
     def _post_finalize_outside_lock(
         self, svc: Any, meta: dict[str, Any], should_defer: bool,
-        recorded_frames: list[dict[str, Any]], stats: dict[str, Any],
+        recorded_frames: list[dict[str, Any]], stats: dict[str, Any], writer: Any = None,
     ) -> None:
-        """Persist live_capture run or enqueue deferred indexing strictly outside _lock."""
+        """Release writer, finalize DVR, and persist run strictly outside _lock."""
+        updates: dict[str, Any] = release_recording_writer(writer, meta)
         finalize_dvr_session(meta)
-        updates: dict[str, Any] = {}
         if should_defer:
             job_id = _enqueue_deferred_recording(svc, meta, self.camera_id)
-            if job_id:
-                updates["deferred_job_id"] = job_id
+            if job_id: updates["deferred_job_id"] = job_id
         else:
             run_rec = self._persist_live_capture_run(meta, recorded_frames, stats)
-            if run_rec and run_rec.get("run_id"):
-                updates["report_run_id"] = run_rec["run_id"]
+            if run_rec and run_rec.get("run_id"): updates["report_run_id"] = run_rec["run_id"]
         job_mgr = self._job_mgr_getter() if callable(self._job_mgr_getter) else None
         transcode_job_id = maybe_queue_h264_transcode(meta, job_mgr=job_mgr, enabled=self._auto_transcode)
         if transcode_job_id: updates["transcode_job_id"] = transcode_job_id
@@ -278,8 +277,8 @@ class StreamRecordingController:
         with self._lock:
             if self._writer is None:
                 raise RuntimeError(f"No active recording for camera '{self.camera_id}'")
-            meta, should_defer, recorded_frames, stats = self._finalize_locked(status="stopped", curr_mode=curr_mode)
-        self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats)
+            writer, meta, should_defer, recorded_frames, stats = self._finalize_locked(status="stopped", curr_mode=curr_mode)
+        self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=writer)
         return meta
 
     def finalize_if_active(self) -> dict[str, Any] | None:
@@ -288,8 +287,8 @@ class StreamRecordingController:
         with self._lock:
             if self._writer is None:
                 return None
-            meta, should_defer, recorded_frames, stats = self._finalize_locked(status="stopped", curr_mode=curr_mode)
-        self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats)
+            writer, meta, should_defer, recorded_frames, stats = self._finalize_locked(status="stopped", curr_mode=curr_mode)
+        self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=writer)
         return meta
 
     def status(self) -> dict[str, Any]:

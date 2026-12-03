@@ -239,6 +239,20 @@ def _serialize_anchor_signature(sig: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _serialize_negative_exemplar(neg: dict[str, Any]) -> dict[str, Any]:
+    """Serialize a negative exemplar row without raw numpy arrays."""
+    emb = neg.get("embedding")
+    if isinstance(emb, np.ndarray):
+        dim = int(emb.size)
+    elif isinstance(emb, (list, tuple)):
+        dim = len(emb)
+    else:
+        dim = int(neg.get("dim") or 0)
+    out = {k: v for k, v in neg.items() if k != "embedding"}
+    out["dim"] = dim
+    return out
+
+
 def get_entity_ground_truth_summary(db: Any, entity_id: int) -> dict[str, Any] | None:
     """Combine versions, anchors, negative exemplars, and review decisions for an entity."""
     entity = db.get_entity(entity_id)
@@ -247,7 +261,8 @@ def get_entity_ground_truth_summary(db: Any, entity_id: int) -> dict[str, Any] |
     sigs = db.get_signatures(entity_id=entity_id)
     anchors = [_serialize_anchor_signature(s) for s in sigs if s.get("is_anchor")]
     versions = db.get_descriptor_versions(entity_id) if hasattr(db, "get_descriptor_versions") else []
-    negatives = db.get_negative_exemplars(entity_id=entity_id) if hasattr(db, "get_negative_exemplars") else []
+    raw_negatives = db.get_negative_exemplars(entity_id=entity_id) if hasattr(db, "get_negative_exemplars") else []
+    negatives = [_serialize_negative_exemplar(n) for n in raw_negatives]
     all_decisions = db.list_review_decisions(include_undone=True, limit=200) if hasattr(db, "list_review_decisions") else []
     entity_decisions = [
         d for d in all_decisions

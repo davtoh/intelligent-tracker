@@ -42,6 +42,17 @@ def create_recording_writer(
     return writer, dvr_id
 
 
+def release_recording_writer(writer: Any, meta: dict[str, Any]) -> dict[str, Any]:
+    """Release an active recording writer outside StreamRecordingController._lock and merge snapshot."""
+    if writer is None:
+        return {}
+    writer.release()
+    snap = dict(writer.snapshot()) if hasattr(writer, "snapshot") else {}
+    if snap:
+        meta.update(snap)
+    return snap
+
+
 def finalize_dvr_session(meta: dict[str, Any] | None, dvr_service: Any = None) -> None:
     """Mark any associated DVR session finalized when recording stops."""
     if not meta:
