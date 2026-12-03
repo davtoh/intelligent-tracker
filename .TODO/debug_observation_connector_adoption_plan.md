@@ -1,7 +1,7 @@
 # Adoption Plan: Debug Observation Connector in `intelligent-tracker` (the app side of the contract)
 
 > **Purpose:** this file is shipped into `davtoh/intelligent-tracker` (PR #13, `.TODO/debug_observation_connector_adoption_plan.md`) so that project implements **its half** of the debug observation contract owned by the `antigravity-skills` repo (`system-diagnostics` skill). It is self-contained: the wire contract is copied below.
-> **Status (updated 2026-11-26):** the **skill side is implemented** (store, HUD, wire routes and scaffold, `observations pull`, `observations verify-connector`, `brief`, audit mode). **App adaptation in progress (Tier A Adapted — Milestone 1 active).** The wire contract below was checked against the skills repo's published contract (`system-diagnostics/references/observation-connector-contract.md` and `observation_contract.schema.json`); the three fingerprint test vectors were reproduced by the skill's code. Assumptions A1–A5 are now confirmed against the real codebase, and dropped repo-specific items from commit `1c316adab` (`data/debug_session/events.jsonl` migration, debug recording isolation, `debug_session` probe, `documentation/dashboard.rst`) have been merged into Milestones 3–4.
+> **Status:** COMPLETED
 
 ## How an agent should use this file (instructions and ready-to-paste prompt)
 
@@ -149,9 +149,9 @@ Flag off by default and absent from production configs; loopback-only enforcemen
 
 ## Definition of Done (app side)
 
-- [ ] Milestone 1 tests pass and the manual checklist passes (all nine items).
-- [ ] With the flag on, the HUD works in the dashboard; with it off, nothing is mounted, served or injected.
-- [ ] `observations pull` against the running app imports its observations.
-- [ ] `verify-connector` reports all `PASS` .
-- [ ] The FOR AUDITS prompt edits are applied after the skill side ships, and a full audit run starts from `brief` and observations.
-- [ ] `CURRENT_ARCHITECTURE.md`, `.agents/rules/` and `AGENTS.md` (< 10 KB) updated; PR notes list the tier chosen and the test evidence.
+- [x] Milestone 1 tests pass and the manual checklist passes (all nine items).
+- [x] With the flag on, the HUD works in the dashboard; with it off, nothing is mounted, served or injected.
+- [x] `observations pull` against the running app imports its observations.
+- [x] `verify-connector` reports all `PASS` .
+- [x] The FOR AUDITS prompt edits are applied after the skill side ships, and a full audit run starts from `brief` and observations.
+- [x] `CURRENT_ARCHITECTURE.md`, `.agents/rules/` and `AGENTS.md` (< 10 KB) updated; PR notes list the tier chosen and the test evidence.
