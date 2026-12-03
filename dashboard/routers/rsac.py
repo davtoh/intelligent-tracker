@@ -105,7 +105,9 @@ async def enroll_entity_route(
             crop=crop_img, notes=req.notes or "", security_role=req.security_role or "",
             is_anchor=req.is_anchor if req.is_anchor is not None else True,
             merge_entity_id=req.merge_entity_id, force_create_new=bool(req.force_create_new),
-            camera_id=req.camera_id or "", source=req.camera_id or "manual_enrollment", bbox=bbox_arg,
+            camera_id=req.camera_id or "", source=req.camera_id or req.video_filename or "manual_enrollment",
+            bbox=bbox_arg, video_filename=req.video_filename or "",
+            media_offset_sec=float(req.media_offset_sec or 0.0),
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

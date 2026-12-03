@@ -16,10 +16,10 @@
     return { width: parseFloat(canvas?.style?.width) || canvas?.clientWidth || canvas?.width || 0, height: parseFloat(canvas?.style?.height) || canvas?.clientHeight || canvas?.height || 0 };
   }
   function readLiveOverlayVisibility() {
-    const defaults = window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true, heatmap: false };
+    const defaults = window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true, heatmap: false, hud_bar: true, clutter: false };
     const vis = {};
     Object.keys(defaults).forEach((k) => { const n = el(`overlay-toggle-${k}`); vis[k] = n ? Boolean(n.checked) : defaults[k]; });
-    if (window.LivePlayer?.isBurnedAnnotationMode?.()) { vis.bboxes = false; vis.track_ids = false; vis.dwell_timers = false; vis.velocity = false; }
+    if (window.LivePlayer?.isBurnedAnnotationMode?.()) Object.keys(vis).forEach((k) => { vis[k] = false; });
     return vis;
   }
   function syncCanvasSize(videoImg, canvas) {
@@ -32,19 +32,25 @@
     canvas.style.left = `${box.offsetX}px`; canvas.style.top = `${box.offsetY}px`;
   }
   function drawInteractiveOverlay(ctx, canvas, videoImg, tracks, hoveredTrack, sceneExtras = {}) {
-    latestState = { ctx, canvas, videoImg, tracks: tracks || [], hoveredTrack: hoveredTrack || null, sceneExtras: sceneExtras || {} };
+    const paused = Boolean(window.LivePlayer?.isStreamPaused?.() || window.LivePlayer?.isPaused?.());
+    latestState = (!paused || !latestState.canvas)
+      ? { ctx, canvas, videoImg, tracks: tracks || [], hoveredTrack: hoveredTrack || null, sceneExtras: sceneExtras || {} }
+      : { ...latestState, ctx, canvas, videoImg, hoveredTrack: hoveredTrack ?? latestState.hoveredTrack };
     if (!ctx || !canvas) return;
     const { width: cssW, height: cssH } = getCssDimensions(canvas);
     ctx.clearRect(0, 0, cssW, cssH);
     if (!videoImg?.naturalWidth || !cssW || !cssH) return;
-    const overlay = window.UnifiedCanvasOverlay;
-    const scales = overlay.resolveScaleFactors(cssW, cssH, sceneExtras?.sourceRes, videoImg.naturalWidth, videoImg.naturalHeight);
+    const overlay = window.UnifiedCanvasOverlay, extras = latestState.sceneExtras || {};
+    const scales = overlay.resolveScaleFactors(cssW, cssH, extras.sourceRes, videoImg.naturalWidth, videoImg.naturalHeight);
     overlay.renderScene(ctx, {
       clear: false, clearWidth: cssW, clearHeight: cssH,
       transform: { offsetX: 0, offsetY: 0, scaleX: scales.scaleX, scaleY: scales.scaleY, renderW: cssW, renderH: cssH },
       visibility: readLiveOverlayVisibility(), tracks: latestState.tracks, hoveredTrack: latestState.hoveredTrack,
-      zones: sceneExtras?.zones || [], tripwires: sceneExtras?.tripwires || [], heatmap: sceneExtras?.heatmap || null,
+      zones: extras.zones || [], tripwires: extras.tripwires || [], heatmap: extras.heatmap || null,
+      hudPosition: extras.hudPosition || window.CanvasHudOverlay?.getHudPosition?.(activeCameraGetter?.()), telemetry: extras.telemetry || null,
     });
+    const bevPip = el('live-bev-pip-canvas');
+    if (!paused && !window.LivePlayer?.isBurnedAnnotationMode?.() && bevPip && !bevPip.hidden) (window.StudioOverlays?.syncLiveBevPip ? window.StudioOverlays.syncLiveBevPip(true) : window.BEVMinimap?.redraw?.(bevPip, null, extras.zones || [], activeCameraGetter?.()));
   }
 
   function getActiveScales(cssW, cssH, videoImg, sourceRes) {
@@ -53,7 +59,6 @@
       ? u.resolveScaleFactors(cssW, cssH, sourceRes, videoImg.naturalWidth, videoImg.naturalHeight)
       : { scaleX: cssW / videoImg.naturalWidth, scaleY: cssH / videoImg.naturalHeight };
   }
-
   function findHoveredTrack(mx, my, canvas, videoImg, tracks) {
     if (!videoImg?.naturalWidth) return null;
     const { width: cssW, height: cssH } = getCssDimensions(canvas);
@@ -64,7 +69,6 @@
     }
     return null;
   }
-
   function updateTooltipPosition(track, canvas, videoImg) {
     const tooltip = el('track-tooltip');
     if (!tooltip || !track || !videoImg?.naturalWidth) return;
@@ -185,8 +189,7 @@
 
   function closeTagModal() {
     recognitionSeq += 1; window.TagTrackQueue?.clear?.();
-    if (el('modal-tag-entity')) el('modal-tag-entity').style.display = 'none';
-    if (el('tag-roi-preview-panel')) el('tag-roi-preview-panel').style.display = 'none';
+    ['modal-tag-entity', 'tag-roi-preview-panel'].forEach((id) => { if (el(id)) el(id).style.display = 'none'; });
     if (el('tag-identity-candidates')) el('tag-identity-candidates').innerHTML = '';
     el('tag-entity-form')?.reset();
   }
@@ -196,12 +199,9 @@
     if (!name) return;
     const category = el('tag-category-select')?.value || 'person', sourceType = el('tag-source-type')?.value || 'live', tsVal = el('tag-timestamp-sec')?.value, cropBase64 = el('tag-crop-base64')?.value || null;
     const payload = {
-      entity_name: name, category, entity_id: el('tag-entity-id')?.value ? parseInt(el('tag-entity-id').value, 10) : null,
-      track_id: el('tag-track-id')?.value ? parseInt(el('tag-track-id').value, 10) : null,
-      bbox: cropBase64 ? null : (el('tag-bbox-val')?.value ? JSON.parse(el('tag-bbox-val').value) : null),
-      crop_base64: cropBase64, notes: (el('tag-notes-input')?.value || '').trim(),
-      camera_id: sourceType === 'video' ? null : (activeCameraGetter?.() || null),
-      video_filename: sourceType === 'video' ? ((el('tag-video-filename')?.value || '').trim() || null) : null,
+      entity_name: name, category, entity_id: el('tag-entity-id')?.value ? parseInt(el('tag-entity-id').value, 10) : null, track_id: el('tag-track-id')?.value ? parseInt(el('tag-track-id').value, 10) : null,
+      bbox: cropBase64 ? null : (el('tag-bbox-val')?.value ? JSON.parse(el('tag-bbox-val').value) : null), crop_base64: cropBase64, notes: (el('tag-notes-input')?.value || '').trim(),
+      camera_id: sourceType === 'video' ? null : (activeCameraGetter?.() || null), video_filename: sourceType === 'video' ? ((el('tag-video-filename')?.value || '').trim() || null) : null,
       timestamp_sec: sourceType === 'video' && tsVal !== '' ? parseFloat(tsVal) : null,
     };
     try {

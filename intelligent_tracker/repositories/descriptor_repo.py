@@ -62,9 +62,15 @@ def _restore_signature_from_version(
         )
     else:
         cur.execute(
-            "UPDATE entity_signatures SET embedding = ?, crop_path = ?, created_at = ? WHERE entity_id = ?",
-            (blob, crop_path, now, entity_id),
+            "SELECT id FROM entity_signatures WHERE entity_id = ? ORDER BY id DESC LIMIT 1",
+            (entity_id,),
         )
+        latest_sig = cur.fetchone()
+        if latest_sig:
+            cur.execute(
+                "UPDATE entity_signatures SET embedding = ?, crop_path = ?, created_at = ? WHERE id = ?",
+                (blob, crop_path, now, latest_sig[0]),
+            )
     return blob, crop_path
 
 

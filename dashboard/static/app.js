@@ -158,6 +158,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function switchCamera(camId) {
     if (!camId || camId === activeCameraId) return;
     activeCameraId = camId;
+    state.tracks = []; state.zones = []; state.tripwires = []; state.heatmap = null; syncCanvas();
     if (window.AppUIHelpers?.clearTruncationState) window.AppUIHelpers.clearTruncationState(connStatusText);
     else window.TextTruncationManager?.clear?.(connStatusText);
     if (window.ActiveSourceContext) window.ActiveSourceContext.set({ kind: 'camera', cameraId: camId }, { silent: true }); else try { window.localStorage?.setItem('it_focused_camera_id', camId); } catch (err) { console.debug('localStorage focused camera write failed:', err); }
@@ -183,6 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function onTelemetryReceived(data) {
+    if (data?.camera_id && activeCameraId && data.camera_id !== activeCameraId) return;
     window.latestTelemetry = data;
     state.tracks = data.active_tracks || [];
     state.zones = data.zones || state.zones;
@@ -199,8 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
       data.tripwires.forEach(tw => { totalCrossed += (tw.in_count + tw.out_count); });
       window.AnalyticsView?.updateChart(totalCrossed);
     }
-    window.TelemetryGateway?.updateKpiDisplays(data, state.tracks.length, totalCrossed);
-    window.TelemetryGateway?.updateConnectionStatus?.(data, activeCameraId);
+    window.TelemetryGateway?.updateKpiDisplays(data, state.tracks.length, totalCrossed, activeCameraId);
 
     if (data.zones) window.TelemetryGateway?.renderZones(data.zones);
     if (data.tripwires) window.TelemetryGateway?.renderTripwires(data.tripwires);

@@ -129,7 +129,7 @@ class WorldGraph(WorldGraphEdgeMixin):
         dispatch_events(self._event_bus, events)
         return result
 
-    def upsert_entity(self, entity: WorldEntity) -> WorldEntity:
+    def upsert_entity(self, entity: WorldEntity, *, emit_event: bool = True) -> WorldEntity:
         """Insert or update a live WorldEntity and emit state-change telemetry."""
         if not entity.world_entity_id:
             raise ValueError("WorldEntity.world_entity_id must be non-empty")
@@ -154,7 +154,8 @@ class WorldGraph(WorldGraphEdgeMixin):
                     )
                 )
             self._entities[stored.world_entity_id] = stored
-            events.append(build_entity_state_event(stored, cam_id, change_type))
+            if emit_event or existing is None:
+                events.append(build_entity_state_event(stored, cam_id, change_type))
             result = deepcopy(stored)
 
         dispatch_events(self._event_bus, events)

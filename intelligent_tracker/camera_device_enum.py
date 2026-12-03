@@ -1,75 +1,147 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""OS-specific hardware camera device name enumeration helpers."""
+"""OS-specific hardware camera device enumeration helpers."""
 
 import json
 import logging
 import os
+import re
 import subprocess
-from typing import List
+import sys
+from typing import Any, List
+
+from intelligent_tracker._win_dshow_enum import enumerate_windows_devices
 
 logger = logging.getLogger("intelligent_tracker.camera_device")
 
+VIRTUAL_CAMERA_KEYWORDS = (
+    "virtual",
+    "obs",
+    "gopro webcam",
+    "unity",
+    "vysor",
+    "droidcam",
+    "splitcam",
+    "manycam",
+    "snap camera",
+    "epoccam",
+    "iriun",
+    "camo",
+    "nvidia broadcast",
+    "v4l2loopback",
+)
 
-def get_windows_device_names() -> List[str]:
-    """Enumerate DirectShow camera friendly names via Windows Registry."""
-    names: List[str] = []
-    clsid = r"CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance"
+
+def is_virtual_camera_entry(name: str, device_path: str = "") -> bool:
+    """Classify whether a camera entry is a software/virtual loopback device."""
+    name_lower = str(name or "").lower()
+    path_lower = str(device_path or "").lower()
+    if "@device_sw_" in path_lower or "@device:sw:" in path_lower:
+        return True
+    if any(k in name_lower or k in path_lower for k in VIRTUAL_CAMERA_KEYWORDS):
+        return True
+    return False
+
+
+def _read_text_file(path: str) -> str:
     try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, clsid) as key:
-            i = 0
-            while True:
-                try:
-                    sub = winreg.EnumKey(key, i)
-                    with winreg.OpenKey(key, sub) as subkey:
-                        try:
-                            fname, _ = winreg.QueryValueEx(subkey, "FriendlyName")
-                            if fname:
-                                names.append(str(fname))
-                        except OSError:
-                            pass
-                    i += 1
-                except OSError:
-                    break
-    except Exception as e:
-        logger.debug("Windows DirectShow registry enumeration error: %s", e)
-    return names
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
-def get_linux_device_names() -> List[str]:
-    """Enumerate V4L2 camera friendly names from /sys/class/video4linux."""
-    names: List[str] = []
+def _linux_is_loopback(v4l_dir: str, name: str) -> bool:
+    uevent = _read_text_file(os.path.join(v4l_dir, "device", "uevent"))
+    dev_link = ""
     try:
-        import glob
-        for v4l_path in sorted(glob.glob("/sys/class/video4linux/video*")):
-            name_file = os.path.join(v4l_path, "name")
-            if os.path.isfile(name_file):
-                with open(name_file, "r", encoding="utf-8", errors="ignore") as f:
-                    name = f.read().strip()
-                    if name:
-                        names.append(name)
-    except Exception as e:
-        logger.debug("Linux v4l2 device name error: %s", e)
-    return names
+        dev_link = os.path.realpath(os.path.join(v4l_dir, "device"))
+    except OSError:
+        pass
+    return is_virtual_camera_entry(name, f"{uevent} {dev_link}")
 
 
-def get_darwin_device_names() -> List[str]:
-    """Bounded macOS camera enumeration via system_profiler SPCameraDataType."""
-    names: List[str] = []
+def enumerate_linux_devices(sysfs_root: str = "/sys/class/video4linux") -> List[dict[str, Any]]:
+    """Enumerate V4L2 capture cameras in numeric /dev/video<N> order."""
+    devices: List[dict[str, Any]] = []
+    try:
+        if not os.path.isdir(sysfs_root):
+            return devices
+        numbered: list[tuple[int, str]] = []
+        for entry in os.listdir(sysfs_root):
+            match = re.fullmatch(r"video(\d+)", entry)
+            if match:
+                numbered.append((int(match.group(1)), os.path.join(sysfs_root, entry)))
+        for dev_num, v4l_dir in sorted(numbered, key=lambda pair: pair[0]):
+            index_file = os.path.join(v4l_dir, "index")
+            if os.path.isfile(index_file) and _read_text_file(index_file) != "0":
+                continue
+            name = _read_text_file(os.path.join(v4l_dir, "name"))
+            if not name:
+                continue
+            devices.append({
+                "index": dev_num,
+                "name": name,
+                "device_path": f"/dev/video{dev_num}",
+                "is_virtual": _linux_is_loopback(v4l_dir, name),
+                "backend": "V4L2",
+            })
+    except Exception as exc:
+        logger.debug("Linux v4l2 device enumeration error: %s", exc)
+    return devices
+
+
+def enumerate_darwin_devices() -> List[dict[str, Any]]:
+    """Bounded macOS AVFoundation camera enumeration preserving duplicate models."""
+    devices: List[dict[str, Any]] = []
     try:
         proc = subprocess.run(
             ["system_profiler", "SPCameraDataType", "-json"],
             capture_output=True, text=True, timeout=3.0, check=False,
         )
         if proc.returncode != 0 or not proc.stdout:
-            return names
+            return devices
         payload = json.loads(proc.stdout)
         for item in payload.get("SPCameraDataType", []):
-            if isinstance(item, dict):
-                name = str(item.get("_name") or item.get("spcamera_model-id") or "").strip()
-                if name and name not in names:
-                    names.append(name)
-    except Exception as e:
-        logger.debug("macOS SPCameraDataType enumeration error: %s", e)
-    return names
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("_name") or item.get("spcamera_model-id") or "").strip()
+            if not name:
+                continue
+            unique_id = str(item.get("spcamera_unique-id") or item.get("spcamera_model-id") or "").strip()
+            devices.append({
+                "index": len(devices),
+                "name": name,
+                "device_path": unique_id,
+                "is_virtual": is_virtual_camera_entry(name, unique_id),
+                "backend": "AVFoundation",
+            })
+    except Exception as exc:
+        logger.debug("macOS SPCameraDataType enumeration error: %s", exc)
+    return devices
+
+
+def enumerate_camera_devices() -> List[dict[str, Any]]:
+    """Enumerate structured camera device metadata for the current operating system."""
+    if sys.platform.startswith("win"):
+        return enumerate_windows_devices()
+    if sys.platform.startswith("linux"):
+        return enumerate_linux_devices()
+    if sys.platform == "darwin":
+        return enumerate_darwin_devices()
+    return []
+
+
+def get_windows_device_names() -> List[str]:
+    """Enumerate DirectShow camera friendly names in cv2.CAP_DSHOW index order."""
+    return [d["name"] for d in enumerate_windows_devices()]
+
+
+def get_linux_device_names() -> List[str]:
+    """Enumerate V4L2 camera friendly names from /sys/class/video4linux."""
+    return [d["name"] for d in enumerate_linux_devices()]
+
+
+def get_darwin_device_names() -> List[str]:
+    """Bounded macOS camera enumeration via system_profiler SPCameraDataType."""
+    return [d["name"] for d in enumerate_darwin_devices()]

@@ -130,27 +130,34 @@
     return events;
   }
 
-  function buildSeekInStudioButtonHtml(videoFilename, offsetSec = 0) {
+  function buildSeekInStudioButtonHtml(videoFilename, offsetSec = 0, runId = '') {
     const playable = resolvePlayableFilename(videoFilename);
     if (!playable) return '';
     const safeFile = escapeHtml(playable);
     const safeOffset = Math.max(0, Number(offsetSec) || 0).toFixed(2);
     const offsetLabel = formatOffsetLabel(safeOffset);
     const title = `Jump to ${playable} at ${offsetLabel}`;
-    return `<button type="button" class="btn btn-xs btn-outline btn-seek-studio" data-video-filename="${safeFile}" data-offset-sec="${safeOffset}" onclick="window.VideoTimelineLinks?.seekFromButton?.(this)" title="${escapeHtml(title)}">▶ Clip @ ${offsetLabel}</button>`;
+    const runAttr = runId ? ` data-run-id="${escapeHtml(runId)}"` : '';
+    return `<button type="button" class="btn btn-xs btn-outline btn-seek-studio" data-video-filename="${safeFile}" data-offset-sec="${safeOffset}"${runAttr} onclick="window.VideoTimelineLinks?.seekFromButton?.(this)" title="${escapeHtml(title)}">▶ Clip @ ${offsetLabel}</button>`;
   }
 
-  function seekToVideoTimestamp(videoFilename, offsetSec = 0) {
+  function seekToVideoTimestamp(videoFilename, offsetSec = 0, runId = '') {
     const playable = resolvePlayableFilename(videoFilename);
     if (!playable) return false;
     const safeOffset = Math.max(0, Number(offsetSec) || 0);
+    if (typeof window.App?.navigate === 'function') {
+      const ref = { kind: 'video', videoFilename: playable, mediaOffsetSec: safeOffset };
+      if (runId) ref.runId = String(runId);
+      window.App.navigate('tab-videos', ref);
+      return true;
+    }
     if (typeof window.switchTab === 'function') {
       window.switchTab('tab-videos');
     } else if (typeof window !== 'undefined' && window.location) {
       window.location.hash = '#videos';
     }
     window.dispatchEvent(new CustomEvent('video-seek-request', {
-      detail: { filename: playable, offsetSec: safeOffset },
+      detail: { filename: playable, offsetSec: safeOffset, ...(runId ? { runId: String(runId) } : {}) },
     }));
     return true;
   }
@@ -159,7 +166,8 @@
     if (!btnEl) return false;
     const fn = btnEl.getAttribute?.('data-video-filename') || btnEl.dataset?.videoFilename;
     const offset = btnEl.getAttribute?.('data-offset-sec') ?? btnEl.dataset?.offsetSec ?? 0;
-    return seekToVideoTimestamp(fn, Number(offset) || 0);
+    const runId = btnEl.getAttribute?.('data-run-id') || btnEl.dataset?.runId || '';
+    return seekToVideoTimestamp(fn, Number(offset) || 0, runId);
   }
 
   function normalizeJumpRef(raw = {}) {
@@ -190,8 +198,10 @@
     const ref = normalizeJumpRef(rawRef);
     const encoded = escapeHtml(JSON.stringify(ref));
     const parts = [];
-    if (ref.cameraId) {
+    if (ref.cameraId && opts.includeLive !== false) {
       parts.push(`<button type="button" class="btn btn-xs btn-outline btn-jump-live" data-jump-tab="tab-live" data-source-ref="${encoded}" title="Open in Live Monitor">📺 Live</button>`);
+    }
+    if (ref.cameraId && opts.includeStudio !== false) {
       parts.push(`<button type="button" class="btn btn-xs btn-outline btn-jump-studio" data-jump-tab="tab-studio" data-source-ref="${encoded}" title="Open in Scenario Studio">🎨 Studio</button>`);
     }
     if (ref.videoFilename && opts.includeVideo !== false) {

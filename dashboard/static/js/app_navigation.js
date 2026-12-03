@@ -161,27 +161,33 @@
   }
 
   async function applyVideosRoute(videoFn, sourceRef) {
-    await window.VideoScrubber?.loadVideosList?.();
+    await window.VideoScrubber?.loadVideosList?.({ skipAutoLoad: Boolean(videoFn) });
     if (!videoFn) return true;
-    const check = await validateSourceAvailability({ kind: 'video', videoFilename: videoFn });
+    const playableFn = window.VideoLibrary?.getPairedH264?.(videoFn) || videoFn;
+    const check = await validateSourceAvailability({ kind: 'video', videoFilename: playableFn });
     const player = document.getElementById('scrubber-video-player');
     if (check && !check.avail.available) {
-      showUnavailableForTarget(player, check.avail, 'Recorded Video Unavailable', `Video '${videoFn}' does not exist.`);
+      showUnavailableForTarget(player, check.avail, 'Recorded Video Unavailable', `Video '${playableFn}' does not exist.`);
       return false;
     }
     if (player) window.MediaEmptyState?.hideEmpty?.(player, 'block');
     const vid = check?.avail?.item;
-    window.VideoScrubber?.loadVideoIntoPlayer?.(
-      vid?.video_url || `/videos/${encodeURIComponent(videoFn)}`,
-      videoFn,
-      vid?.web_compatible ?? true,
-      vid?.codec || 'h264'
-    );
-    if (sourceRef.runId) window.VideoScrubber?.loadDetections?.(videoFn, sourceRef.runId);
+    const resolvedFn = vid?.filename || playableFn;
+    const currentFn = window.VideoScrubber?.getCurrentFilename?.();
+    if (currentFn !== resolvedFn) {
+      window.VideoScrubber?.loadVideoIntoPlayer?.(
+        vid?.video_url || `/videos/${encodeURIComponent(resolvedFn)}`,
+        resolvedFn,
+        vid?.web_compatible ?? true,
+        vid?.codec || 'h264',
+        { convertedFilename: vid?.converted_filename }
+      );
+    }
+    if (sourceRef.runId) window.VideoScrubber?.loadDetections?.(resolvedFn, sourceRef.runId);
     const offsetSec = sourceRef.mediaOffsetSec ?? sourceRef.media_offset_sec;
     if (offsetSec !== undefined && offsetSec !== null && Number.isFinite(Number(offsetSec))) {
       window.dispatchEvent?.(new CustomEvent('video-seek-request', {
-        detail: { filename: videoFn, offsetSec: Math.max(0, Number(offsetSec)) },
+        detail: { filename: resolvedFn, offsetSec: Math.max(0, Number(offsetSec)) },
       }));
     }
     return true;
@@ -231,6 +237,20 @@
       } else {
         await window.ReviewAndRSAC?.loadQueue?.('pending', { resetOffset: true });
       }
+      return true;
+    }
+    if (tabId === 'tab-journey') {
+      const q = String(sourceRef.entityName || sourceRef.entity_name || sourceRef.entityId || sourceRef.entity || sourceRef.trackId || sourceRef.track_id || '').trim();
+      const input = document.getElementById('journey-search-query');
+      if (input && q) input.value = q;
+      window.JourneyControls?.setFilterState?.({
+        startTime: sourceRef.startTime ?? sourceRef.from ?? '',
+        endTime: sourceRef.endTime ?? sourceRef.to ?? '',
+        cameraId: camId,
+        zoneId,
+        page: 1,
+      });
+      if (q) await window.JourneySearch?.search?.(q);
       return true;
     }
     return false;

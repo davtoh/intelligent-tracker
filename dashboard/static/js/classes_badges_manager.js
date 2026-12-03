@@ -69,6 +69,7 @@
   }
 
   async function deleteOverride(cameraId, cocoClass) {
+    if (window.ConfirmDialog?.confirm && !(await window.ConfirmDialog.confirm({ title: 'Delete Class Override', message: `Remove override for "${cocoClass}" on ${cameraId}?`, confirmLabel: 'Delete', danger: true }))) return;
     const res = await fetch(
       `/api/classes/overrides/${encodeURIComponent(cameraId)}/${encodeURIComponent(cocoClass)}`,
       { method: 'DELETE' }
@@ -99,6 +100,7 @@
   }
 
   async function deleteLearnedClass(classId) {
+    if (window.ConfirmDialog?.confirm && !(await window.ConfirmDialog.confirm({ title: 'Delete Learned Class', message: `Delete learned class "${classId}"?`, confirmLabel: 'Delete', danger: true }))) return;
     const res = await fetch(`/api/classes/learned/${encodeURIComponent(classId)}`, { method: 'DELETE' });
     if (!res.ok) throw new Error('Failed to delete learned class');
     await loadLearnedClasses();

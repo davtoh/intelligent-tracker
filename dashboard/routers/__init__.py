@@ -15,13 +15,16 @@ Exports the 8 domain APIRouters:
 - world: World intelligence Q&A, entity confidence, and FTS5 timeline search
 """
 
+from dashboard.routers.admin_config import router as admin_config_router
 from dashboard.routers.alert_rules import router as alert_rules_router
 from dashboard.routers.analytics import router as analytics_router
+from dashboard.routers.auth import router as auth_router
 from dashboard.routers.cameras import router as cameras_router
 from dashboard.routers.camera_diagnostics import router as camera_diagnostics_router
 from dashboard.routers.camera_recording import router as camera_recording_router
 from dashboard.routers.categories import router as categories_router
 from dashboard.routers.categories_and_collision import router as categories_and_collision_router
+from dashboard.routers.dvr import router as dvr_router
 from dashboard.routers.events_admin import router as events_admin_router
 from dashboard.routers.gallery_health import router as gallery_health_router
 from dashboard.routers.learned_classes import router as learned_classes_router
@@ -38,13 +41,16 @@ from dashboard.routers.videos import router as videos_router
 from dashboard.routers.world import router as world_router
 
 __all__ = [
+    "admin_config_router",
     "alert_rules_router",
     "analytics_router",
+    "auth_router",
     "cameras_router",
     "camera_diagnostics_router",
     "camera_recording_router",
     "categories_router",
     "categories_and_collision_router",
+    "dvr_router",
     "events_admin_router",
     "gallery_health_router",
     "learned_classes_router",

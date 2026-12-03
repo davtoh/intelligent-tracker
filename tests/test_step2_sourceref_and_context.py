@@ -224,7 +224,10 @@ class TestStep2Milestone3Frontend(unittest.TestCase):
         const jCont = makeEl('journey-results-container'), rCont = makeEl('review-queue-container');
         byId.set('journey-results-container', jCont); byId.set('review-queue-container', rCont);
         const navs = []; sandbox.App = { navigate: (t, r) => navs.push({ t, r }) };
-        sandbox.fetch = async () => ({ ok: true, json: async () => ({ items: [{ id: 7, track_id: 14, camera_id: 'cam_01', run_id: 'run_42', status: 'pending', similarity: 0.62, video_filename: 'clip.mp4', media_offset_sec: 3.5 }] }) });
+        sandbox.fetch = async () => ({ ok: true, json: async () => ({ items: [
+          { id: 7, track_id: 14, camera_id: 'video:clip.mp4', run_id: 'run_42', status: 'pending', similarity: 0.62, video_filename: 'clip.mp4', media_offset_sec: 3.5 },
+          { id: 8, track_id: 15, camera_id: 'cam_01', status: 'pending', similarity: 0.64 }
+        ] }) });
         await sandbox.ReviewAndRSAC.loadQueue('pending');
         const jumpHtml = sandbox.VideoTimelineLinks.buildSourceJumpButtonsHtml({ cameraId: 'cam_01', videoFilename: 'clip.mp4', runId: 'run_42', mediaOffsetSec: 3.5, zoneId: 'z1' });
         const fakeBtn = makeEl('b1', 'button');

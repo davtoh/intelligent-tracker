@@ -95,30 +95,24 @@
       if (img) {
         if (img.dataset) delete img.dataset.activeStreamSrc;
         if (window.MediaEmptyState) window.MediaEmptyState.hideEmpty(img, 'none');
-        img.removeAttribute?.('src');
-        if (img.style) img.style.display = 'none';
+        img.removeAttribute?.('src'); img.hidden = true; if (img.style) img.style.display = 'none';
       }
       if (vid && targetId) {
-        vid.hidden = false;
-        vid.removeAttribute?.('hidden');
-        if (vid.style) vid.style.display = 'block';
-        vid.addEventListener?.('loadeddata', triggerRedraw, { once: true });
-        vid.src = `/videos/${encodeURIComponent(targetId)}`;
-        vid.load?.();
+        vid.hidden = false; vid.removeAttribute?.('hidden'); if (vid.style) vid.style.display = 'block';
+        const targetUrl = `/videos/${encodeURIComponent(targetId)}`;
+        if (!String(vid.src || '').endsWith(targetUrl)) {
+          vid.addEventListener?.('loadeddata', triggerRedraw, { once: true });
+          vid.src = targetUrl; vid.load?.();
+        }
       }
       return;
     }
-    if (vid) {
-      vid.pause?.();
-      vid.removeAttribute?.('src');
-      if (vid.style) vid.style.display = 'none';
-    }
+    if (vid) { vid.pause?.(); vid.removeAttribute?.('src'); vid.hidden = true; if (vid.style) vid.style.display = 'none'; }
     if (img && targetId) {
       const streamBase = `/stream/${encodeURIComponent(targetId)}`;
       if (img.dataset) img.dataset.activeStreamSrc = streamBase;
       if (isActive) {
-        img.hidden = false;
-        img.removeAttribute?.('hidden');
+        img.hidden = false; img.removeAttribute?.('hidden');
         img.addEventListener?.('load', triggerRedraw, { once: true });
         const streamUrl = `${streamBase}?annotated=false&t=${Date.now()}`;
         if (window.MediaEmptyState) window.MediaEmptyState.setSource(img, streamUrl);
@@ -129,6 +123,11 @@
     }
   }
 
+  function detachStudioMedia() {
+    const vid = document.getElementById('studio-video-player');
+    if (vid && !vid.hidden && vid.style?.display !== 'none') vid.pause?.();
+  }
+
   let telemetryRedrawBound = false;
   function bindTelemetryRedraw() {
     if (telemetryRedrawBound || typeof window.addEventListener !== 'function') return;
@@ -137,5 +136,8 @@
   }
   bindTelemetryRedraw();
 
-  window.StudioMedia = { resolveStudioMediaElement, clearStudioLiveImage, syncFreezeButtonVisibility, bindFreezeControl, attachStudioMedia, bindTelemetryRedraw };
+  window.StudioMedia = {
+    resolveStudioMediaElement, clearStudioLiveImage, syncFreezeButtonVisibility,
+    bindFreezeControl, attachStudioMedia, detachStudioMedia, bindTelemetryRedraw,
+  };
 })();

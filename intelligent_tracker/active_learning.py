@@ -10,6 +10,7 @@ Provides:
 """
 
 from collections.abc import Callable
+import os
 from typing import Any
 
 import numpy as np
@@ -29,7 +30,7 @@ class ActiveLearningManager:
         min_confidence: float = 0.45,
         max_confidence: float = 0.70,
         debounce_interval: float = 30.0,
-        crops_dir: str = "data/crops",
+        crops_dir: str | None = None,
         event_bus: Any | None = None,
         on_feedback: Callable[[dict[str, Any]], None] | None = None,
         confidence_engine: Any | None = None,
@@ -41,7 +42,8 @@ class ActiveLearningManager:
         self.max_confidence = float(max_confidence)
         self.debounce_interval = float(debounce_interval)
         self.unknown_min_dwell_sec = max(0.0, float(unknown_min_dwell_sec))
-        self.crops_dir = crops_dir
+        resolved_crops_dir = crops_dir or os.getenv("TRACKER_CROPS_DIR") or os.path.join("data", "crops")
+        self.crops_dir = resolved_crops_dir
         self.event_bus = event_bus
         self.on_feedback = on_feedback
         self.confidence_engine = confidence_engine
@@ -51,7 +53,7 @@ class ActiveLearningManager:
             min_confidence=min_confidence,
             max_confidence=max_confidence,
             debounce_interval=debounce_interval,
-            crops_dir=crops_dir,
+            crops_dir=resolved_crops_dir,
             event_bus=event_bus,
             unknown_min_dwell_sec=unknown_min_dwell_sec,
         )

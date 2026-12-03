@@ -56,13 +56,13 @@ class TestCameraPathResolver(unittest.TestCase):
 
     def test_resolve_camera_source_real_skips_virtual_devices(self):
         """Verify 'real' auto-detect never falls back to virtual loopback devices."""
-        fake_names = ["OBS Virtual Camera", "GoPro Webcam"]
+        fake_names = ["OBS Virtual Camera", "GoPro Webcam", "Logitech C920"]
         with patch("intelligent_tracker.camera_device.CameraDeviceHandler.get_device_names", return_value=fake_names):
             with patch("intelligent_tracker.camera_device.CameraDeviceHandler.find_first_working_camera", return_value=None):
-                # When probe returns None, fallback must select index 1 (GoPro), not index 0 (OBS)
+                # When probe returns None, fallback must select index 2 (Logitech C920), skipping virtual OBS/GoPro
                 src, meta = CameraPathResolver.resolve_camera_source("real")
-                self.assertEqual(src, 1)
-                self.assertEqual(meta.get("device_name"), "GoPro Webcam")
+                self.assertEqual(src, 2)
+                self.assertEqual(meta.get("device_name"), "Logitech C920")
                 self.assertEqual(meta.get("resolved_by"), "physical_registry_fallback")
 
 

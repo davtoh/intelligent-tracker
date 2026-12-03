@@ -16,7 +16,7 @@
     { key: 'velocity', label: '↗️ Velocity', title: 'Toggle Kinematic Velocity Movement Vectors', defaultChecked: false },
     { key: 'zones', label: '🟢 Zones', title: 'Toggle Spatial Polygonal Zones', defaultChecked: true },
     { key: 'tripwires', label: '⚡ Tripwires', title: 'Toggle Directional Virtual Tripwires', defaultChecked: true },
-    { key: 'heatmap', label: '🔥 Heatmap', title: 'Toggle Real-Time Density Heatmap Overlay', defaultChecked: false },
+    { key: 'heatmap', label: '🔥 Heatmap', title: 'Toggle Real-Time Density Heatmap Overlay', defaultChecked: false, burnedOnly: true },
     { key: 'bev_minimap', label: '🗺️ BEV Minimap', title: 'Toggle 2D Bird\'s-Eye Minimap Picture-in-Picture', defaultChecked: false },
     { key: 'hud_bar', label: 'ℹ️ Top HUD', title: 'Toggle Top Status HUD Information Bar', defaultChecked: true },
     { key: 'clutter', label: '🧹 De-clutter', title: 'Toggle Smart Label De-cluttering', defaultChecked: false },
@@ -31,6 +31,13 @@
     { key: 'tripwires', label: 'Tripwires', title: 'Toggle tripwire lines' },
   ];
 
+  const STUDIO_FEATURE_TOGGLES = [
+    { key: 'zones', label: 'Zones', title: 'Toggle zone polygons' },
+    { key: 'tripwires', label: 'Tripwires', title: 'Toggle tripwire lines' },
+    { key: 'bev', label: 'BEV', title: 'Toggle Bird\'s-Eye View homography quad' },
+    { key: 'hud', label: 'HUD', title: 'Toggle spatial calibration HUD & labels' },
+  ];
+
   function escapeHtml(str) {
     if (!str) return '';
     return String(str)
@@ -40,11 +47,21 @@
       .replace(/"/g, '&quot;');
   }
 
+  function syncAnnotationMode(isBurned, root) {
+    const scope = root || (typeof document !== 'undefined' ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    scope.querySelectorAll('[data-burned-only="true"]').forEach((chip) => {
+      chip.hidden = !isBurned;
+      if (chip.style) chip.style.display = isBurned ? '' : 'none';
+    });
+  }
+
   function renderLiveBar(container, { values = {}, onToggle } = {}) {
     if (!container) return;
     const chipsHtml = LIVE_TOGGLES.map((item) => {
       const checked = item.key in values ? Boolean(values[item.key]) : item.defaultChecked;
-      return `<label class="overlay-toggle-chip" title="${escapeHtml(item.title)}">`
+      const burnedAttr = item.burnedOnly ? ' data-burned-only="true"' : '';
+      return `<label class="overlay-toggle-chip"${burnedAttr} title="${escapeHtml(item.title)}">`
         + `<input type="checkbox" id="overlay-toggle-${item.key}"${checked ? ' checked' : ''} />`
         + `<span>${item.label}</span></label>`;
     }).join('');
@@ -54,6 +71,7 @@
       const input = document.getElementById(`overlay-toggle-${item.key}`);
       input?.addEventListener('change', (e) => onToggle?.(item.key, Boolean(e.target.checked)));
     });
+    syncAnnotationMode(Boolean(window.LivePlayer?.isBurnedAnnotationMode?.()), container);
   }
 
   function renderChipHtml(desc, isActive) {
@@ -64,12 +82,15 @@
       + `<span class="overlay-layer-chip-text">${escapeHtml(desc.label)}</span></button>`;
   }
 
-  function renderFeaturePillsHtml(featureVisibility) {
+  function renderFeaturePillsHtml(featureVisibility, featureToggles) {
+    const toggles = Array.isArray(featureToggles) && featureToggles.length
+      ? featureToggles
+      : SCRUBBER_FEATURE_TOGGLES;
     const vis = featureVisibility
       || window.ScrubberOverlay?.getFeatureVisibility?.()
       || window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY
       || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true };
-    const pills = SCRUBBER_FEATURE_TOGGLES.map((f) => {
+    const pills = toggles.map((f) => {
       const pressed = vis[f.key] ? 'true' : 'false';
       return `<button type="button" class="overlay-feature-pill" data-feature-key="${f.key}"`
         + ` aria-pressed="${pressed}" title="${escapeHtml(f.title)}">${escapeHtml(f.label)}</button>`;
@@ -99,12 +120,13 @@
 
   function renderScrubberBar(container, opts = {}) {
     if (!container) return;
-    const { descriptors = [], activeRunIds = new Set(), hasLiveJob = false, showFeaturePills = false, featureVisibility } = opts;
+    const { descriptors = [], activeRunIds = new Set(), hasLiveJob = false, showFeaturePills = false, featureVisibility, variant, featureToggles } = opts;
     if (descriptors.length === 0 && !hasLiveJob && !showFeaturePills) {
       container.innerHTML = '';
       container.hidden = true;
       return;
     }
+    const toggles = featureToggles || (variant === 'studio' ? STUDIO_FEATURE_TOGGLES : SCRUBBER_FEATURE_TOGGLES);
     const chipsHtml = descriptors.map((d) => renderChipHtml(d, activeRunIds.has(d.runId))).join('');
     const liveHtml = hasLiveJob
       ? '<span class="overlay-layer-live-pill" title="Live progressive detection stream active">● Live Stream</span>'
@@ -117,7 +139,7 @@
       : '';
     container.innerHTML = `<span class="overlay-layers-label">👁️ Layers:</span>`
       + `<div role="group" aria-label="Detection run layers" class="overlay-layers-chips">${chipsHtml}${liveHtml}</div>`
-      + `${bulkHtml}${renderFeaturePillsHtml(featureVisibility)}`;
+      + `${bulkHtml}${renderFeaturePillsHtml(featureVisibility, toggles)}`;
     container.hidden = false;
     bindScrubberEvents(container, opts);
   }
@@ -127,15 +149,18 @@
       ? document.getElementById(options.container)
       : options.container;
     if (!container) return;
-    if (options.variant === 'scrubber') renderScrubberBar(container, options);
-    else renderLiveBar(container, options);
+    if (options.variant === 'scrubber' || options.variant === 'studio') {
+      renderScrubberBar(container, options.variant === 'studio' ? { showFeaturePills: true, ...options } : options);
+    } else renderLiveBar(container, options);
   }
 
   window.OverlayControlBar = {
     LIVE_TOGGLES,
     SCRUBBER_FEATURE_TOGGLES,
+    STUDIO_FEATURE_TOGGLES,
     mount,
     renderLiveBar,
     renderScrubberBar,
+    syncAnnotationMode,
   };
 })();

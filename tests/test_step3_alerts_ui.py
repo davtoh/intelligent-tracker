@@ -64,7 +64,7 @@ class TestStep3AlertsUI(unittest.TestCase):
         modals_html = (STATIC_DIR / "partials" / "modals" / "video_modals.html").read_text(encoding="utf-8")
         for el_id in (
             "alerts-type-options", "alerts-zone-options", "btn-alerts-mark-all-read",
-            "btn-alerts-bulk-clear", "btn-alerts-export-csv", "btn-alerts-export-json",
+            "btn-alerts-bulk-clear", "btn-alerts-export",
         ):
             self.assertIn(f'id="{el_id}"', alerts_html)
         self.assertIn("/static/js/alerts_admin.js", scripts_html)
@@ -76,7 +76,7 @@ class TestStep3AlertsUI(unittest.TestCase):
         ['alerts-filter-camera','alerts-filter-severity','alerts-filter-type','alerts-filter-zone',
          'alerts-type-options','alerts-zone-options','alerts-filter-apply','alerts-filter-reset',
          'alerts-prev-btn','alerts-next-btn','alerts-page-info','alerts-table-body','total-alerts-count',
-         'btn-alerts-mark-all-read','btn-alerts-bulk-clear','btn-alerts-export-csv','btn-alerts-export-json',
+         'btn-alerts-mark-all-read','btn-alerts-bulk-clear','btn-alerts-export',
          'btn-snapshot-download','modal-snapshot-view','snapshot-modal-img','snapshot-modal-canvas',
          'snapshot-modal-controls','snapshot-modal-meta','header-alert-badge','drawer-alert-badge'].forEach((id) => makeEl(id));
         const calls = [];

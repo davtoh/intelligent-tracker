@@ -83,6 +83,12 @@ async def list_videos():
                     "duration": probe.get("duration", 0),
                     "fps": probe.get("fps", 0),
                 })
+    from dashboard.services.recording_dvr_bridge import active_dvr_video_entries
+    active_entries = active_dvr_video_entries()
+    if active_entries:
+        active_names = {item["filename"] for item in active_entries}
+        files = [item for item in files if item["filename"] not in active_names]
+        files = active_entries + files
     return files
 
 
@@ -239,6 +245,10 @@ async def serve_video_stream(filename: str, request: Request):
             media_type = "video/x-matroska"
         elif safe_name.endswith(".avi"):
             media_type = "video/x-msvideo"
+        elif safe_name.endswith(".vtt"):
+            media_type = "text/vtt; charset=utf-8"
+        elif safe_name.endswith(".srt"):
+            media_type = "application/x-subrip; charset=utf-8"
         return FileResponse(path, media_type=media_type)
     raise HTTPException(status_code=404, detail="Video file not found")
 

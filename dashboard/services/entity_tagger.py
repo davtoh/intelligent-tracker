@@ -18,7 +18,15 @@ import numpy as np
 from intelligent_tracker.reid.factory import ReIDExtractorFactory
 
 logger = logging.getLogger(__name__)
-CROPS_DIR = os.path.join("data", "crops")
+_DEFAULT_CROPS_DIR = os.path.join("data", "crops")
+CROPS_DIR = os.getenv("TRACKER_CROPS_DIR") or _DEFAULT_CROPS_DIR
+
+
+def _resolve_crops_dir() -> str:
+    """Resolve active crops directory, honoring monkeypatched ``CROPS_DIR`` or ``TRACKER_CROPS_DIR``."""
+    if CROPS_DIR != _DEFAULT_CROPS_DIR:
+        return CROPS_DIR
+    return os.getenv("TRACKER_CROPS_DIR") or CROPS_DIR
 
 
 def _save_tag_crop_and_anchor(
@@ -27,7 +35,7 @@ def _save_tag_crop_and_anchor(
     """Write collision-free crop image and persist locked anchor + descriptor version."""
     slug = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in entity_name.lower())
     crop_rel_path = os.path.join(
-        CROPS_DIR, f"{slug}_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}.jpg"
+        _resolve_crops_dir(), f"{slug}_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}.jpg"
     ).replace("\\", "/")
     abs_crop_path = os.path.abspath(crop_rel_path)
     os.makedirs(os.path.dirname(abs_crop_path), exist_ok=True)

@@ -31,10 +31,13 @@
 
   function syncAnnotationToggleUi() {
     const btn = document.getElementById('btn-live-annotation-mode');
-    if (!btn) return;
-    if (btn.dataset) btn.dataset.annotated = burnedAnnotationMode ? 'true' : 'false';
-    btn.textContent = burnedAnnotationMode ? '🔥 Burned Boxes' : '🎯 Canvas Boxes';
-    btn.classList?.toggle?.('active', burnedAnnotationMode);
+    if (btn) {
+      if (btn.dataset) btn.dataset.annotated = burnedAnnotationMode ? 'true' : 'false';
+      btn.textContent = burnedAnnotationMode ? '🔥 Burned Boxes' : '🎯 Canvas Boxes';
+      btn.classList?.toggle?.('active', burnedAnnotationMode);
+    }
+    window.OverlayControlBar?.syncAnnotationMode?.(burnedAnnotationMode);
+    window.StudioOverlays?.syncLiveBevPip?.();
   }
 
   function setBurnedAnnotationMode(enabled, videoImg, activeCameraId) {
@@ -150,10 +153,10 @@
     if (!options?.keepGrid) detachGridStreams();
     if (!videoImg) return;
     window.MjpegReconnect?.detach?.(videoImg);
-    if (videoImg.src && !videoImg.src.startsWith('data:image/svg+xml')) {
+    if (videoImg.src && !videoImg.src.startsWith('data:image/')) {
       videoImg.dataset.activeStreamSrc = videoImg.src.split('?')[0];
     }
-    videoImg.src = STANDBY_POSTER_SVG;
+    if (!options?.skipPoster) videoImg.src = STANDBY_POSTER_SVG;
     setStreamStatus('paused');
   }
 
@@ -204,7 +207,7 @@
   }
 
   function detachStudioStream(studioImg) {
-    if (!studioImg) return;
+    if (!studioImg || studioImg.hidden || studioImg.style?.display === 'none') return;
     if (studioImg.src && !studioImg.src.startsWith('data:image/svg+xml')) {
       if (studioImg.dataset) studioImg.dataset.activeStreamSrc = studioImg.src.split('?')[0];
     }
@@ -243,43 +246,28 @@
     const liveImg = document.getElementById('live-stream-img');
     const studioImg = document.getElementById('studio-live-img');
     const heatmapImg = document.getElementById('static-heatmap-img');
-    if (previousTabId === 'tab-live' && targetTabId !== 'tab-live') {
-      detachLiveStream(liveImg);
-    } else if (targetTabId !== 'tab-live') {
-      window.MultiviewWsClient?.unsubscribeAll?.();
-    }
-    if (previousTabId === 'tab-studio' && targetTabId !== 'tab-studio') {
-      detachStudioStream(studioImg);
-    }
+    if (previousTabId === 'tab-live' && targetTabId !== 'tab-live') detachLiveStream(liveImg);
+    else if (targetTabId !== 'tab-live') window.MultiviewWsClient?.unsubscribeAll?.();
+    if (previousTabId === 'tab-studio' && targetTabId !== 'tab-studio') detachStudioStream(studioImg);
     if (targetTabId === 'tab-live' && !streamPaused) {
-      const camId = window.App?.getActiveCameraId?.() || null;
-      attachLiveStream(liveImg, camId, false);
+      attachLiveStream(liveImg, window.App?.getActiveCameraId?.() || null, false);
     } else if (targetTabId === 'tab-studio') {
       if (window.StudioCanvas?.attachStudioMedia) return;
       const sel = document.getElementById('studio-camera-select');
       const isRecordedVideo = sel?.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
-      if (isRecordedVideo) {
-        detachStudioStream(studioImg);
-      } else {
-        const studioCam = sel?.value
-          || studioImg?.dataset?.activeStreamSrc?.split('/stream/')[1]
-          || window.App?.getActiveCameraId?.()
-          || null;
+      if (isRecordedVideo) detachStudioStream(studioImg);
+      else {
+        const studioCam = sel?.value || studioImg?.dataset?.activeStreamSrc?.split('/stream/')[1] || window.App?.getActiveCameraId?.() || null;
         if (studioCam) attachStudioStream(studioImg, studioCam);
         else window.MediaEmptyState?.showEmpty?.(studioImg, 'No Active Camera Feed', 'Select an online camera or recorded video.');
       }
-    } else if (targetTabId === 'tab-analytics') {
-      attachHeatmapImage(heatmapImg);
-    }
+    } else if (targetTabId === 'tab-analytics') attachHeatmapImage(heatmapImg);
   }
 
   function toggleFullscreen(videoImg) {
     if (!document.fullscreenElement) {
-      const videoCard = document.getElementById('live-video-card') || document.querySelector('.video-card');
-      const target = videoCard || document.getElementById('video-wrapper') || videoImg;
-      if (target) {
-        target.requestFullscreen?.().catch(err => console.error('Fullscreen request failed:', err));
-      }
+      const target = document.getElementById('live-video-card') || document.querySelector('.video-card') || document.getElementById('video-wrapper') || videoImg;
+      target?.requestFullscreen?.().catch(err => console.error('Fullscreen request failed:', err));
     } else {
       document.exitFullscreen?.().catch(err => console.error('Exit fullscreen failed:', err));
     }
@@ -290,33 +278,33 @@
     const streamPauseIcon = document.getElementById('stream-pause-icon');
     const streamPauseText = document.getElementById('stream-pause-text');
     const btnStreamReconnect = document.getElementById('btn-stream-reconnect');
-
-    if (btnStreamPause) {
-      btnStreamPause.addEventListener('click', () => {
-        streamPaused = !streamPaused;
-        if (streamPaused) {
-          detachLiveStream(videoImg);
-          if (streamPauseIcon) streamPauseIcon.textContent = '▶️';
-          if (streamPauseText) streamPauseText.textContent = 'Resume Feed';
-          window.showToast?.('Stream Paused', 'Live stream paused on demand.', 'info');
-        } else {
-          if (streamPauseIcon) streamPauseIcon.textContent = '⏸️';
-          if (streamPauseText) streamPauseText.textContent = 'Pause Feed';
-          attachLiveStream(videoImg, getActiveCameraId?.(), true);
-          window.showToast?.('Stream Resumed', 'Live stream reconnected.', 'success');
-        }
-      });
-    }
-
-    if (btnStreamReconnect) {
-      btnStreamReconnect.addEventListener('click', () => {
-        streamPaused = false;
-        if (streamPauseIcon) streamPauseIcon.textContent = '⏸️';
-        if (streamPauseText) streamPauseText.textContent = 'Pause Feed';
-        attachLiveStream(videoImg, getActiveCameraId?.(), true);
-        window.showToast?.('Reconnecting...', 'Refreshed stream connection with server.', 'info');
-      });
-    }
+    const setPauseLabel = (paused) => {
+      if (streamPauseIcon) streamPauseIcon.textContent = paused ? '▶️' : '⏸️';
+      if (streamPauseText) streamPauseText.textContent = paused ? 'Resume Feed' : 'Pause Feed';
+    };
+    btnStreamPause?.addEventListener('click', () => {
+      streamPaused = !streamPaused;
+      setPauseLabel(streamPaused);
+      const camId = getActiveCameraId?.();
+      if (streamPaused) {
+        if (window.LivePauseController?.pauseWithFreezeFrame) {
+          window.LivePauseController.pauseWithFreezeFrame(videoImg, camId, { detach: detachLiveStream, standbyPoster: STANDBY_POSTER_SVG });
+        } else detachLiveStream(videoImg);
+        window.showToast?.('Stream Paused', 'Live stream frozen on demand.', 'info');
+      } else {
+        if (window.LivePauseController?.resumeLiveFeed) {
+          window.LivePauseController.resumeLiveFeed(videoImg, camId, { attach: attachLiveStream });
+        } else attachLiveStream(videoImg, camId, true);
+        window.showToast?.('Stream Resumed', 'Live stream reconnected.', 'success');
+      }
+    });
+    btnStreamReconnect?.addEventListener('click', () => {
+      streamPaused = false;
+      setPauseLabel(false);
+      window.LivePauseController?.setFrozenBadgeVisible?.(videoImg, false);
+      attachLiveStream(videoImg, getActiveCameraId?.(), true);
+      window.showToast?.('Reconnecting...', 'Refreshed stream connection with server.', 'info');
+    });
   }
 
   function bindPlayerHudButtons(videoImg, getActiveCameraId) {
@@ -343,7 +331,8 @@
     detachGridStreams, attachGridStreams, detachLiveStream, attachLiveStream,
     detachStudioStream, attachStudioStream, attachHeatmapImage, syncTabStreams,
     setStreamStatus, toggleFullscreen, bindHudButtons: bindPlayerHudButtons,
-    isPaused: () => streamPaused, isBurnedAnnotationMode, setBurnedAnnotationMode, updateInferenceLagHud,
+    isPaused: () => streamPaused, isStreamPaused: () => streamPaused,
+    isBurnedAnnotationMode, setBurnedAnnotationMode, updateInferenceLagHud,
   };
 })();
 

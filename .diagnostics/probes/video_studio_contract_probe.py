@@ -305,9 +305,12 @@ def _check_batch_provenance_and_camera_test(tmp: Path, failures: list[str], chec
 
 def run_probe() -> dict[str, Any]:
     """Execute Video Studio contract assertions."""
+    import os
+    import unittest.mock
+
     checks: dict[str, Any] = {}
     failures: list[str] = []
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory() as tmpdir, unittest.mock.patch.dict(os.environ, {"IT_AUTH_MODE": "superuser"}, clear=False):
         tmp = Path(tmpdir)
         vid = tmp / "clip.mp4"
         _write_clip(vid)

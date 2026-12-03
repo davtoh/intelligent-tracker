@@ -9,10 +9,10 @@
   const BEV_QUAD_LABELS = { all: '📐 BEV Quad: All', selected: '📐 BEV Quad: Selected', off: '📐 BEV Quad: Off' };
 
   const studioState = {
-    activeCamera: null, mode: 'idle', bevQuadMode: 'all',
+    activeCamera: null, isVideo: false, mode: 'idle', bevQuadMode: 'all',
     points: [], zones: [], tripwires: [], homography: null, topologyLinks: [],
     overlays: { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true, heatmap: false, bev_minimap: false, hud_bar: true, clutter: false },
-    overlayVisibility: { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true },
+    overlayVisibility: { zones: true, tripwires: true, bev: true, hud: true },
     canvas: null, ctx: null, bevCanvas: null,
   };
 
@@ -34,6 +34,7 @@
       draw_zone: ['btn-mode-draw-zone', 'Mode: Draw Zone. Click vertices on video; double-click to close polygon.'],
       draw_tripwire: ['btn-mode-draw-tripwire', 'Mode: Draw Tripwire. Click start point, then click end point.'],
       calibrate_homography: ['btn-mode-homography', 'Mode: Calibrate Homography. Click 4 corners (TL -> TR -> BR -> BL).'],
+      place_hud: ['btn-studio-place-hud', 'Mode: Place HUD. Click or drag to position the Canvas HUD box.'],
     }[mode];
     if (cfg) { document.getElementById(cfg[0])?.classList.add('active'); updateStudioStatus(cfg[1]); }
     else updateStudioStatus('Ready. Select a tool to begin.');
@@ -56,12 +57,15 @@
   }
 
   function resolveStudioTracks() {
-    const tel = window.latestTelemetry;
-    if (Array.isArray(tel?.active_tracks) && (!tel.camera_id || tel.camera_id === studioState.activeCamera)) {
-      return { tracks: tel.active_tracks, sourceResolution: tel.source_resolution || tel.frame_size || null };
+    if (!studioState.activeCamera) return { tracks: [], sourceResolution: null };
+    if (studioState.isVideo) {
+      const vidTracks = window.ScrubberOverlay?.getCurrentTracks?.(studioState.activeCamera);
+      return { tracks: Array.isArray(vidTracks) ? vidTracks : [], sourceResolution: null };
     }
-    const vidTracks = window.ScrubberOverlay?.getCurrentTracks?.();
-    return { tracks: Array.isArray(vidTracks) ? vidTracks : [], sourceResolution: null };
+    const tel = window.latestTelemetry;
+    const sameCam = tel?.camera_id ? tel.camera_id === studioState.activeCamera : (!window.App?.getActiveCameraId || window.App.getActiveCameraId() === studioState.activeCamera);
+    if (Array.isArray(tel?.active_tracks) && sameCam) return { tracks: tel.active_tracks, sourceResolution: tel.source_resolution || tel.frame_size || null };
+    return { tracks: [], sourceResolution: null };
   }
 
   function clearStudioLiveImage() {
@@ -75,21 +79,19 @@
 
   function drawOverlay(cursorPt) {
     const { tracks, sourceResolution } = resolveStudioTracks();
-    window.StudioCanvas?.drawOverlay(
-      studioState.ctx, studioState.canvas, studioState.mode, studioState.points, cursorPt,
-      {
-        zones: studioState.zones, tripwires: studioState.tripwires,
-        homography: studioState.homography, bevQuadMode: studioState.bevQuadMode,
-        tracks, sourceResolution, overlayVisibility: studioState.overlayVisibility,
-      }
-    );
+    window.StudioCanvas?.drawOverlay(studioState.ctx, studioState.canvas, studioState.mode, studioState.points, cursorPt, {
+      zones: studioState.zones, tripwires: studioState.tripwires, homography: studioState.homography,
+      bevQuadMode: studioState.bevQuadMode, tracks, sourceResolution, overlayVisibility: studioState.overlayVisibility, activeCamera: studioState.activeCamera,
+    });
   }
 
   function applyStudioChannel(targetId, isVideo) {
     if (!targetId) return;
-    (window.StudioMedia || window.StudioCanvas)?.attachStudioMedia?.(targetId, isVideo, isStudioTabActive());
-    if (isVideo) clearStudioLiveImage();
-    else window.StudioOverlays?.loadCameraOverlays(targetId);
+    studioState.isVideo = Boolean(isVideo);
+    const media = window.StudioMedia || window.StudioCanvas;
+    if (media?.attachStudioMedia) { media.attachStudioMedia(targetId, isVideo, isStudioTabActive()); return; }
+    const img = isVideo ? document.getElementById('studio-live-img') : null;
+    if (img) { if (img.dataset) delete img.dataset.activeStreamSrc; img.removeAttribute?.('src'); if (img.style) img.style.display = 'none'; }
   }
 
   function initStudio() {
@@ -118,8 +120,10 @@
     const sel = document.getElementById('studio-camera-select');
     if (!sel) return;
     const [camRes, vidRes] = await Promise.allSettled([fetch('/api/cameras'), fetch('/api/videos')]);
-    const cams = camRes.status === 'fulfilled' && camRes.value.ok ? await camRes.value.json() : [];
-    const vids = vidRes.status === 'fulfilled' && vidRes.value.ok ? await vidRes.value.json() : [];
+    const rawCams = camRes.status === 'fulfilled' && camRes.value.ok ? await camRes.value.json() : [];
+    const rawVids = vidRes.status === 'fulfilled' && vidRes.value.ok ? await vidRes.value.json() : [];
+    const filterFn = window.StudioOverlays?.filterStudioChannels || window.StudioMedia?.filterStudioChannels;
+    const { cameras: cams, videos: vids } = filterFn ? filterFn(rawCams, rawVids) : { cameras: rawCams, videos: rawVids };
     sel.innerHTML = '';
     const appendGroup = (label, items, mapFn) => {
       if (!Array.isArray(items) || !items.length) return;
@@ -135,14 +139,15 @@
     const pref = studioState.activeCamera || ctxRef?.videoFilename || ctxRef?.cameraId || '';
     if (pref && [...sel.options].some((o) => o.value === pref)) { sel.value = pref; studioState.activeCamera = pref; }
     else studioState.activeCamera = sel.value || null;
+    studioState.isVideo = sel.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
   }
 
   function setupCanvasListeners() {
     window.StudioCanvas?.setupListeners(studioState.canvas, {
       onClick: (pt) => handleCanvasClick(pt),
-      onMouseDown: (pt) => studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseDown?.(pt),
-      onMouseMove: (pt) => (studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseMove?.(pt)) || drawOverlay(pt),
-      onMouseUp: (pt) => studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt),
+      onMouseDown: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseDown?.(pt, studioState.canvas), drawOverlay(pt)) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseDown?.(pt)),
+      onMouseMove: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseMove?.(pt, studioState.canvas), drawOverlay(pt)) : (studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseMove?.(pt)) || drawOverlay(pt)),
+      onMouseUp: (pt) => (studioState.mode === 'place_hud' ? window.StudioHudTool?.onMouseUp?.(pt, studioState.canvas, studioState.activeCamera)?.then?.(() => drawOverlay()) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt)),
       onDblClick: () => handleCanvasDblClick(),
     });
   }
@@ -269,8 +274,8 @@
     const bar = document.getElementById('studio-overlay-control-bar');
     if (!bar || !window.OverlayControlBar?.renderScrubberBar) return;
     window.OverlayControlBar.renderScrubberBar(bar, {
-      descriptors: [], showFeaturePills: true, featureVisibility: studioState.overlayVisibility,
-      onToggleFeature: (key, enabled) => { studioState.overlayVisibility[key] = Boolean(enabled); drawOverlay(); },
+      descriptors: [], showFeaturePills: true, variant: 'studio', featureToggles: window.OverlayControlBar.STUDIO_FEATURE_TOGGLES,
+      featureVisibility: studioState.overlayVisibility, onToggleFeature: (key, enabled) => { studioState.overlayVisibility[key] = Boolean(enabled); drawOverlay(); },
     });
   }
 
@@ -278,6 +283,7 @@
     document.getElementById('btn-mode-draw-zone')?.addEventListener('click', () => setStudioMode('draw_zone'));
     document.getElementById('btn-mode-draw-tripwire')?.addEventListener('click', () => setStudioMode('draw_tripwire'));
     document.getElementById('btn-mode-homography')?.addEventListener('click', () => setStudioMode('calibrate_homography'));
+    document.getElementById('btn-studio-place-hud')?.addEventListener('click', () => setStudioMode('place_hud'));
     document.getElementById('btn-studio-bev-quad-toggle')?.addEventListener('click', () => {
       setBevQuadMode(BEV_QUAD_MODES[(BEV_QUAD_MODES.indexOf(studioState.bevQuadMode) + 1) % BEV_QUAD_MODES.length]);
     });
@@ -296,7 +302,8 @@
       const isVideo = rawVal.startsWith('video:') || e.target.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
       const targetId = rawVal.startsWith('video:') ? rawVal.slice(6) : rawVal;
       studioState.activeCamera = targetId;
-      window.ActiveSourceContext?.set?.(isVideo ? { kind: 'video', videoFilename: targetId } : { kind: 'camera', cameraId: targetId });
+      studioState.isVideo = isVideo;
+      window.ActiveSourceContext?.set?.(isVideo ? { kind: 'video', videoFilename: targetId } : { kind: 'camera', cameraId: targetId }, { skipLegacyCamera: true });
       updateStudioStatus(`Loaded scenario profile for '${targetId}'.`); loadCameraScenario(targetId); applyStudioChannel(targetId, isVideo);
     });
     document.getElementById('btn-add-transition-link')?.addEventListener('click', () => window.ScenarioModals?.openTransitionLinkModal(studioState.activeCamera));
@@ -308,7 +315,6 @@
       onCancel: () => setStudioMode('idle'),
     });
   }
-
   let minimapTimer = null;
   const isStudioTabActive = () => Boolean(document.getElementById('tab-studio')?.classList?.contains('active'));
   function startMinimapLoop() {
@@ -316,19 +322,19 @@
     minimapTimer = setInterval(() => {
       if (isStudioTabActive()) drawOverlay();
       if (isStudioTabActive() || studioState.overlays.bev_minimap) renderBEVMinimap();
-    }, 250);
+    }, 180);
   }
   function stopMinimapLoop() { if (minimapTimer !== null) { clearInterval(minimapTimer); minimapTimer = null; } }
   function syncStudioTabState(isActive) {
     const active = typeof isActive === 'boolean' ? isActive : isStudioTabActive();
     if (active) {
       if (studioState.activeCamera) {
-        const isVideo = document.getElementById('studio-camera-select')?.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
-        (window.StudioMedia || window.StudioCanvas)?.attachStudioMedia?.(studioState.activeCamera, isVideo, true);
+        const selIsVid = document.getElementById('studio-camera-select')?.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
+        (window.StudioMedia || window.StudioCanvas)?.attachStudioMedia?.(studioState.activeCamera, selIsVid || studioState.isVideo, true);
         drawOverlay();
       }
       renderBEVMinimap(); startMinimapLoop();
-    } else { stopMinimapLoop(); }
+    } else { window.StudioMedia?.detachStudioMedia?.(); stopMinimapLoop(); }
   }
   window.addEventListener('tab-changed', (ev) => syncStudioTabState(ev?.detail?.activeTab ? ev.detail.activeTab === 'tab-studio' : isStudioTabActive()));
   window.Studio = {

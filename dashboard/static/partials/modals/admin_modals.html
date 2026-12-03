@@ -1,0 +1,139 @@
+<!-- Standardized Centralized YAML Admin Config & RBAC Modal (#modal-admin-config) -->
+<div class="modal-backdrop" id="modal-admin-config" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+  <div class="modal-card glass-panel modal-lg">
+    <div class="modal-header">
+      <h3 id="admin-modal-title">⚙️ Admin Configuration &amp; RBAC</h3>
+      <button type="button" class="modal-close-btn" id="btn-close-admin-modal" aria-label="Close Admin Config">&times;</button>
+    </div>
+    <div class="admin-modal-tabs" role="tablist">
+      <button type="button" class="admin-pane-tab active" data-admin-pane="admin-pane-auth" role="tab" aria-selected="true">🔐 Account &amp; RBAC</button>
+      <button type="button" class="admin-pane-tab" data-admin-pane="admin-pane-yaml" role="tab" aria-selected="false">📄 YAML &amp; Profiles</button>
+      <button type="button" class="admin-pane-tab" data-admin-pane="admin-pane-dvr" role="tab" aria-selected="false">📼 DVR Storage</button>
+      <button type="button" class="admin-pane-tab" data-admin-pane="admin-pane-wipe" role="tab" aria-selected="false">🧹 Maintenance Wipe</button>
+    </div>
+    <div class="modal-body-scroll">
+      <div id="admin-modal-feedback" class="admin-notice" hidden></div>
+
+      <!-- Pane 1: Account & RBAC Login -->
+      <section id="admin-pane-auth" class="admin-pane active">
+        <div class="admin-status-grid">
+          <div class="admin-stat-box"><div class="admin-stat-label">Active Role</div><div class="admin-stat-val" id="admin-stat-role">VIEW</div></div>
+          <div class="admin-stat-box"><div class="admin-stat-label">Subject</div><div class="admin-stat-val" id="admin-stat-subject">anonymous</div></div>
+          <div class="admin-stat-box"><div class="admin-stat-label">Auth Mode</div><div class="admin-stat-val" id="admin-stat-mode">enforce</div></div>
+          <div class="admin-stat-box"><div class="admin-stat-label">Method</div><div class="admin-stat-val" id="admin-stat-method">anonymous</div></div>
+        </div>
+        <div class="admin-form-grid">
+          <div class="admin-field">
+            <label for="admin-login-username">Username</label>
+            <input type="text" id="admin-login-username" class="form-control" value="admin" autocomplete="username" />
+          </div>
+          <div class="admin-field">
+            <label for="admin-login-password">Admin Password</label>
+            <input type="password" id="admin-login-password" class="form-control" placeholder="Enter Admin Password" autocomplete="current-password" />
+          </div>
+        </div>
+        <div class="admin-checkbox-row">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-admin-login">🔑 Sign In as ADMIN</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-admin-logout">🚪 Sign Out (VIEW)</button>
+        </div>
+      </section>
+
+      <!-- Pane 2: Centralized YAML Config & Profiles -->
+      <section id="admin-pane-yaml" class="admin-pane">
+        <div class="admin-form-grid">
+          <div class="admin-field">
+            <label for="admin-profile-select">Active Runtime Profile</label>
+            <select id="admin-profile-select" class="form-control">
+              <option value="default">default (configs/default.yaml)</option>
+              <option value="demo">demo (configs/demo.yaml)</option>
+              <option value="retail">retail (configs/retail.yaml)</option>
+              <option value="alert_demo">alert_demo (configs/alert_demo.yaml)</option>
+            </select>
+          </div>
+          <div class="admin-field">
+            <label for="admin-session-ttl">Session TTL (hours)</label>
+            <input type="number" id="admin-session-ttl" class="form-control" min="1" max="168" value="12" />
+          </div>
+        </div>
+        <div class="admin-checkbox-row">
+          <label class="admin-checkbox-item"><input type="checkbox" id="admin-require-login-view" /> Require login for VIEW endpoints</label>
+          <label class="admin-checkbox-item"><input type="checkbox" id="admin-hub-delegation" /> Allow Enterprise Hub delegated tokens</label>
+          <label class="admin-checkbox-item"><input type="checkbox" id="admin-hub-enabled" /> Enterprise Hub Sync Enabled</label>
+        </div>
+        <div class="admin-form-grid">
+          <div class="admin-field">
+            <label for="admin-hub-url">Enterprise Hub Base URL</label>
+            <input type="url" id="admin-hub-url" class="form-control" placeholder="https://hub.example.com" />
+          </div>
+          <div class="admin-field">
+            <label for="admin-hub-device-id">Device ID</label>
+            <input type="text" id="admin-hub-device-id" class="form-control" placeholder="edge-node-01" />
+          </div>
+          <div class="admin-field">
+            <label for="admin-hub-sync-interval">Sync Interval (s)</label>
+            <input type="number" id="admin-hub-sync-interval" class="form-control" min="5" max="3600" value="30" />
+          </div>
+        </div>
+        <div class="admin-checkbox-row">
+          <button type="button" class="btn btn-sm btn-outline" id="btn-admin-apply-profile">⚡ Switch Profile</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-admin-save-config">💾 Save YAML Config</button>
+        </div>
+      </section>
+
+      <!-- Pane 3: Rolling DVR Storage Limits -->
+      <section id="admin-pane-dvr" class="admin-pane">
+        <div class="admin-checkbox-row">
+          <label class="admin-checkbox-item"><input type="checkbox" id="admin-dvr-enabled" checked /> Enable Rolling CMAF/fMP4 DVR Ring</label>
+        </div>
+        <div class="admin-form-grid">
+          <div class="admin-field">
+            <label for="admin-dvr-max-mb">Max Storage Cap (MB)</label>
+            <input type="number" id="admin-dvr-max-mb" class="form-control" min="16" max="1048576" value="512" />
+          </div>
+          <div class="admin-field">
+            <label for="admin-dvr-segment-sec">Segment Duration (s)</label>
+            <input type="number" id="admin-dvr-segment-sec" class="form-control" min="1" max="10" value="2" />
+          </div>
+          <div class="admin-field">
+            <label for="admin-dvr-cleanup-days">Auto Cleanup (days)</label>
+            <input type="number" id="admin-dvr-cleanup-days" class="form-control" min="0" max="3650" value="7" />
+          </div>
+        </div>
+        <div class="admin-checkbox-row">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-admin-save-dvr">💾 Save &amp; Propagate DVR Limits</button>
+        </div>
+        <div class="admin-dvr-list" id="admin-dvr-sessions-list">
+          <div class="empty-state">No active DVR sessions.</div>
+        </div>
+      </section>
+
+      <!-- Pane 4: Guarded Admin Maintenance Wipe -->
+      <section id="admin-pane-wipe" class="admin-pane">
+        <div class="admin-danger-zone">
+          <div><strong>⚠️ Irreversible Maintenance Wipe</strong> — Select scopes and type <code>WIPE</code> to confirm.</div>
+          <div class="admin-checkbox-row" id="admin-wipe-scopes">
+            <label class="admin-checkbox-item"><input type="checkbox" value="dvr" /> DVR Ring Buffers</label>
+            <label class="admin-checkbox-item"><input type="checkbox" value="videos" /> Recorded Videos</label>
+            <label class="admin-checkbox-item"><input type="checkbox" value="crops" /> Sighting Crops</label>
+            <label class="admin-checkbox-item"><input type="checkbox" value="reports" /> Batch Reports</label>
+            <label class="admin-checkbox-item"><input type="checkbox" value="debug_session" /> Debug Captures</label>
+            <label class="admin-checkbox-item"><input type="checkbox" value="db" /> SQLite Database</label>
+          </div>
+          <div class="admin-form-grid">
+            <div class="admin-field">
+              <label for="admin-wipe-confirm-token">Confirmation Token (type <code>WIPE</code>)</label>
+              <input type="text" id="admin-wipe-confirm-token" class="form-control" placeholder="WIPE" autocomplete="off" />
+            </div>
+          </div>
+          <div>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-admin-execute-wipe" disabled>🗑️ Execute Scoped Wipe</button>
+          </div>
+          <div id="admin-wipe-result" class="admin-notice" hidden></div>
+        </div>
+      </section>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-sm btn-outline" id="btn-admin-modal-done">Close</button>
+    </div>
+  </div>
+</div>

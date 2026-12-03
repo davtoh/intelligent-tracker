@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
 """Batch Video Analytics Execution & Report Finalization Service."""
 
 import copy
@@ -114,7 +112,8 @@ def _build_offline_analytics_and_bus(
     collected_alerts: list[dict[str, Any]] = []
     media_state: dict[str, Any] = {"offset_sec": 0.0, "start_wall_time": None, "run_id": ""}
 
-    fts_index = EventFTSIndex(db=db, auto_attach=False)
+    from dashboard.services.alert_promotion_service import create_offline_fts_index
+    fts_index = create_offline_fts_index(db)
 
     def _stamp_collect_and_persist(event: Any) -> int | None:
         raw_offset = getattr(event, "media_offset_sec", None)

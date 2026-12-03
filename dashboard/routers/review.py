@@ -8,6 +8,7 @@ audit trails and bidirectional synchronization to ``video_runs``.
 """
 
 import asyncio
+import os
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -57,14 +58,47 @@ def _resolve_confidence_engine(al_mgr: Any, pool: Any) -> Any:
     return getattr(al_mgr, "confidence_engine", None) or getattr(pool, "confidence_engine", None)
 
 
+def _to_crop_url(raw_path: Any) -> str:
+    """Normalize a stored crop path into a mounted ``/crops/<basename>`` URL."""
+    raw = str(raw_path or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith(("/crops/", "/static/", "http://", "https://", "data:")):
+        return raw
+    base = os.path.basename(raw.replace("\\", "/"))
+    return f"/crops/{base}" if base else ""
+
+
+def _enrich_review_item(item: dict[str, Any], db: TrackerDB) -> dict[str, Any]:
+    """Attach normalized ``crop_url`` / ``image_url`` with entity avatar fallback."""
+    enriched = dict(item)
+    crop_url = _to_crop_url(enriched.get("crop_url") or enriched.get("crop_path"))
+    avatar_url = ""
+    ent_id = enriched.get("suggested_entity_id") or enriched.get("matched_entity_id")
+    if not crop_url and ent_id and hasattr(db, "get_signatures"):
+        for sig in db.get_signatures(entity_id=int(ent_id)):
+            cand = _to_crop_url(sig.get("crop_path"))
+            if cand:
+                avatar_url = cand
+                break
+    resolved = crop_url or avatar_url
+    if resolved:
+        enriched["crop_url"] = resolved
+        enriched["image_url"] = resolved
+    if avatar_url:
+        enriched["avatar_url"] = avatar_url
+    return enriched
+
+
 def _fetch_review_queue_page(
     db: TrackerDB, status: str, limit: int, offset: int,
     matched: str | None, reason: str | None, sort: str,
 ) -> dict[str, Any]:
     """Fetch paginated review items along with filtered and pending totals."""
-    items = db.list_review_items(
+    raw_items = db.list_review_items(
         status=status, limit=limit, offset=offset, matched=matched, reason=reason, sort=sort,
     )
+    items = [_enrich_review_item(row, db) for row in raw_items]
     total = db.count_review_items(status=status, matched=matched, reason=reason)
     total_pending = db.count_review_items(status="pending")
     return {
@@ -96,25 +130,25 @@ async def list_review_queue(
 
 @router.post("/api/review/bulk-dismiss")
 async def bulk_dismiss_review_queue(
+    request: Request,
     req: BulkDismissRequest | None = Body(default=None),
+    al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
-    """Bulk-dismiss review queue candidates matching IDs or triage filters."""
+    """Bulk-dismiss review queue candidates with negative-exemplar & confidence coupling."""
+    from dashboard.services.review_gallery_coupling import bulk_dismiss_with_coupling
+
     payload = req or BulkDismissRequest()
-    dismissed = await asyncio.to_thread(
-        db.bulk_dismiss_review_items,
-        item_ids=payload.item_ids,
-        status=payload.status,
-        matched=payload.matched,
-        reason=payload.reason,
-        reviewed_by=payload.reviewer,
+    pool = get_camera_pool(request)
+    res = await asyncio.to_thread(
+        bulk_dismiss_with_coupling,
+        db, al_mgr,
+        item_ids=payload.item_ids, status=payload.status, matched=payload.matched,
+        reason=payload.reason, reviewer=payload.reviewer, pool=pool, request=request,
+        reload_galleries=reload_all_galleries,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
     )
-    remaining_pending = await asyncio.to_thread(db.count_review_items, status="pending")
-    return {
-        "status": "success",
-        "dismissed": dismissed,
-        "total_pending": remaining_pending,
-    }
+    return {"status": "success", **res}
 
 
 @router.get("/api/review/decisions")
@@ -187,7 +221,7 @@ async def get_review_item_detail(
     item = await asyncio.to_thread(db.get_review_item, item_id)
     if not item:
         raise HTTPException(status_code=404, detail=f"Review item {item_id} not found")
-    return item
+    return await asyncio.to_thread(_enrich_review_item, item, db)
 
 
 @router.post("/api/review/{item_id}/confirm")
@@ -199,9 +233,11 @@ async def confirm_review_item(
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
     """Confirm a review item, record audit decision, reload galleries, and sync runs."""
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="confirm", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         notes=(req.notes if req else None) or "",
     )
     _handle_review_result(res, item_id)
@@ -217,9 +253,11 @@ async def reassign_review_item(
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
     """Reassign a review item to another entity and sync matching ``video_runs``."""
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="reassign", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         target_entity_id=req.target_entity_id, notes=req.notes or "",
     )
     _handle_review_result(res, item_id)
@@ -238,9 +276,11 @@ async def enroll_new_review_item(
     cat = await asyncio.to_thread(
         lambda: ensure_known_category(resolve_rsac_for_request(request, db=db), req.category)
     )
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="enroll_new", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         name=req.name, category=cat, security_role=req.security_role or "", notes=req.notes or "",
     )
     _handle_review_result(res, item_id)
@@ -256,9 +296,11 @@ async def dismiss_review_item(
     db: TrackerDB = Depends(get_db),
 ) -> dict[str, Any]:
     """Dismiss a review item, record audit decision, and return sync metadata."""
+    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="dismiss", item_id=item_id,
-        request=request, reload_galleries=reload_all_galleries, pool=get_camera_pool(request),
+        request=request, reload_galleries=reload_all_galleries, pool=pool,
+        confidence_engine=_resolve_confidence_engine(al_mgr, pool),
         notes=(req.notes if req else None) or "",
     )
     _handle_review_result(res, item_id)

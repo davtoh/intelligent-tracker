@@ -110,18 +110,22 @@ class AsyncInferenceWorker:
 
     def _execute_step(self, frame: np.ndarray, wall_ts: float, mono_ts: float, seq: int) -> None:
         """Run one processor.step() cycle and publish result with scheduler telemetry."""
+        if self._processor is None:
+            return
         if self._scheduler is not None:
             self._scheduler.record_inference_start(self._camera_id, now=mono_ts)
         t0 = time.perf_counter()
+        duration_ms = 0.0
         try:
             result = self._processor.step(frame, timestamp=wall_ts, max_dim=self._max_dim)
         except Exception:
             logger.exception("AsyncInferenceWorker failed during processor.step")
             return
         finally:
+            duration_ms = (time.perf_counter() - t0) * 1000.0
             if self._scheduler is not None:
                 self._scheduler.record_inference_end(
-                    self._camera_id, (time.perf_counter() - t0) * 1000.0, now=mono_ts
+                    self._camera_id, duration_ms, now=mono_ts
                 )
         if result is None:
             return
@@ -131,6 +135,8 @@ class AsyncInferenceWorker:
         setattr(result, "inference_frame_seq", int(seq))
         setattr(result, "inference_timestamp", float(wall_ts))
         setattr(result, "_inference_monotonic_ts", float(mono_ts))
+        setattr(result, "_inference_done_mono_ts", float(mono_ts) + (duration_ms / 1000.0))
+        setattr(result, "_inference_duration_ms", float(duration_ms))
         with self._lock:
             self._latest_result = result
 
@@ -164,6 +170,8 @@ def _stamp_step_provenance(
     decision: Any = None,
 ) -> FrameStepResult:
     """Attach inference sequence, timestamp, lag, and scheduler metadata."""
+    if res is None:
+        return res
     setattr(res, "inference_frame_seq", int(inf_seq))
     setattr(res, "inference_timestamp", float(inf_ts))
     setattr(res, "inference_lag_ms", round(max(0.0, float(lag_ms)), 1))
@@ -200,18 +208,25 @@ def _merge_cached_step_result(
     """Merge latest async inference result onto current frame with provenance."""
     cached = async_worker.get_latest_result()
     if cached is not None:
+        cached_tracks: dict[int, Any] = getattr(cached, "tracks", None) or {}
+        cached_analytics: dict[str, Any] = getattr(cached, "analytics", None) or {}
+        cached_ids: list[Any] = getattr(cached, "identifications", None) or []
         if scheduler is not None and camera_id and is_armed:
-            if cached.tracks or (cached.analytics or {}).get("new_events"):
+            if cached_tracks or (isinstance(cached_analytics, dict) and cached_analytics.get("new_events")):
                 scheduler.promote_alarm(camera_id, now=mono_now)
         inf_seq = int(getattr(cached, "inference_frame_seq", getattr(cached, "frame_count", frame_seq)) or frame_seq)
         inf_ts = float(getattr(cached, "inference_timestamp", getattr(cached, "timestamp", wall_now)) or wall_now)
         raw_mono = getattr(cached, "_inference_monotonic_ts", None)
         inf_mono = float(raw_mono) if raw_mono is not None else mono_now
+        raw_age_ms = max(0.0, (mono_now - inf_mono) * 1000.0)
+        target_fps = float(getattr(decision, "target_fps", 0.0) or 0.0) if decision is not None else 0.0
+        lag_ms = max(0.0, raw_age_ms - (1000.0 / target_fps)) if target_fps > 0.0 else raw_age_ms
         merged = FrameStepResult(
-            frame=frame, tracks=cached.tracks, analytics=cached.analytics,
-            identifications=cached.identifications, timestamp=wall_now, fps=cached.fps, frame_count=frame_seq,
+            frame=frame, tracks=cached_tracks, analytics=cached_analytics,
+            identifications=cached_ids, timestamp=wall_now,
+            fps=float(getattr(cached, "fps", 0.0) or 0.0), frame_count=frame_seq,
         )
-        return _stamp_step_provenance(merged, inf_seq, inf_ts, (mono_now - inf_mono) * 1000.0, decision=decision)
+        return _stamp_step_provenance(merged, inf_seq, inf_ts, lag_ms, decision=decision)
     return _stamp_step_provenance(
         FrameStepResult(frame=frame, timestamp=wall_now, fps=0.0, frame_count=frame_seq),
         0, wall_now, 0.0, decision=decision,

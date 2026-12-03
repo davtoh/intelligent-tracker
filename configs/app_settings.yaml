@@ -1,0 +1,23 @@
+# Intelligent Tracker — Centralized Operational Settings (ADR-24)
+# Zero-secret configuration file: passwords, session secrets, and Enterprise Hub
+# shared secrets MUST be supplied via environment variables (.env), never here.
+
+schema_version: 1
+active_profile: default
+
+dvr:
+  enabled: true
+  max_storage_mb: 512.0
+  segment_seconds: 2
+  auto_cleanup_days: 7
+
+auth:
+  require_login_for_view: false
+  session_ttl_hours: 12
+  hub_delegation_enabled: true
+
+enterprise_hub:
+  enabled: false
+  base_url: ""
+  device_id: ""
+  sync_interval_s: 30

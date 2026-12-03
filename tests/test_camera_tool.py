@@ -37,7 +37,7 @@ class TestCameraTool(unittest.TestCase):
         self.assertTrue(CameraDeviceHandler.is_virtual_device("OBS Virtual Camera"))
         self.assertTrue(CameraDeviceHandler.is_virtual_device("Unity Video Capture"))
         self.assertTrue(CameraDeviceHandler.is_virtual_device("DroidCam Source 1"))
-        self.assertFalse(CameraDeviceHandler.is_virtual_device("GoPro Webcam"))
+        self.assertTrue(CameraDeviceHandler.is_virtual_device("GoPro Webcam"))
         self.assertFalse(CameraDeviceHandler.is_virtual_device("Logitech HD Pro Webcam C920"))
         self.assertFalse(CameraDeviceHandler.is_virtual_device("Integrated Camera"))
 
@@ -52,12 +52,12 @@ class TestCameraTool(unittest.TestCase):
 
     def test_resolve_source_delegation_ssot_virtual_rejection(self):
         """CameraDeviceHandler.resolve_source('real') must delegate to SSOT and bypass virtual cameras."""
-        fake_names = ["OBS Virtual Camera", "GoPro Webcam"]
+        fake_names = ["OBS Virtual Camera", "GoPro Webcam", "Logitech C920"]
         with patch.object(CameraDeviceHandler, "get_device_names", return_value=fake_names):
             with patch.object(CameraDeviceHandler, "find_first_working_camera", return_value=None):
-                # When auto-detect probe returns None, SSOT fallback must select index 1 (GoPro), not index 0 (OBS)
+                # When auto-detect probe returns None, SSOT fallback must select index 2 (Logitech C920), skipping virtual OBS/GoPro
                 resolved = CameraDeviceHandler.resolve_source("real")
-                self.assertEqual(resolved, 1)
+                self.assertEqual(resolved, 2)
 
     def test_resolve_source_dynamic_device_name_remap(self):
         """CameraDeviceHandler.resolve_source with device_name should handle shifted indices."""

@@ -6,13 +6,16 @@ and candidate dismissal, with full ``SourceRef`` sighting provenance,
 """
 
 import logging
-import os
 from collections.abc import Callable
 from typing import Any
 
-import cv2
 import numpy as np
 
+from intelligent_tracker.active_learning_coupling import (
+    extract_canonical_crop_embedding,
+    fallback_canonical_embedding,
+    record_negative_if_available,
+)
 from intelligent_tracker.database import TrackerDB
 
 logger = logging.getLogger(__name__)
@@ -150,22 +153,16 @@ class ActiveLearningActions:
         self.on_feedback = on_feedback
         self.confidence_engine = confidence_engine
         self.last_decision_id: int | None = None
+        self.last_negative_exemplar_id: int | None = None
 
     def _extract_crop_embedding(self, crop_path: str) -> np.ndarray | None:
-        """Load crop from disk and extract feature embedding via matcher extractor."""
-        if not os.path.isfile(crop_path):
-            return None
-        crop = cv2.imread(crop_path)
-        if crop is None or crop.size == 0:
-            return None
-        if self.matcher and hasattr(self.matcher, "extractor") and self.matcher.extractor:
-            return self.matcher.extractor.extract_crop(crop)
-        return None
+        """Load crop from disk and extract canonical DualModel (or matcher) embedding."""
+        return extract_canonical_crop_embedding(crop_path, matcher=self.matcher)
 
     def _resolve_embedding(self, crop_path: str) -> np.ndarray:
-        """Extract embedding for ``crop_path`` or return normalized fallback vector."""
+        """Extract canonical embedding for ``crop_path`` or normalized canonical-dim fallback."""
         embedding = self._extract_crop_embedding(crop_path)
-        return embedding if embedding is not None else np.ones(16, dtype=np.float32) / 4.0
+        return embedding if embedding is not None else fallback_canonical_embedding(self.matcher)
 
     def confirm(self, review_id: int, reviewer: str = "operator", notes: str = "") -> bool:
         """Confirm candidate match as ground truth and enroll as Locked Anchor."""
@@ -189,25 +186,36 @@ class ActiveLearningActions:
         )
         return True
 
-    def reassign(self, review_id: int, new_entity_id: int, reviewer: str = "operator", notes: str = "") -> bool:
+    def reassign(
+        self, review_id: int, new_entity_id: int, reviewer: str = "operator",
+        notes: str = "", record_negative: bool = True,
+    ) -> bool:
         """Reassign candidate crop to a different entity as a Locked Anchor."""
         item = self.db.get_review_item(review_id)
         if not item or not self.db.get_entity(new_entity_id):
             self.last_decision_id = None
+            self.last_negative_exemplar_id = None
             return False
+        raw_emb = self._extract_crop_embedding(item["crop_path"])
+        emb = raw_emb if raw_emb is not None else self._resolve_embedding(item["crop_path"])
         art = _finalize_anchor_resolution(
-            self.db, self.matcher, new_entity_id, self._resolve_embedding(item["crop_path"]),
-            item, review_id, "reassigned", "active_learning_reassign",
-            notes or f"Reassigned from Review #{review_id} by {reviewer}", reviewer,
+            self.db, self.matcher, new_entity_id, emb, item, review_id, "reassigned",
+            "active_learning_reassign", notes or f"Reassigned from Review #{review_id} by {reviewer}", reviewer,
         )
+        prior_eid = item.get("suggested_entity_id")
+        if record_negative and raw_emb is not None and prior_eid not in (None, new_entity_id):
+            art["negative_exemplar_id"] = record_negative_if_available(
+                self.db, self.matcher, int(prior_eid), raw_emb, item,
+                "review_reassign", notes or f"Reassigned review #{review_id} to entity #{new_entity_id}",
+            )
+        self.last_negative_exemplar_id = art.get("negative_exemplar_id")
         self.last_decision_id = _record_decision(
             self.db, review_id=review_id, action="reassign", item=item,
             new_entity_id=new_entity_id, artifacts=art, reviewer=reviewer, notes=notes,
         )
         _emit_feedback(
             self.on_feedback, "reassign", new_entity_id, review_id, item, reviewer,
-            previous_entity_id=item.get("suggested_entity_id"),
-            confidence_engine=self.confidence_engine,
+            previous_entity_id=prior_eid, confidence_engine=self.confidence_engine,
         )
         return True
 
@@ -240,15 +248,26 @@ class ActiveLearningActions:
         )
         return entity_id
 
-    def dismiss(self, review_id: int, reviewer: str = "operator", notes: str = "") -> bool:
-        """Dismiss candidate without altering models or gallery."""
+    def dismiss(
+        self, review_id: int, reviewer: str = "operator", notes: str = "", record_negative: bool = True,
+    ) -> bool:
+        """Dismiss candidate, optionally recording a negative exemplar and audit decision."""
         item = self.db.get_review_item(review_id)
         updated = self.db.update_review_status(review_id, status="dismissed", reviewed_by=reviewer)
         self.last_decision_id = None
+        self.last_negative_exemplar_id = None
         if updated and item is not None:
+            neg_id = None
+            if record_negative:
+                raw_emb = self._extract_crop_embedding(str(item.get("crop_path") or ""))
+                neg_id = record_negative_if_available(
+                    self.db, self.matcher, item.get("suggested_entity_id"), raw_emb, item,
+                    "review_dismiss", notes or f"Dismissed review #{review_id}",
+                )
+            self.last_negative_exemplar_id = neg_id
             self.last_decision_id = _record_decision(
-                self.db, review_id=review_id, action="dismiss", item=item,
-                new_entity_id=None, reviewer=reviewer, notes=notes,
+                self.db, review_id=review_id, action="dismiss", item=item, new_entity_id=None,
+                artifacts={"negative_exemplar_id": neg_id}, reviewer=reviewer, notes=notes,
             )
             _emit_feedback(
                 self.on_feedback, "dismiss", item.get("suggested_entity_id"), review_id, item, reviewer,
@@ -280,6 +299,7 @@ class ActiveLearningActions:
         return {
             "status": "reassigned", "item_id": item_id, "target_entity_id": target_entity_id,
             "notes": notes, "decision_id": self.last_decision_id,
+            "negative_exemplar_id": self.last_negative_exemplar_id,
         }
 
     def enroll_as_new(
@@ -300,9 +320,12 @@ class ActiveLearningActions:
         }
 
     def dismiss_candidate(self, item_id: int, notes: str = "", reviewer: str = "operator") -> dict[str, Any]:
-        """Operator Dismiss: reject candidate crop without modifying Re-ID gallery."""
+        """Operator Dismiss: reject candidate crop and record negative exemplar when available."""
         item = self.db.get_review_item(item_id)
         if not item:
             return {"status": "not_found", "item_id": item_id}
         self.dismiss(item_id, reviewer=reviewer, notes=notes)
-        return {"status": "dismissed", "item_id": item_id, "notes": notes, "decision_id": self.last_decision_id}
+        return {
+            "status": "dismissed", "item_id": item_id, "notes": notes,
+            "decision_id": self.last_decision_id, "negative_exemplar_id": self.last_negative_exemplar_id,
+        }

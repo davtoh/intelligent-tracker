@@ -18,6 +18,8 @@ if str(REPO_ROOT) not in sys.path:
 
 def run_probe() -> dict[str, Any]:
     """Verify Studio zone/tripwire PUT persistence in an isolated workspace."""
+    import os
+    import unittest.mock
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from dashboard.routers.scenarios import router as scenarios_router
@@ -25,7 +27,7 @@ def run_probe() -> dict[str, Any]:
     from intelligent_tracker.scenarios import ScenarioManager
 
     failures: list[str] = []
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory() as tmpdir, unittest.mock.patch.dict(os.environ, {"IT_AUTH_MODE": "superuser"}, clear=False):
         tmp = Path(tmpdir)
         db = TrackerDB(str(tmp / "tracker.db"))
         try:

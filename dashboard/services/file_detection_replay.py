@@ -191,7 +191,7 @@ class FileDetectionReplayProvider:
         self._empty_retry_ttl_s = max(0.0, float(empty_retry_ttl_s))
         self._loaded = False
         self._last_empty_check_at: float | None = None
-        self._last_db_changes: int | None = None
+        self._last_db_version: tuple[int | None, int | None] | None = None
         self._stream: dict[str, Any] | None = None
         self._records: list[dict[str, Any]] = []
         self._source_res: list[int] | None = None
@@ -205,40 +205,28 @@ class FileDetectionReplayProvider:
         raw = str(getattr(vs, "source", "") or "").strip()
         return safe_video_basename(os.path.basename(raw.replace("\\", "/")))
 
-    def ensure_loaded(self) -> bool:
-        """Query TrackerDB for the newest completed detection stream, with bounded empty TTL."""
-        db_changes = getattr(getattr(self.db, "_conn", None), "total_changes", None)
-        if self._loaded and self._records:
-            if db_changes is None or db_changes == self._last_db_changes:
-                return True
-            self._loaded = False
-            self._records = []
-            self._stream = None
-        now = time.monotonic()
-        if self._loaded and self._last_empty_check_at is not None:
-            same_db = db_changes is None or db_changes == self._last_db_changes
-            if same_db and (now - self._last_empty_check_at) < self._empty_retry_ttl_s:
-                return False
-        self._loaded = True
-        self._last_empty_check_at = now
-        self._last_db_changes = db_changes
-        filename = self._resolve_filename()
-        if not filename or self.db is None or not hasattr(self.db, "get_video_detection_stream"):
-            return False
+    def _read_db_version_token(self) -> tuple[int | None, int | None]:
+        """Return (total_changes, PRAGMA data_version) to detect both local and cross-connection writes."""
+        conn = getattr(self.db, "_conn", None)
+        if conn is None:
+            return (None, None)
+        total_changes = getattr(conn, "total_changes", None)
+        data_version: int | None = None
+        lock = getattr(self.db, "_lock", None)
         try:
-            if (
-                self.detector_signature is not None
-                and not self.run_id
-                and hasattr(self.db, "get_latest_run_matching")
-            ):
-                stream = self.db.get_latest_run_matching(filename, self.detector_signature)
+            if lock is not None:
+                with lock:
+                    row = conn.execute("PRAGMA data_version").fetchone()
             else:
-                stream = self.db.get_video_detection_stream(filename, run_id=self.run_id)
-        except Exception as exc:
-            logger.debug("FileDetectionReplayProvider lookup failed for %s: %s", filename, exc)
-            return False
-        if not stream or not isinstance(stream.get("frame_detections"), list):
-            return False
+                row = conn.execute("PRAGMA data_version").fetchone()
+            if row is not None:
+                data_version = int(row[0])
+        except Exception:
+            data_version = None
+        return (total_changes, data_version)
+
+    def _apply_loaded_stream(self, stream: dict[str, Any]) -> bool:
+        """Hydrate sorted detection records, source resolution, FPS, and tolerance."""
         self._stream = stream
         self._records = sorted(
             [r for r in stream["frame_detections"] if isinstance(r, dict)],
@@ -249,11 +237,42 @@ class FileDetectionReplayProvider:
         vs_fps = float(getattr(self.video_source, "source_fps", 0.0) or 0.0)
         db_fps = float(stream.get("source_fps") or 0.0)
         self._source_fps = db_fps if db_fps > 0 else (vs_fps if vs_fps > 0 else 30.0)
-        cfg = stream.get("config") if isinstance(stream.get("config"), dict) else {}
+        raw_cfg = stream.get("config")
+        cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
         if "sample_rate" in cfg:
             sr = max(1, int(cfg.get("sample_rate") or 1))
             self.tolerance_s = max(0.08, min(float(self.tolerance_s), (sr * 1.15) / max(1.0, self._source_fps)))
         return bool(self._records)
+
+    def ensure_loaded(self) -> bool:
+        """Query TrackerDB for the newest completed detection stream, with cross-connection invalidation."""
+        db_ver = self._read_db_version_token()
+        same_db = (db_ver == (None, None)) or (db_ver == self._last_db_version)
+        if self._loaded and self._records:
+            if same_db:
+                return True
+            self._loaded, self._records, self._stream = False, [], None
+        now = time.monotonic()
+        if self._loaded and self._last_empty_check_at is not None:
+            if same_db and (now - self._last_empty_check_at) < self._empty_retry_ttl_s:
+                return False
+        self._loaded = True
+        self._last_empty_check_at = now
+        self._last_db_version = db_ver
+        filename = self._resolve_filename()
+        if not filename or self.db is None or not hasattr(self.db, "get_video_detection_stream"):
+            return False
+        try:
+            if self.detector_signature is not None and not self.run_id and hasattr(self.db, "get_latest_run_matching"):
+                stream = self.db.get_latest_run_matching(filename, self.detector_signature)
+            else:
+                stream = self.db.get_video_detection_stream(filename, run_id=self.run_id)
+        except Exception as exc:
+            logger.debug("FileDetectionReplayProvider lookup failed for %s: %s", filename, exc)
+            return False
+        if not stream or not isinstance(stream.get("frame_detections"), list):
+            return False
+        return self._apply_loaded_stream(stream)
 
     def resolve_media_time(self, frame_seq: int, *, media_time_s: float | None = None) -> float:
         """Resolve wrapped media timestamp in seconds for a 1-based frame_seq."""

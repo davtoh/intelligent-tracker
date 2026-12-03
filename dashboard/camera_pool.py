@@ -32,21 +32,37 @@ from intelligent_tracker.world import (
 logger = logging.getLogger("intelligent_tracker.camera_pool")
 
 
+def _build_world_graph_runtime(
+    event_bus: EventBus,
+) -> tuple[GlobalCoordinateMapper, WorldGraph, MultiCameraHandoffCoordinator]:
+    """Initialize pool-scoped GlobalCoordinateMapper, WorldGraph, and HandoffCoordinator."""
+    mapper = GlobalCoordinateMapper()
+    world_graph = WorldGraph(coordinate_mapper=mapper, event_bus=event_bus)
+    handoff = MultiCameraHandoffCoordinator(world_graph, coordinate_mapper=mapper)
+    world_graph.handoff_coordinator = handoff
+    return mapper, world_graph, handoff
+
+
 def _build_memory_and_promotion(
     db_path: str, event_bus: EventBus, world_graph: WorldGraph
 ) -> tuple[TrackerDB | None, ConfidenceEngine, AlertPromotionEngine | None, EventFTSIndex | None]:
     """Initialize pool-scoped TrackerDB, ConfidenceEngine, AlertPromotionEngine, and EventFTSIndex."""
     db = TrackerDB(db_path) if db_path else None
-    confidence_engine = ConfidenceEngine(db=db, event_bus=event_bus)
-    promotion_engine = AlertPromotionEngine(db=db, world_graph=world_graph) if db is not None else None
-    if promotion_engine is not None:
-        promotion_engine.sync_policy()
-    event_fts_index = (
-        EventFTSIndex(db=db, event_bus=event_bus, auto_attach=True, promotion_engine=promotion_engine)
-        if db is not None
-        else None
-    )
-    return db, confidence_engine, promotion_engine, event_fts_index
+    try:
+        confidence_engine = ConfidenceEngine(db=db, event_bus=event_bus)
+        promotion_engine = AlertPromotionEngine(db=db, world_graph=world_graph) if db is not None else None
+        if promotion_engine is not None:
+            promotion_engine.sync_policy()
+        event_fts_index = (
+            EventFTSIndex(db=db, event_bus=event_bus, auto_attach=True, promotion_engine=promotion_engine)
+            if db is not None
+            else None
+        )
+        return db, confidence_engine, promotion_engine, event_fts_index
+    except Exception:
+        if db is not None:
+            db.close()
+        raise
 
 
 class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
@@ -70,28 +86,32 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
         self._autostart = autostart
 
         self._lock = threading.RLock()
-        self.event_bus = EventBus(capacity=500)
-        self.event_bus.start()
-        self.coordinate_mapper = GlobalCoordinateMapper()
-        self.world_graph = WorldGraph(coordinate_mapper=self.coordinate_mapper, event_bus=self.event_bus)
-        self.handoff_coordinator = MultiCameraHandoffCoordinator(
-            self.world_graph,
-            coordinate_mapper=self.coordinate_mapper,
-        )
-        self.world_graph.handoff_coordinator = self.handoff_coordinator
-        (
-            self._db,
-            self._confidence_engine,
-            self.promotion_engine,
-            self.event_fts_index,
-        ) = _build_memory_and_promotion(db_path, self.event_bus, self.world_graph)
-        self._config_store = CameraConfigStore(config_file=config_file, lock=self._lock)
-        self._coordinator = StreamPoolCoordinator(
-            db_path=db_path, base_config_path=resolved_base_config, world_graph=self.world_graph,
-            lock=self._lock, event_bus=self.event_bus,
-            confidence_engine=self._confidence_engine, event_fts_index=self.event_fts_index,
-        )
-        self.load_cameras()
+        self.event_bus: EventBus | None = None
+        self._db: TrackerDB | None = None
+        self.event_fts_index: EventFTSIndex | None = None
+        self._coordinator: Any = None
+        try:
+            self.event_bus = EventBus(capacity=500)
+            self.event_bus.start()
+            self.coordinate_mapper, self.world_graph, self.handoff_coordinator = _build_world_graph_runtime(
+                self.event_bus
+            )
+            (
+                self._db,
+                self._confidence_engine,
+                self.promotion_engine,
+                self.event_fts_index,
+            ) = _build_memory_and_promotion(db_path, self.event_bus, self.world_graph)
+            self._config_store = CameraConfigStore(config_file=config_file, lock=self._lock)
+            self._coordinator = StreamPoolCoordinator(
+                db_path=db_path, base_config_path=resolved_base_config, world_graph=self.world_graph,
+                lock=self._lock, event_bus=self.event_bus,
+                confidence_engine=self._confidence_engine, event_fts_index=self.event_fts_index,
+            )
+            self.load_cameras()
+        except Exception:
+            self.stop_all()
+            raise
 
     def load_cameras(self) -> None:
         """Load saved camera configurations and instantiate enabled streams."""
@@ -215,11 +235,7 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
         self._coordinator.signal_stop_all()
 
     def stop_all(self, parallel: bool = True) -> None:
-        """Stop all active camera streams concurrently in parallel."""
-        self._coordinator.stop_all(parallel=parallel)
-        if self.event_fts_index is not None:
-            self.event_fts_index.detach()
-        if self.event_bus is not None:
-            self.event_bus.stop(timeout=0.2)
-        if self._db is not None:
-            self._db.close()
+        """Stop all active camera streams concurrently and release owned resources."""
+        from dashboard.services.app_lifecycle_helpers import teardown_pool_resources
+
+        teardown_pool_resources(self, parallel=parallel)

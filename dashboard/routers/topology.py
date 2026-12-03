@@ -9,18 +9,22 @@ active predictive Re-ID priors, and multi-camera trajectory journey reconstructi
 
 import asyncio
 import logging
-import os
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from dashboard.camera_pool import CameraPool
 from dashboard.dependencies import VIDEOS_DIR, get_camera_pool, get_db, get_scenario_mgr
-from dashboard.schemas import JourneyExportRequest, SpatialTransitionRequest, WorldPoseRequest
+from dashboard.schemas import SpatialTransitionRequest, WorldPoseRequest
+from dashboard.schemas_journey import JourneyExportV2Request
+from dashboard.services.journey_export_service import (
+    export_journey_transcript_response,
+    export_journey_video_payload,
+    search_journey_payload,
+)
 from dashboard.services.world_map_service import apply_pose_to_world, build_filtered_world_map
 from intelligent_tracker.database import TrackerDB
-from intelligent_tracker.journey import JourneyVideoExporter, TrajectoryJourneySearcher
 from intelligent_tracker.scenarios import ScenarioManager
 from intelligent_tracker.topology import SpatialTransitionLink
 
@@ -167,29 +171,46 @@ async def suggest_entities_route(q: str = "", limit: int = 8, db: TrackerDB = De
 async def search_trajectory_journey(
     entity_id: Optional[int] = None, entity_name: Optional[str] = None,
     track_id: Optional[int] = None, start_time: Optional[str] = None,
-    end_time: Optional[str] = None, db: TrackerDB = Depends(get_db),
+    end_time: Optional[str] = None, camera_id: Optional[str] = None,
+    zone_id: Optional[str] = None, zones_events_only: bool = False,
+    page: int = Query(default=1, ge=1), page_size: int = Query(default=50, ge=1, le=200),
+    db: TrackerDB = Depends(get_db),
 ):
-    """Reconstruct an entity's complete chronological trajectory across multiple cameras."""
-    searcher = TrajectoryJourneySearcher(db)
-    journey = await asyncio.to_thread(
-        searcher.search_journey, entity_id=entity_id, entity_name=entity_name,
-        track_id=track_id, start_time=start_time, end_time=end_time,
+    """Reconstruct an entity's chronological trajectory with filtering and pagination."""
+    return await asyncio.to_thread(
+        search_journey_payload, db,
+        entity_id=entity_id, entity_name=entity_name, track_id=track_id,
+        start_time=start_time, end_time=end_time, camera_id=camera_id,
+        zone_id=zone_id, zones_events_only=zones_events_only, page=page, page_size=page_size,
     )
-    return journey.to_dict()
+
+
+@router.get("/api/journey/export-transcript")
+async def export_journey_transcript_route(
+    format: str = Query(default="vtt"), entity_id: Optional[int] = None,
+    entity_name: Optional[str] = None, track_id: Optional[int] = None,
+    start_time: Optional[str] = None, end_time: Optional[str] = None,
+    camera_id: Optional[str] = None, zone_id: Optional[str] = None,
+    zones_events_only: bool = False, db: TrackerDB = Depends(get_db),
+):
+    """Export an entity journey as SRT, WebVTT, JSON, or CSV transcript."""
+    try:
+        body, media_type, fname = await asyncio.to_thread(
+            export_journey_transcript_response, db,
+            fmt=format, entity_id=entity_id, entity_name=entity_name, track_id=track_id,
+            start_time=start_time, end_time=end_time, camera_id=camera_id,
+            zone_id=zone_id, zones_events_only=zones_events_only,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    return Response(content=body, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
 @router.post("/api/journey/export")
-async def export_journey_video_route(req: JourneyExportRequest, db: TrackerDB = Depends(get_db)):
-    """Slices and concatenates cross-camera video segments into a downloadable MP4 journey file."""
-    searcher = TrajectoryJourneySearcher(db)
-    journey = await asyncio.to_thread(
-        searcher.search_journey, entity_id=req.entity_id, entity_name=req.entity_name,
-        track_id=req.track_id, start_time=req.start_time, end_time=req.end_time,
-    )
-    if journey.total_hops == 0:
-        raise HTTPException(status_code=404, detail="No sightings found to generate journey video")
-    exporter = JourneyVideoExporter(output_dir=VIDEOS_DIR)
-    exported_file = await asyncio.to_thread(exporter.export_journey_video, journey)
-    filename = os.path.basename(exported_file)
-    return {"status": "success", "journey": journey.to_dict(), "video_file": filename, "video_url": f"/videos/{filename}"}
+async def export_journey_video_route(req: JourneyExportV2Request, db: TrackerDB = Depends(get_db)):
+    """Cut padded cross-camera journey clips into MP4 with synced .vtt/.srt sidecars."""
+    try:
+        return await asyncio.to_thread(export_journey_video_payload, db, req, VIDEOS_DIR)
+    except LookupError as err:
+        raise HTTPException(status_code=404, detail=str(err)) from err
 

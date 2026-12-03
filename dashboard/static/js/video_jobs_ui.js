@@ -24,13 +24,13 @@
           <h3 style="margin: 0; font-size: 1.15rem; color: #f59e0b; display: flex; align-items: center; gap: 8px;"><span>⚠️</span> Task in Progress</h3>
           <button id="btn-conflict-close" style="background: none; border: none; color: #9ca3af; font-size: 1.25rem; cursor: pointer; padding: 4px 8px; min-height: 32px; min-width: 32px;">✕</button>
         </div>
-        <div style="font-size: 0.9rem; color: #e5e7eb; line-height: 1.5; margin-bottom: 16px;">
-          <p style="margin: 0 0 10px 0;">A <strong>${escapeHtml(typeLabel)}</strong> job is currently running on <span style="color: #60a5fa; font-family: monospace;">${escapeHtml(activeJob.filename)}</span>.</p>
+        <div style="font-size: 0.9rem; color: #e5e7eb; line-height: 1.5; margin-bottom: 16px; min-width: 0; max-width: 100%;">
+          <p style="margin: 0 0 10px 0; overflow-wrap: anywhere; word-break: break-word; max-width: 100%;">A <strong>${escapeHtml(typeLabel)}</strong> job is currently running on <span style="color: #60a5fa; font-family: monospace; overflow-wrap: anywhere; word-break: break-word; max-width: 100%;">${escapeHtml(activeJob.filename)}</span>.</p>
           <div style="background: rgba(0, 0, 0, 0.35); padding: 10px; border-radius: 6px; margin-bottom: 10px;">
             <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: #9ca3af; margin-bottom: 6px;"><span>Progress: ${pct}%</span><span>Stage: ${escapeHtml(activeJob.stage || 'running')}</span></div>
             <div style="width: 100%; height: 8px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden;"><div style="width: ${pct}%; height: 100%; background: #3b82f6; transition: width 0.3s ease;"></div></div>
           </div>
-          <p style="margin: 0; color: #9ca3af; font-size: 0.85rem;">Cancel this job to start <strong>${escapeHtml(targetActionName)}</strong>, or keep the existing job running?</p>
+          <p style="margin: 0; color: #9ca3af; font-size: 0.85rem; overflow-wrap: anywhere; word-break: break-word; max-width: 100%;">Cancel this job to start <strong>${escapeHtml(targetActionName)}</strong>, or keep the existing job running?</p>
         </div>
         <div style="display: flex; justify-content: flex-end; gap: 10px;">
           <button id="btn-conflict-keep" class="btn btn-secondary" style="min-height: 36px; padding: 6px 14px; border-radius: 6px; cursor: pointer;">Keep Running</button>
@@ -174,11 +174,40 @@
     });
   }
 
+  function navigateToJobVideo(filename, runId = '') {
+    if (!filename) return false;
+    const targetFn = window.VideoLibrary?.getPairedH264?.(filename) || filename;
+    if (typeof window.App?.navigate === 'function') {
+      const ref = { kind: 'video', videoFilename: targetFn };
+      if (runId) ref.runId = String(runId);
+      window.App.navigate('tab-videos', ref);
+      return true;
+    }
+    window.switchTab?.('tab-videos');
+    window.dispatchEvent(new CustomEvent('video-select-request', {
+      detail: { filename: targetFn, ...(runId ? { runId: String(runId) } : {}) },
+    }));
+    return true;
+  }
+
+  function pickTargetBackgroundJob(activeJobs, currentViewedFilename) {
+    const bgJobs = activeJobs.filter((j) => j && j.filename && j.filename !== currentViewedFilename);
+    if (bgJobs.length === 0) return { job: null, extraCount: 0 };
+    const sorted = [...bgJobs].sort((a, b) => {
+      const ta = Number(a.updated_at || a.started_at || a.created_at || 0);
+      const tb = Number(b.updated_at || b.started_at || b.created_at || 0);
+      return tb - ta;
+    });
+    const hasTimestamps = bgJobs.some((j) => Number(j.updated_at || j.started_at || j.created_at || 0) > 0);
+    const chosen = hasTimestamps ? sorted[0] : bgJobs[bgJobs.length - 1];
+    return { job: chosen, extraCount: Math.max(0, bgJobs.length - 1) };
+  }
+
   function updateBackgroundPill(client) {
     const activeJobs = client.getAllActiveJobs();
     syncDrawerJobsBadge(activeJobs.length);
     let pill = document.getElementById('background-video-job-pill');
-    const backgroundJob = activeJobs.find((j) => j.filename !== client.currentViewedFilename);
+    const { job: backgroundJob, extraCount } = pickTargetBackgroundJob(activeJobs, client.currentViewedFilename);
     if (!backgroundJob) { if (pill) pill.style.display = 'none'; return; }
 
     if (!pill) {
@@ -188,6 +217,7 @@
       Object.assign(pill.style, {
         position: 'fixed', bottom: '20px', right: '20px', zIndex: '9000',
         display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px',
+        maxWidth: 'min(92vw, 440px)',
         borderRadius: '8px', background: 'rgba(17, 24, 39, 0.92)',
         border: '1px solid rgba(59, 130, 246, 0.5)', fontSize: '0.85rem',
         color: '#e5e7eb', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.4)',
@@ -197,10 +227,15 @@
 
     const type = backgroundJob.job_type === 'transcode' ? 'Transcoding' : 'Indexing';
     const pct = (backgroundJob.progress || 0).toFixed(0);
+    const moreLabel = extraCount > 0 ? ` (+${extraCount} more)` : '';
+    const targetRunId = backgroundJob.result?.run_id || backgroundJob.run_id || '';
     pill.style.display = 'flex';
-    pill.innerHTML = `<span>⏳ <strong>${escapeHtml(backgroundJob.filename)}</strong> (${type} ${pct}%)</span><button class="btn btn-xs btn-primary btn-view-background-job" style="min-height: 26px; padding: 2px 8px; font-size: 0.75rem; cursor: pointer;">View</button>`;
-    pill.querySelector('.btn-view-background-job')?.addEventListener('click', () => {
-      window.dispatchEvent(new CustomEvent('video-select-request', { detail: { filename: backgroundJob.filename } }));
+    pill.innerHTML = `<span title="${escapeHtml(backgroundJob.filename)}" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">⏳ <strong>${escapeHtml(backgroundJob.filename)}</strong> (${type} ${pct}%)${escapeHtml(moreLabel)}</span><button type="button" class="btn btn-xs btn-primary btn-view-background-job" data-filename="${escapeHtml(backgroundJob.filename)}" data-run-id="${escapeHtml(targetRunId)}" style="flex-shrink: 0; min-height: 26px; padding: 2px 8px; font-size: 0.75rem; cursor: pointer;">View</button>`;
+    const viewBtn = pill.querySelector('.btn-view-background-job');
+    viewBtn?.addEventListener('click', () => {
+      const fn = viewBtn.getAttribute('data-filename') || backgroundJob.filename;
+      const runId = viewBtn.getAttribute('data-run-id') || targetRunId;
+      navigateToJobVideo(fn, runId);
     });
   }
 
@@ -212,5 +247,6 @@
     syncActiveJobUI,
     updateSidebarCards,
     updateBackgroundPill,
+    navigateToJobVideo,
   };
 })();

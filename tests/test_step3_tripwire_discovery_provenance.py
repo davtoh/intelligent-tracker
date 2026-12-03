@@ -134,7 +134,11 @@ class TestStep3DiscoveryAndTestParity(unittest.TestCase):
             EnumKey=lambda _k, idx: entries[idx][0] if idx < len(entries) else (_ for _ in ()).throw(OSError()),
             QueryValueEx=lambda k, _v: (dict(entries)[k], 1),
         )
-        with patch.dict(sys.modules, {"winreg": fake_winreg}):
+        with (
+            patch("intelligent_tracker._win_dshow_enum.enumerate_dshow_com", return_value=None),
+            patch("intelligent_tracker._win_dshow_enum.enumerate_dshow_ffmpeg", return_value=None),
+            patch.dict(sys.modules, {"winreg": fake_winreg}),
+        ):
             names = get_windows_device_names()
         self.assertEqual(names, ["Logitech C920", "Logitech C920", "GoPro Webcam"])
 

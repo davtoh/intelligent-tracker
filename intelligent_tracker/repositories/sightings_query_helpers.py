@@ -6,7 +6,7 @@ from typing import Any, Optional, Tuple, Union
 
 
 def _normalize_timestamp_bound(raw: Optional[Union[str, int, float]]) -> Optional[str]:
-    """Normalize numeric or float-string Unix epoch bounds to UTC ``YYYY-MM-DD HH:MM:SS``."""
+    """Normalize epoch or ISO-8601 bounds into canonical UTC ``YYYY-MM-DD HH:MM:SS``."""
     if raw is None:
         return None
     if isinstance(raw, (int, float)):
@@ -24,7 +24,14 @@ def _normalize_timestamp_bound(raw: Optional[Union[str, int, float]]) -> Optiona
                 return datetime.fromtimestamp(val, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         except ValueError:
             pass
-    return text
+    iso_candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        dt = datetime.fromisoformat(iso_candidate)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return text
 
 
 def build_sightings_where_clause(

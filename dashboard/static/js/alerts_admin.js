@@ -92,8 +92,14 @@
     return data;
   }
 
-  async function deleteEvent(eventId) {
+  async function deleteEvent(eventId, opts = {}) {
     if (eventId === null || eventId === undefined || eventId === '') return null;
+    if (!opts?.skipConfirm && window.ConfirmDialog?.confirm) {
+      const ok = await window.ConfirmDialog.confirm({
+        title: 'Delete Alert', message: `Delete alert #${eventId}? This cannot be undone.`, confirmLabel: 'Delete', danger: true,
+      });
+      if (!ok) return null;
+    }
     const res = await fetch(`/api/events/${encodeURIComponent(String(eventId))}`, { method: 'DELETE' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -102,7 +108,13 @@
     return data;
   }
 
-  async function clearMatchingEvents(filters = {}) {
+  async function clearMatchingEvents(filters = {}, opts = {}) {
+    if (!opts?.skipConfirm && window.ConfirmDialog?.confirm) {
+      const ok = await window.ConfirmDialog.confirm({
+        title: 'Clear Matching Alerts', message: 'Clear all alerts matching the current filters? This cannot be undone.', confirmLabel: 'Clear Alerts', danger: true,
+      });
+      if (!ok) return null;
+    }
     const payload = {};
     if (filters.camera_id) payload.camera_id = filters.camera_id;
     if (filters.severity) payload.severity = filters.severity;
@@ -128,6 +140,7 @@
     if (filters.min_severity) params.set('min_severity', filters.min_severity);
     if (filters.event_type) params.set('event_type', filters.event_type);
     if (filters.zone_id) params.set('zone_id', filters.zone_id);
+    if (filters.alerts_only) params.set('alerts_only', 'true');
     if (filters.start_time !== undefined && filters.start_time !== '') params.set('start_time', String(filters.start_time));
     if (filters.end_time !== undefined && filters.end_time !== '') params.set('end_time', String(filters.end_time));
     return `/api/events/export?${params.toString()}`;
@@ -152,10 +165,28 @@
   }
 
   function exportEvents(format = 'csv', filters = {}) {
-    const fmt = String(format || 'csv').toLowerCase() === 'json' ? 'json' : 'csv';
+    const raw = String(format || 'csv').toLowerCase();
+    const fmt = ['csv', 'json', 'srt', 'vtt'].includes(raw) ? raw : 'csv';
     const url = buildExportUrl(fmt, filters);
     triggerDownload(url, `events_export.${fmt}`);
     return url;
+  }
+
+  function openExportDialog(filters = {}) {
+    if (!window.ExportDialog?.open) {
+      return exportEvents('csv', filters);
+    }
+    return window.ExportDialog.open({
+      title: 'Export Security Alerts',
+      subtitle: 'Export filtered events as structured data or time-coded video captions.',
+      formats: [
+        { id: 'csv', label: 'Spreadsheet (CSV)', desc: 'Tabular audit log for Excel or BI tools', icon: '📊' },
+        { id: 'json', label: 'Structured Data (JSON)', desc: 'Full event payloads and metadata', icon: '{}' },
+        { id: 'srt', label: 'SubRip Transcript (.srt)', desc: 'Time-coded captions for VLC and video editors', icon: '💬' },
+        { id: 'vtt', label: 'WebVTT Captions (.vtt)', desc: 'HTML5 video overlay subtitle track', icon: '🎬' },
+      ],
+      onSelect: (fmt) => exportEvents(fmt, filters),
+    });
   }
 
   function syncSnapshotDownloadButton(src, ev = {}) {
@@ -243,8 +274,7 @@
     };
     bindOnce('btn-alerts-mark-all-read', () => acknowledgeEvents({ markAll: true, isRead: true }));
     bindOnce('btn-alerts-bulk-clear', () => clearMatchingEvents(getFilters()));
-    bindOnce('btn-alerts-export-csv', () => exportEvents('csv', getFilters()));
-    bindOnce('btn-alerts-export-json', () => exportEvents('json', getFilters()));
+    bindOnce('btn-alerts-export', () => openExportDialog(getFilters()));
     bindOnce('btn-snapshot-download', () => downloadActiveSnapshot());
   }
 
@@ -256,6 +286,7 @@
     clearMatchingEvents,
     buildExportUrl,
     exportEvents,
+    openExportDialog,
     syncSnapshotDownloadButton,
     downloadActiveSnapshot,
     jumpToLiveMonitor,

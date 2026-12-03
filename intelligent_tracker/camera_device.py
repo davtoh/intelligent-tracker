@@ -20,12 +20,27 @@ import cv2
 import numpy as np
 
 from intelligent_tracker.camera_device_enum import (
+    enumerate_camera_devices,
     get_darwin_device_names,
     get_linux_device_names,
     get_windows_device_names,
+    is_virtual_camera_entry,
 )
 
 logger = logging.getLogger("intelligent_tracker.camera_device")
+
+
+def _default_backend_name() -> str:
+    if sys.platform.startswith("win"):
+        return "DirectShow"
+    return "AVFoundation" if sys.platform == "darwin" else "V4L2"
+
+
+def _lookup_device_info(infos: List[Dict[str, Any]], index: int) -> Optional[Dict[str, Any]]:
+    for info in infos:
+        if info.get("index") == index:
+            return info
+    return infos[index] if 0 <= index < len(infos) else None
 
 
 def _configure_capture_resolution(
@@ -54,23 +69,21 @@ def _open_string_source(
     return None, "FAILED"
 
 
+def _is_container_environment() -> bool:
+    """Return True if executing inside a Docker or OCI container."""
+    return (
+        os.path.exists("/.dockerenv")
+        or os.environ.get("CONTAINER") == "docker"
+        or os.path.exists("/run/.containerenv")
+    )
+
+
 class CameraDeviceHandler:
-    """
-    Centralized, thread-safe hardware video capture manager.
-    Prevents device blocking, unifies multi-backend fallback, and ensures safe release.
-    """
+    """Centralized, thread-safe hardware video capture manager."""
 
     # Process-wide lock to prevent concurrent device acquisition collisions on Windows COM
     _device_lock = threading.RLock()
-
-    @staticmethod
-    def is_container_environment() -> bool:
-        """Return True if executing inside a Docker or OCI container."""
-        return (
-            os.path.exists("/.dockerenv")
-            or os.environ.get("CONTAINER") == "docker"
-            or os.path.exists("/run/.containerenv")
-        )
+    is_container_environment = staticmethod(_is_container_environment)
 
     @classmethod
     def get_preferred_backends(cls) -> List[int]:
@@ -163,11 +176,24 @@ class CameraDeviceHandler:
             return None, "FAILED"
 
     @classmethod
+    def get_device_infos(cls) -> List[Dict[str, Any]]:
+        """Enumerate structured camera device metadata for the current OS."""
+        if getattr(cls.get_device_names, "__func__", None) is not _ORIG_GET_DEVICE_NAMES:
+            return [
+                {
+                    "index": i,
+                    "name": n,
+                    "device_path": "",
+                    "is_virtual": cls.is_virtual_device(n),
+                    "backend": _default_backend_name(),
+                }
+                for i, n in enumerate(cls.get_device_names())
+            ]
+        return enumerate_camera_devices()
+
+    @classmethod
     def get_device_names(cls) -> List[str]:
-        """
-        Enumerate friendly hardware names of connected video devices for current OS.
-        Returns a list of device names in device index order.
-        """
+        """Enumerate friendly hardware names of connected video devices for current OS."""
         if sys.platform.startswith("win"):
             return get_windows_device_names()
         if sys.platform.startswith("linux"):
@@ -179,49 +205,38 @@ class CameraDeviceHandler:
     @classmethod
     def get_friendly_name(cls, index: int) -> str:
         """Return the friendly device name at index, or fallback to 'USB Camera {index}'."""
-        names = cls.get_device_names()
-        if 0 <= index < len(names):
-            return names[index]
+        infos = cls.get_device_infos()
+        for info in infos:
+            if info.get("index") == index and info.get("name"):
+                return str(info["name"])
+        if 0 <= index < len(infos) and infos[index].get("name"):
+            return str(infos[index]["name"])
         return f"USB Camera {index}"
 
     @classmethod
-    def is_virtual_device(cls, name: str) -> bool:
-        """Return True if device name corresponds to a virtual loopback/software camera."""
-        lower = str(name).lower()
-        virtual_keywords = ("virtual", "obs", "unity", "vysor", "droidcam", "splitcam", "manycam")
-        return any(k in lower for k in virtual_keywords)
+    def is_virtual_device(cls, name: str, device_path: str = "") -> bool:
+        """Return True if device name or moniker path corresponds to a virtual camera."""
+        return is_virtual_camera_entry(name, device_path)
 
     @classmethod
     def probe_device(cls, index: int) -> Optional[Dict[str, Any]]:
-        """
-        Probe a single camera index safely without driver locking.
-        Returns device metadata dict or None if invalid.
-        """
+        """Probe a single camera index safely without driver locking."""
         with cls._device_lock:
             cap, backend_name = cls.open_camera(index, test_read=True)
             if not cap or not cap.isOpened():
                 return None
-
             try:
-                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 640)
-                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 480)
+                w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 640), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 480)
                 fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
-                if fps <= 0.0 or np.isnan(fps):
-                    fps = 30.0
-
-                friendly_name = cls.get_friendly_name(index)
-                is_virt = cls.is_virtual_device(friendly_name)
-
+                fps = 30.0 if (fps <= 0.0 or np.isnan(fps)) else fps
+                entry = _lookup_device_info(cls.get_device_infos(), index)
+                friendly_name = str(entry["name"]) if entry and entry.get("name") else cls.get_friendly_name(index)
+                device_path = str(entry.get("device_path", "")) if entry else ""
+                is_virt = bool(entry["is_virtual"]) if (entry and "is_virtual" in entry) else cls.is_virtual_device(friendly_name, device_path)
                 return {
-                    "index": index,
-                    "name": friendly_name,
-                    "resolution": f"{w}x{h}",
-                    "width": w,
-                    "height": h,
-                    "fps": round(fps, 1),
-                    "backend": backend_name,
-                    "valid": True,
-                    "is_virtual": is_virt,
+                    "index": index, "name": friendly_name, "device_name": friendly_name, "device_path": device_path,
+                    "resolution": f"{w}x{h}", "width": w, "height": h, "fps": round(fps, 1),
+                    "backend": backend_name, "valid": True, "is_virtual": is_virt,
                 }
             finally:
                 cls.safe_release(cap, settle_delay=0.25)
@@ -237,24 +252,26 @@ class CameraDeviceHandler:
         skip = set(active_indices or ())
         if active_devices:
             skip.update(active_devices.keys())
-        if sys.platform.startswith("win"):
-            backend_default = "DirectShow"
-        elif sys.platform == "darwin":
-            backend_default = "AVFoundation"
-        else:
-            backend_default = "V4L2"
+        backend_default = _default_backend_name()
+        infos = cls.get_device_infos()
         with cls._device_lock:
             discovered = []
             for idx in range(max_devices):
                 if idx in skip:
                     meta = dict((active_devices or {}).get(idx) or {})
+                    entry = _lookup_device_info(infos, idx)
                     name = meta.get("device_name") or meta.get("name") or cls.get_friendly_name(idx)
+                    dev_path = meta.get("device_path") or (entry.get("device_path", "") if entry else "")
+                    is_virt = meta["is_virtual"] if "is_virtual" in meta else (
+                        bool(entry["is_virtual"]) if (entry and "is_virtual" in entry) else cls.is_virtual_device(name, dev_path)
+                    )
                     discovered.append({
                         "index": idx, "name": name, "device_name": meta.get("device_name") or name,
+                        "device_path": dev_path,
                         "resolution": meta.get("resolution", "640x480"), "width": meta.get("width", 640),
                         "height": meta.get("height", 480), "fps": meta.get("fps", 30.0),
                         "backend": meta.get("backend", backend_default),
-                        "valid": True, "in_use": True, "is_virtual": meta.get("is_virtual", cls.is_virtual_device(name)),
+                        "valid": True, "in_use": True, "is_virtual": is_virt,
                     })
                     continue
                 dev_info = cls.probe_device(idx)
@@ -265,14 +282,23 @@ class CameraDeviceHandler:
             return discovered
 
     @classmethod
-    def find_first_working_camera(cls, max_devices: int = 6, prefer_physical: bool = True) -> Optional[int]:
-        """
-        Find and return device index of first working hardware camera delivering valid frames.
-        If prefer_physical is True, physical hardware cameras are prioritized over virtual feeds.
-        """
+    def find_first_working_camera(
+        cls,
+        max_devices: int = 6,
+        prefer_physical: bool = True,
+        active_indices: Optional[Collection[int]] = None,
+    ) -> Optional[int]:
+        """Find first working camera index; never falls through to virtual when prefer_physical=True."""
+        skip = set(active_indices or ())
+        infos = cls.get_device_infos()
         with cls._device_lock:
             working_devices = []
             for idx in range(max_devices):
+                if idx in skip:
+                    entry = _lookup_device_info(infos, idx)
+                    if entry is not None:
+                        working_devices.append({**entry, "in_use": True, "valid": True})
+                    continue
                 dev_info = cls.probe_device(idx)
                 if dev_info:
                     working_devices.append(dev_info)
@@ -281,16 +307,15 @@ class CameraDeviceHandler:
 
             if not working_devices:
                 return None
-
             if prefer_physical:
                 physical = [d for d in working_devices if not d.get("is_virtual", False)]
-                if physical:
-                    chosen = physical[0]
-                    logger.info("Selected physical camera #%d (%s, %s)", chosen.get("index"), chosen.get("name"), chosen.get("resolution", "unknown"))
-                    return chosen.get("index")
-
+                if not physical:
+                    return None
+                chosen = physical[0]
+                logger.info("Selected physical camera #%d (%s)", chosen.get("index"), chosen.get("name"))
+                return chosen.get("index")
             chosen = working_devices[0]
-            logger.info("Selected camera #%d (%s, %s)", chosen.get("index"), chosen.get("name"), chosen.get("resolution", "unknown"))
+            logger.info("Selected camera #%d (%s)", chosen.get("index"), chosen.get("name"))
             return chosen.get("index")
 
     @classmethod
@@ -300,16 +325,13 @@ class CameraDeviceHandler:
         device_name: Optional[str] = None,
         prefer_physical: bool = True,
     ) -> Union[int, str]:
-        """
-        Resolve source identifier by delegating to canonical CameraPathResolver.
-
-        Preserves backwards-compatibility for callers while enforcing
-        Single Source of Truth (SSOT) resolution: container-to-host path normalization,
-        dynamic hardware index re-mapping, and virtual camera rejection.
-        """
+        """Resolve source identifier by delegating to canonical CameraPathResolver."""
         from intelligent_tracker.camera_resolver import CameraPathResolver
 
         resolved, _ = CameraPathResolver.resolve_camera_source(
             source, device_name=device_name, prefer_physical=prefer_physical
         )
         return resolved
+
+
+_ORIG_GET_DEVICE_NAMES = getattr(CameraDeviceHandler.get_device_names, "__func__", None)

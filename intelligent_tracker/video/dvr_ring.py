@@ -1,0 +1,245 @@
+"""Rolling CMAF/fMP4 DVR ring writer with byte-cap eviction and lossless MP4 remux (ADR-24)."""
+
+from dataclasses import dataclass
+import logging
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import threading
+import time
+from typing import Any
+
+import numpy as np
+
+from intelligent_tracker.video._dvr_ffmpeg_helpers import (
+    build_ffmpeg_hls_cmd,
+    build_playlist_from_disk,
+    normalize_bgr_frame,
+    remux_hls_to_mp4,
+    write_playlist_atomic,
+)
+from intelligent_tracker.video.writers import PipelineVideoWriter
+
+logger = logging.getLogger(__name__)
+
+
+def _wall_clock_now() -> float:
+    """Isolated wall-clock epoch helper for Dual-Clock Domain Boundary compliance."""
+    return time.time()
+
+
+@dataclass(frozen=True)
+class DvrRingConfig:
+    """Configuration for a Rolling CMAF/fMP4 DVR ring buffer."""
+
+    dvr_id: str
+    dvr_dir: Path
+    output_path: Path
+    fps: float = 20.0
+    resolution: tuple[int, int] = (640, 480)
+    segment_seconds: int = 2
+    max_storage_mb: float = 512.0
+    ffmpeg_bin: str | None = None
+    max_frames: int | None = None
+    max_duration_s: float | None = None
+
+
+class RollingDvrWriter:
+    """FFmpeg-backed rolling CMAF/fMP4 HLS ring writer with PipelineVideoWriter fallback."""
+
+    def __init__(self, config: DvrRingConfig) -> None:
+        self.config = config
+        self.output_path, self.dvr_dir = Path(config.output_path), Path(config.dvr_dir)
+        self.fps = max(1.0, float(config.fps))
+        self.width, self.height = max(16, int(config.resolution[0])), max(16, int(config.resolution[1]))
+        self.max_frames, self.max_duration_s = config.max_frames, config.max_duration_s
+        self.codec, self.frames_written = "h264", 0
+        self.started_at = _wall_clock_now()
+        self._start_mono = self._last_sync_mono = time.monotonic()
+        self._lock = threading.RLock()
+        self._evicted: set[str] = set()
+        self._deferred_reap: list[Path] = []
+        self._segments: list[str] = []
+        self._playlist_text = self._last_disk_playlist = ""
+        self._ring_bytes, self._remux_ok, self._is_open = 0, False, False
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._fallback_writer: PipelineVideoWriter | None = None
+        self.using_fallback = False
+        self._ffmpeg_bin = (
+            shutil.which("ffmpeg") if config.ffmpeg_bin is None else (config.ffmpeg_bin or None)
+        )
+        self._open_backend()
+
+    def _open_backend(self) -> None:
+        if self._ffmpeg_bin:
+            try:
+                self.dvr_dir.mkdir(parents=True, exist_ok=True)
+                cmd = build_ffmpeg_hls_cmd(self._ffmpeg_bin, self.config)
+                self._proc = subprocess.Popen(
+                    cmd, cwd=str(self.dvr_dir),
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                )
+                self._is_open = True
+                return
+            except OSError as exc:
+                logger.warning("RollingDvrWriter falling back to PipelineVideoWriter: %s", exc)
+        self.using_fallback = True
+        self._fallback_writer = PipelineVideoWriter(
+            self.output_path, fps=self.fps, resolution=(self.width, self.height),
+            max_frames=self.max_frames, max_duration_s=self.max_duration_s,
+        )
+        self.codec = self._fallback_writer.codec
+        self._is_open = self._fallback_writer.is_open
+
+    @property
+    def is_open(self) -> bool:
+        with self._lock:
+            if self._fallback_writer is not None:
+                return self._fallback_writer.is_open
+            return self._is_open and self._proc is not None and self._proc.poll() is None
+
+    def write(self, frame: np.ndarray) -> bool:
+        with self._lock:
+            if self._fallback_writer is not None:
+                ok = self._fallback_writer.write(frame)
+                self.frames_written = self._fallback_writer.frames_written
+                self._is_open = self._fallback_writer.is_open
+                return ok
+            if not self._is_open or self._proc is None or self._proc.stdin is None:
+                return False
+            bgr = normalize_bgr_frame(frame, self.width, self.height)
+            try:
+                self._proc.stdin.write(bgr.tobytes())
+                self.frames_written += 1
+            except (BrokenPipeError, OSError):
+                self._is_open = False
+                return False
+            now_m = time.monotonic()
+            if (now_m - self._last_sync_mono) >= 0.25 or self.frames_written % max(1, int(self.fps)) == 0:
+                self._last_sync_mono = now_m
+                self._enforce_cap_and_sync(endlist=False)
+            hit_frames = self.max_frames is not None and self.frames_written >= self.max_frames
+            hit_dur = self.max_duration_s is not None and (now_m - self._start_mono) >= self.max_duration_s
+        if hit_frames or hit_dur:
+            self.release()
+        return True
+
+    def _reap_deferred_locked(self) -> None:
+        still_locked: list[Path] = []
+        for path in self._deferred_reap:
+            if not path.exists():
+                continue
+            try:
+                path.unlink()
+            except PermissionError:
+                still_locked.append(path)
+            except OSError:
+                continue
+        self._deferred_reap = still_locked
+
+    def _enforce_cap_and_sync(self, endlist: bool = False) -> None:
+        if self.using_fallback or not self.dvr_dir.exists():
+            return
+        self._reap_deferred_locked()
+        max_bytes = max(1, int(float(self.config.max_storage_mb) * 1024 * 1024))
+        init_path = self.dvr_dir / "init.mp4"
+        init_sz = init_path.stat().st_size if init_path.exists() else 0
+        seg_files = [p for p in sorted(self.dvr_dir.glob("seg_*.m4s")) if p.name not in self._evicted]
+        total_sz = init_sz + sum(p.stat().st_size for p in seg_files if p.exists())
+        pub_m3u8 = self.dvr_dir / "index.m3u8"
+        while total_sz > max_bytes and len(seg_files) > 1:
+            oldest = seg_files.pop(0)
+            sz = oldest.stat().st_size if oldest.exists() else 0
+            self._evicted.add(oldest.name)
+            text, segs = build_playlist_from_disk(self.dvr_dir, self._evicted, self.config.segment_seconds, endlist)
+            self._playlist_text, self._segments = text, segs
+            self._last_disk_playlist = write_playlist_atomic(pub_m3u8, text, self._last_disk_playlist)
+            try:
+                oldest.unlink()
+            except PermissionError:
+                self._deferred_reap.append(oldest)
+            except OSError:
+                pass
+            total_sz = max(0, total_sz - sz)
+        self._ring_bytes = total_sz
+        text, segs = build_playlist_from_disk(self.dvr_dir, self._evicted, self.config.segment_seconds, endlist)
+        if text:
+            self._playlist_text, self._segments = text, segs
+            self._last_disk_playlist = write_playlist_atomic(pub_m3u8, text, self._last_disk_playlist)
+
+    def release(self) -> None:
+        with self._lock:
+            if self._fallback_writer is not None:
+                self._fallback_writer.release()
+                self.frames_written = self._fallback_writer.frames_written
+                self._is_open = False
+                return
+            if not self._is_open and self._proc is None:
+                return
+            self._is_open = False
+            proc, self._proc = self._proc, None
+        if proc is not None:
+            try:
+                if proc.stdin and not proc.stdin.closed:
+                    proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                proc.wait(timeout=5)
+            if proc.stderr and not proc.stderr.closed:
+                proc.stderr.close()
+        with self._lock:
+            self._enforce_cap_and_sync(endlist=True)
+            self._reap_deferred_locked()
+            if self._ffmpeg_bin and self.frames_written > 0:
+                self._remux_ok = remux_hls_to_mp4(
+                    self._ffmpeg_bin, self.dvr_dir / "index.m3u8", self.output_path
+                )
+
+    def get_playlist_text(self) -> str:
+        with self._lock:
+            self._enforce_cap_and_sync(endlist=not self._is_open)
+            return self._playlist_text
+
+    def dvr_manifest(self) -> dict[str, Any]:
+        with self._lock:
+            self._enforce_cap_and_sync(endlist=not self._is_open)
+            seg_s = max(1, int(self.config.segment_seconds))
+            first_idx = int(m.group(1)) if (self._segments and (m := re.search(r"(\d+)", self._segments[0]))) else 0
+            win_start, win_dur = round(first_idx * seg_s, 3), round(len(self._segments) * seg_s, 3)
+            return {
+                "dvr_id": self.config.dvr_id, "active": self._is_open, "using_fallback": self.using_fallback,
+                "segment_seconds": seg_s, "segment_count": len(self._segments),
+                "evicted_count": len(self._evicted), "deferred_reap_count": len(self._deferred_reap),
+                "window_start_sec": win_start, "window_end_sec": round(win_start + win_dur, 3),
+                "duration_s": win_dur, "ring_bytes": self._ring_bytes,
+                "max_storage_mb": float(self.config.max_storage_mb),
+                "playlist_url": f"/api/dvr/{self.config.dvr_id}/hls/index.m3u8", "remux_ok": self._remux_ok,
+            }
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            if self._fallback_writer is not None:
+                snap = self._fallback_writer.snapshot()
+                snap["dvr_id"], snap["dvr_fallback"] = self.config.dvr_id, True
+                return snap
+            size_bytes = self.output_path.stat().st_size if self.output_path.exists() else self._ring_bytes
+            return {
+                "output_path": str(self.output_path), "codec": self.codec, "fps": self.fps,
+                "width": self.width, "height": self.height, "frames_written": self.frames_written,
+                "started_at": self.started_at, "elapsed_s": round(max(0.0, time.monotonic() - self._start_mono), 3),
+                "size_bytes": size_bytes, "is_open": self._is_open,
+                "max_frames": self.max_frames, "max_duration_s": self.max_duration_s,
+                "dvr_id": self.config.dvr_id, "dvr_playlist_url": f"/api/dvr/{self.config.dvr_id}/hls/index.m3u8",
+                "dvr_fallback": False,
+            }
+
+    def __enter__(self) -> "RollingDvrWriter":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.release()

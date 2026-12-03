@@ -44,17 +44,22 @@ class StreamMediaMixin:
         ret, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
         return buf.tobytes() if ret else b""
 
-    def set_overlays(self, options: Dict[str, Any]) -> Dict[str, bool]:
+    def set_overlays(self, options: Dict[str, Any]) -> Dict[str, Any]:
         """Update floating video overlay settings dynamically."""
         with self._lock:
             for k, v in options.items():
-                if k in self.overlays:
+                if k == "hud_position" and isinstance(v, dict):
+                    x, y = float(v["x"]), float(v["y"])
+                    if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+                        raise ValueError("hud_position x and y must be in [0.0, 1.0]")
+                    self.overlays[k] = {"x": x, "y": y, "anchor": str(v.get("anchor", "top-left"))}
+                elif k in self.overlays:
                     self.overlays[k] = bool(v)
             if "heatmap" in options:
                 self.draw_heatmap = bool(options["heatmap"])
             return dict(self.overlays)
 
-    def get_overlays(self) -> Dict[str, bool]:
+    def get_overlays(self) -> Dict[str, Any]:
         """Get current overlay visibility flags."""
         with self._lock:
             return dict(self.overlays)

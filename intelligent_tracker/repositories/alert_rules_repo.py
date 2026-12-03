@@ -9,12 +9,14 @@ _UNSET = object()
 
 _RULE_COLUMNS = (
     "id", "name", "enabled", "event_type", "zone_id", "camera_id",
-    "category", "min_dwell_time", "target_severity", "add_tags",
+    "category", "entity_id", "entity_name", "min_dwell_time",
+    "target_severity", "promote_to_alert", "add_tags",
     "created_at", "updated_at",
 )
 _UPDATABLE_RULE_FIELDS = frozenset({
     "name", "enabled", "event_type", "zone_id", "camera_id",
-    "category", "min_dwell_time", "target_severity", "add_tags",
+    "category", "entity_id", "entity_name", "min_dwell_time",
+    "target_severity", "promote_to_alert", "add_tags",
 })
 
 
@@ -29,6 +31,9 @@ def _hydrate_rule(row: sqlite3.Row) -> dict[str, Any]:
     data = dict(row)
     data["id"] = int(data["id"])
     data["enabled"] = bool(data.get("enabled", 1))
+    data["entity_id"] = str(data.get("entity_id") or "").strip()
+    data["entity_name"] = str(data.get("entity_name") or "").strip()
+    data["promote_to_alert"] = bool(data.get("promote_to_alert", 1))
     if data.get("min_dwell_time") is not None:
         data["min_dwell_time"] = float(data["min_dwell_time"])
     return data
@@ -106,8 +111,9 @@ class AlertRulesMixin:
 
     def create_alert_rule(
         self, *, name: str, event_type: str = "", zone_id: str = "", camera_id: str = "",
-        category: str = "", min_dwell_time: float | None = None, target_severity: str = "warning",
-        enabled: bool = True, add_tags: str = "",
+        category: str = "", entity_id: str = "", entity_name: str = "",
+        min_dwell_time: float | None = None, target_severity: str = "warning",
+        promote_to_alert: bool = True, enabled: bool = True, add_tags: str = "",
     ) -> dict[str, Any]:
         """Insert a new alert promotion rule and return the hydrated record."""
         clean_name = str(name or "").strip()
@@ -118,7 +124,9 @@ class AlertRulesMixin:
         params = (
             clean_name, 1 if enabled else 0, str(event_type or "").strip(),
             str(zone_id or "").strip(), str(camera_id or "").strip(),
-            str(category or "").strip(), dwell, sev, str(add_tags or "").strip(),
+            str(category or "").strip(), str(entity_id or "").strip(),
+            str(entity_name or "").strip(), dwell, sev,
+            1 if promote_to_alert else 0, str(add_tags or "").strip(),
         )
         with self._lock:
             if self._conn is None:
@@ -127,8 +135,9 @@ class AlertRulesMixin:
             try:
                 cur.execute(
                     "INSERT INTO alert_promotion_rules "
-                    "(name, enabled, event_type, zone_id, camera_id, category, min_dwell_time, target_severity, add_tags) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "(name, enabled, event_type, zone_id, camera_id, category, entity_id, "
+                    "entity_name, min_dwell_time, target_severity, promote_to_alert, add_tags) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     params,
                 )
                 rule_id = int(cur.lastrowid)
@@ -154,7 +163,7 @@ class AlertRulesMixin:
                 val = clean
             elif key == "target_severity":
                 val = _validate_severity(val)
-            elif key == "enabled":
+            elif key in ("enabled", "promote_to_alert"):
                 val = 1 if val else 0
             elif key == "min_dwell_time":
                 val = float(val) if val is not None else None

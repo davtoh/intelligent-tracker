@@ -13,6 +13,7 @@ Provides:
 """
 
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -33,7 +34,7 @@ class UniversalEnrollmentManager:
         self,
         db: TrackerDB,
         extractor: Optional[BaseFeatureExtractor] = None,
-        crops_dir: str = "data/crops",
+        crops_dir: Optional[str] = None,
         matcher: Optional[Any] = None,
     ):
         """
@@ -44,7 +45,7 @@ class UniversalEnrollmentManager:
         """
         self.db = db
         self.extractor = extractor or DualModelFeatureExtractor()
-        self.crops_dir = crops_dir
+        self.crops_dir = crops_dir or os.getenv("TRACKER_CROPS_DIR") or os.path.join("data", "crops")
         self.matcher = matcher
         os.makedirs(self.crops_dir, exist_ok=True)
 
@@ -70,8 +71,9 @@ class UniversalEnrollmentManager:
 
     def _save_crop_thumbnail(self, name: str, target_crop: np.ndarray) -> str:
         """Persist enrollment crop JPEG thumbnail and return file path."""
-        clean_name = name.strip().replace(" ", "_").lower() or "entity"
+        clean_name = re.sub(r"[^a-z0-9_-]+", "_", name.strip().lower()).strip("_") or "entity"
         crop_filename = f"entity_{clean_name}_{int(time.time())}_{int(np.random.randint(1000, 9999))}.jpg"
+        os.makedirs(self.crops_dir, exist_ok=True)
         crop_path = os.path.join(self.crops_dir, crop_filename)
         cv2.imwrite(crop_path, target_crop)
         return crop_path
@@ -136,34 +138,24 @@ class UniversalEnrollmentManager:
         )[: max(1, int(top_k))]
         return {"has_collision": len(matches) > 0, "threshold": float(threshold), "matches": matches}
 
-    def enroll(
+    def _record_enrollment_artifacts(
         self,
-        name: str,
-        category: str = "person",
-        frame: Optional[np.ndarray] = None,
-        bbox: Optional[Tuple[int, int, int, int]] = None,
-        crop: Optional[np.ndarray] = None,
-        notes: str = "",
-        security_role: str = "",
-        is_anchor: bool = True,
-        merge_entity_id: Optional[int] = None,
-        force_create_new: bool = False,
-        camera_id: str = "",
-        source: str = "",
-        zone_id: str = "",
-        track_id: Optional[int] = None,
-        video_filename: str = "",
-        media_offset_sec: float = 0.0,
-        run_id: str = "",
-    ) -> Dict[str, Any]:
-        """Universally enroll an entity with dual-model feature extraction."""
-        target_crop = self._resolve_target_crop(frame=frame, bbox=bbox, crop=crop)
-        embedding = self.extractor.extract_crop(target_crop)
-        crop_path = self._save_crop_thumbnail(name, target_crop)
-        entity_id, resolved_name, resolved_cat = self._resolve_or_create_entity(
-            name, category, notes, security_role,
-            merge_entity_id=merge_entity_id, force_create_new=force_create_new,
-        )
+        *,
+        entity_id: int,
+        resolved_cat: str,
+        embedding: np.ndarray,
+        crop_path: str,
+        is_anchor: bool,
+        camera_id: str,
+        source: str,
+        zone_id: str,
+        track_id: Optional[int],
+        bbox: Optional[Tuple[int, int, int, int]],
+        video_filename: str,
+        media_offset_sec: float,
+        run_id: str,
+    ) -> int:
+        """Persist signature, descriptor version, seed sighting, and gallery reload."""
         signature_id = self.db.add_signature(
             entity_id=entity_id, embedding=embedding, crop_path=crop_path,
             is_anchor=1 if is_anchor else 0, locked=1 if is_anchor else 0,
@@ -183,9 +175,35 @@ class UniversalEnrollmentManager:
             )
         if self.matcher and hasattr(self.matcher, "reload_gallery"):
             self.matcher.reload_gallery()
+        return signature_id
+
+    def enroll(
+        self, name: str, category: str = "person",
+        frame: Optional[np.ndarray] = None, bbox: Optional[Tuple[int, int, int, int]] = None,
+        crop: Optional[np.ndarray] = None, notes: str = "", security_role: str = "",
+        is_anchor: bool = True, merge_entity_id: Optional[int] = None,
+        force_create_new: bool = False, camera_id: str = "", source: str = "",
+        zone_id: str = "", track_id: Optional[int] = None,
+        video_filename: str = "", media_offset_sec: float = 0.0, run_id: str = "",
+    ) -> Dict[str, Any]:
+        """Universally enroll an entity with dual-model feature extraction."""
+        target_crop = self._resolve_target_crop(frame=frame, bbox=bbox, crop=crop)
+        embedding = self.extractor.extract_crop(target_crop)
+        crop_path = self._save_crop_thumbnail(name, target_crop)
+        entity_id, resolved_name, resolved_cat = self._resolve_or_create_entity(
+            name, category, notes, security_role,
+            merge_entity_id=merge_entity_id, force_create_new=force_create_new,
+        )
+        signature_id = self._record_enrollment_artifacts(
+            entity_id=entity_id, resolved_cat=resolved_cat, embedding=embedding,
+            crop_path=crop_path, is_anchor=is_anchor, camera_id=camera_id, source=source,
+            zone_id=zone_id, track_id=track_id, bbox=bbox,
+            video_filename=video_filename, media_offset_sec=media_offset_sec, run_id=run_id,
+        )
         return {
             "status": "success", "entity_id": entity_id, "signature_id": signature_id,
             "name": resolved_name, "category": resolved_cat, "crop_path": crop_path,
+            "crop_url": f"/crops/{os.path.basename(crop_path.replace(chr(92), '/'))}",
             "is_anchor": is_anchor, "embedding_dim": len(embedding),
             "merged": merge_entity_id is not None,
         }

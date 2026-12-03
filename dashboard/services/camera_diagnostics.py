@@ -82,37 +82,25 @@ class CameraHealthManager:
                 DeduplicatingLogger().reset(f"camera_error:{camera_id}")
 
     def set_error(
-        self,
-        camera_id: str,
-        error_msg: str,
-        error_code: str = "CONFIG_ERROR",
-        traceback_str: Optional[str] = None,
-        suggested_action: Optional[str] = None,
-        attempted_paths: Optional[List[str]] = None,
-        diagnostics: Optional[Dict[str, Any]] = None,
+        self, camera_id: str, error_msg: str, error_code: str = "CONFIG_ERROR",
+        traceback_str: Optional[str] = None, suggested_action: Optional[str] = None,
+        attempted_paths: Optional[List[str]] = None, diagnostics: Optional[Dict[str, Any]] = None,
     ):
         """Record a failure event with diagnostic metadata and remediation hints."""
         with self._lock:
             report = self._reports.setdefault(camera_id, CameraHealthReport(camera_id=camera_id))
-            report.status = "error"
-            report.last_error = error_msg
-            report.error_code = error_code
+            report.status, report.last_error, report.error_code = "error", error_msg, error_code
             report.traceback = traceback_str
             report.suggested_action = suggested_action or self._deduce_remediation(error_code, error_msg)
             report.failure_count += 1
-            report.fps = 0.0
-            report.last_updated = time.time()
+            report.fps, report.last_updated = 0.0, time.time()
             if attempted_paths:
                 report.attempted_paths = list(attempted_paths)
             if diagnostics:
                 report.diagnostics.update(diagnostics)
             DeduplicatingLogger().warning_once(
-                f"camera_error:{camera_id}",
-                "Camera [%s] reported error (%s): %s",
-                camera_id,
-                error_code,
-                error_msg,
-                target_logger=logger,
+                f"camera_error:{camera_id}", "Camera [%s] reported error (%s): %s",
+                camera_id, error_code, error_msg, target_logger=logger,
             )
 
     def get_health(self, camera_id: str) -> CameraHealthReport:
@@ -202,11 +190,8 @@ def _pool_stream_matches(
 
 
 def _find_active_pool_snapshot(
-    pool: Any,
-    target_source: Union[str, int],
-    *,
-    requested_source: Optional[Union[str, int]] = None,
-    device_name: Optional[str] = None,
+    pool: Any, target_source: Union[str, int], *,
+    requested_source: Optional[Union[str, int]] = None, device_name: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Reuse snapshot and telemetry from a running pool stream matching source or device_name."""
     import base64
@@ -223,15 +208,20 @@ def _find_active_pool_snapshot(
         cfg = pool.camera_configs.get(cam_id, {})
         if not _pool_stream_matches(cfg, stream_mgr, target_str, req_str, device_name):
             continue
+        resolved_dev = device_name or cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
         jpeg_bytes = stream_mgr.get_latest_frame_jpeg()
         if not jpeg_bytes:
-            continue
-        telemetry = stream_mgr.get_latest_telemetry()
-        w, h = telemetry.get("width") or 640, telemetry.get("height") or 480
-        resolved_dev = device_name or cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
+            return {
+                "success": False, "in_use": True, "error_code": "DEVICE_IN_USE",
+                "error": f"Camera is already in use by channel '{cam_id}' (initializing or hibernating)",
+                "source": str(target_source), "resolved_source": str(target_source),
+                "active_stream_id": cam_id, "device_name": resolved_dev,
+            }
+        tel = stream_mgr.get_latest_telemetry()
+        w, h = tel.get("width") or 640, tel.get("height") or 480
         return {
-            "success": True, "source": str(target_source), "resolution": f"{w}x{h}",
-            "width": w, "height": h, "fps": round(float(telemetry.get("fps") or 30.0), 1),
+            "success": True, "in_use": True, "source": str(target_source), "resolution": f"{w}x{h}",
+            "width": w, "height": h, "fps": round(float(tel.get("fps") or 30.0), 1),
             "backend": "Active StreamManager", "device_name": resolved_dev,
             "snapshot_base64": base64.b64encode(jpeg_bytes).decode("ascii"),
             "resolved_source": str(target_source), "active_stream_id": cam_id,
@@ -240,11 +230,36 @@ def _find_active_pool_snapshot(
     return None
 
 
+def _resolve_test_target(
+    target_source: Union[str, int], requested_source: Union[str, int], req_device: Optional[str], pool: Any
+) -> tuple[Union[str, int], Optional[str], Optional[Dict[str, Any]]]:
+    """Resolve non-network test sources via CameraPathResolver with active pool indices."""
+    from intelligent_tracker.camera_resolver import CameraPathResolver
+
+    is_net_or_synth = isinstance(target_source, str) and (
+        target_source.strip().lower() in ("synthetic", "mock", "test")
+        or target_source.lower().startswith(("rtsp://", "rtsps://", "http://", "https://"))
+    )
+    if is_net_or_synth:
+        return target_source, req_device, None
+    active_indices = pool.get_active_usb_indices() if (pool and hasattr(pool, "get_active_usb_indices")) else None
+    kwargs: Dict[str, Any] = {"device_name": req_device}
+    if active_indices:
+        kwargs["active_indices"] = active_indices
+    resolved_src, meta = CameraPathResolver.resolve_camera_source(target_source, **kwargs)
+    if meta.get("status") == "error":
+        return resolved_src, req_device, {
+            "success": False, "source": str(requested_source), "resolved_source": str(resolved_src),
+            "error": meta.get("error") or meta.get("error_code") or "Camera source unavailable",
+            "error_code": meta.get("error_code") or "SOURCE_UNAVAILABLE",
+        }
+    return resolved_src, meta.get("device_name") or req_device, None
+
+
 def probe_camera_test_request(
     req: Any, pool: Any = None, device_name: Optional[str] = None
 ) -> Dict[str, Any]:
     """Probe a candidate camera source or reuse an active pool stream snapshot."""
-    from intelligent_tracker.camera_resolver import CameraPathResolver
     from intelligent_tracker.discovery import build_preset_rtsp_url, test_camera_connection
 
     req_device = device_name if device_name is not None else getattr(req, "device_name", None)
@@ -258,15 +273,11 @@ def probe_camera_test_request(
     if target_source is None or target_source == "":
         target_source = "synthetic"
     requested_source = target_source
-    resolved_device_name = req_device
     if isinstance(target_source, str) and target_source.isdigit():
         target_source = int(target_source)
-    if req_device and not (isinstance(target_source, str) and target_source.lower().startswith(("rtsp://", "rtsps://", "http://", "https://"))):
-        resolved_src, meta = CameraPathResolver.resolve_camera_source(target_source, device_name=req_device)
-        if meta.get("status") != "error":
-            target_source = resolved_src
-            resolved_device_name = meta.get("device_name") or req_device
-
+    target_source, resolved_device_name, err_resp = _resolve_test_target(target_source, requested_source, req_device, pool)
+    if err_resp is not None:
+        return err_resp
     active = _find_active_pool_snapshot(
         pool, target_source, requested_source=requested_source, device_name=resolved_device_name
     )
@@ -297,6 +308,7 @@ def collect_active_usb_metadata(pool: Any, active_indices: set[int]) -> dict[int
 
     meta: dict[int, dict[str, Any]] = {}
     streams = snapshot_pool_streams(pool)
+    infos_by_idx = {d["index"]: d for d in CameraDeviceHandler.get_device_infos()}
     for row in pool.list_cameras():
         mgr = streams.get(row.get("id"))
         matched_idx = _match_active_index(row, mgr, active_indices)
@@ -304,17 +316,21 @@ def collect_active_usb_metadata(pool: Any, active_indices: set[int]) -> dict[int
             continue
         res = row.get("resolution", "640x480")
         w, _, h = str(res).partition("x")
-        dev_name = row.get("device_name") or row.get("name") or f"USB Camera {matched_idx}"
+        hw_info = infos_by_idx.get(matched_idx)
+        hw_name = str(hw_info["name"]) if hw_info and hw_info.get("name") else CameraDeviceHandler.get_friendly_name(matched_idx)
+        dev_name = row.get("device_name") or hw_name
+        dev_path = str(hw_info.get("device_path", "")) if hw_info else ""
+        is_virt = bool(hw_info["is_virtual"]) if (hw_info and "is_virtual" in hw_info) else CameraDeviceHandler.is_virtual_device(dev_name, dev_path)
         backend = (
             getattr(mgr, "_backend", None)
             or getattr(getattr(mgr, "video_source", None), "backend_name", None)
             or row.get("backend")
         )
         entry: dict[str, Any] = {
-            "index": matched_idx, "name": dev_name, "device_name": dev_name,
+            "index": matched_idx, "name": dev_name, "device_name": dev_name, "device_path": dev_path,
             "resolution": res, "width": int(w) if w.isdigit() else 640,
             "height": int(h) if h.isdigit() else 480, "fps": float(row.get("fps") or 30.0),
-            "is_virtual": CameraDeviceHandler.is_virtual_device(dev_name), "in_use": True,
+            "is_virtual": is_virt, "in_use": True,
         }
         if backend:
             entry["backend"] = backend

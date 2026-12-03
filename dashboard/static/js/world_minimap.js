@@ -278,8 +278,10 @@
     lastRenderCtx = { canvas, activeCameraId, homography, zones };
     if (viewport.viewMode === 'camera') { renderActiveView(canvas, activeCameraId, homography, zones); return; }
     if (dragPreview) { renderWorldMap(canvas, getEffectiveWorldMap(), activeCameraId); return; }
+    const tabEl = typeof document !== 'undefined' ? document.getElementById('tab-studio') : null;
+    if (!force && tabEl && !tabEl.classList?.contains('active')) return;
     const now = Date.now();
-    if (!fetchInFlight && (force || now - lastFetchMs > 750 || !cachedWorldMap)) {
+    if (!fetchInFlight && (force || now - lastFetchMs > 180 || !cachedWorldMap)) {
       fetchInFlight = true;
       lastFetchMs = now;
       try {

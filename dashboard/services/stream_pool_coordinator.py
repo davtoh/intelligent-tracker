@@ -72,16 +72,26 @@ def _sync_manager_hibernation(mgr: Any, should_hib: bool) -> None:
 
 def _seed_initial_focused_camera(pms: Any, camera_configs: dict[str, dict[str, Any]]) -> None:
     """Seed focused_camera_id from the first enabled camera on cold boot when unset."""
-    if pms is not None and pms.focused_camera_id is None:
-        first_enabled = next((cid for cid, cfg in camera_configs.items() if cfg.get("enabled", True)), None)
-        if first_enabled:
-            pms.update(focused_camera_id=first_enabled)
+    if pms is None or pms.focused_camera_id is not None or not isinstance(camera_configs, dict):
+        return
+    first_enabled = next(
+        (cid for cid, cfg in camera_configs.items() if isinstance(cfg, dict) and cfg.get("enabled", True)),
+        None,
+    )
+    if first_enabled:
+        pms.update(focused_camera_id=first_enabled)
 
 
 def _start_enabled_streams(coord: Any, camera_configs: dict[str, dict[str, Any]], autostart: bool, reuse_existing: bool) -> None:
     """Register and optionally start all enabled streams outside the coordinator lock."""
+    if not isinstance(camera_configs, dict):
+        logger.warning("Ignoring malformed camera_configs of type %s", type(camera_configs).__name__)
+        return
     to_start = []
     for cid, cfg in list(camera_configs.items()):
+        if not isinstance(cfg, dict):
+            logger.warning("Ignoring malformed camera config entry for [%s]: %s", cid, type(cfg).__name__)
+            continue
         if not cfg.get("enabled", True):
             register_disabled_world_node(coord, cid, cfg)
             continue

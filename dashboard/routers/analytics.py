@@ -108,6 +108,21 @@ async def toggle_heatmap(
     return {"draw_heatmap": res}
 
 
+def _resolve_entity_thumbnail_url(sigs: list[dict]) -> Optional[str]:
+    """Select the best non-empty crop path from entity signatures (anchors first)."""
+    ordered = sorted(sigs or [], key=lambda s: (0 if s.get("is_anchor") else 1))
+    for sig in ordered:
+        raw = str(sig.get("crop_path") or "").strip()
+        if not raw:
+            continue
+        if raw.startswith(("/crops/", "/static/", "http://", "https://", "data:")):
+            return raw
+        base = os.path.basename(raw.replace("\\", "/"))
+        if base:
+            return f"/crops/{base}"
+    return None
+
+
 def _fetch_entities_summary(db, category: Optional[str]) -> list[dict]:
     """Query entities with sighting counts and thumbnail metadata synchronously."""
     entities = db.list_entities(category=category)
@@ -120,14 +135,11 @@ def _fetch_entities_summary(db, category: Optional[str]) -> list[dict]:
         sigs = db.get_signatures(entity_id=ent_id)
         ent_dict["appearance_count"] = sighting_counts.get(ent_id, 0)
         ent_dict["signature_count"] = len(sigs)
-        ent_dict["thumbnail_url"] = (
-            f"/crops/{os.path.basename(sigs[0]['crop_path'])}"
-            if sigs and sigs[0].get("crop_path")
-            else None
-        )
+        ent_dict["thumbnail_url"] = _resolve_entity_thumbnail_url(sigs)
         ent_dict["last_seen"] = sightings[0]["timestamp"] if sightings else ent_dict["created_at"]
         result.append(ent_dict)
-    return result
+    from dashboard.services.review_gallery_coupling import enrich_entity_summaries_with_ground_truth
+    return enrich_entity_summaries_with_ground_truth(db, result)
 
 
 @router.get("/entities")
@@ -268,34 +280,20 @@ async def list_sighting_sources(request: Request, db: TrackerDB = Depends(get_db
 @router.get("/events")
 async def list_recent_events(
     request: Request,
-    camera_id: Optional[str] = None,
-    severity: Optional[str] = None,
-    min_severity: Optional[str] = None,
-    event_type: Optional[str] = None,
-    zone_id: Optional[str] = None,
-    start_time: Optional[float] = None,
-    end_time: Optional[float] = None,
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-    paginated: bool = False,
-    db: TrackerDB = Depends(get_db),
+    camera_id: Optional[str] = None, severity: Optional[str] = None,
+    min_severity: Optional[str] = None, event_type: Optional[str] = None,
+    zone_id: Optional[str] = None, start_time: Optional[float] = None,
+    end_time: Optional[float] = None, alerts_only: bool = False,
+    limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+    paginated: bool = False, db: TrackerDB = Depends(get_db),
 ):
     """Get recent security and tracking alerts merged from EventBus and TrackerDB."""
     mgr = get_active_stream_manager(camera_id, conn=request) if camera_id else get_active_stream_manager(conn=request)
     return await asyncio.to_thread(
-        query_merged_events,
-        mgr,
-        db,
-        camera_id=camera_id,
-        severity=severity,
-        min_severity=min_severity,
-        event_type=event_type,
-        zone_id=zone_id,
-        start_time=start_time,
-        end_time=end_time,
-        limit=limit,
-        offset=offset,
-        paginated=paginated,
+        query_merged_events, mgr, db, camera_id=camera_id, severity=severity,
+        min_severity=min_severity, event_type=event_type, zone_id=zone_id,
+        start_time=start_time, end_time=end_time, alerts_only=alerts_only,
+        limit=limit, offset=offset, paginated=paginated,
     )
 
 

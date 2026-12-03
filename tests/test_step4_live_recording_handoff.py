@@ -97,7 +97,8 @@ class TestLiveRecordingHandoff(unittest.TestCase):
         self.assertIsNotNone(stream)
         self.assertEqual(len(stream["frame_detections"]), 2)
         self.assertEqual(stream["frame_detections"][0]["time"], 0.0)
-        self.assertEqual(stream["frame_detections"][1]["time"], 0.5)
+        # OBS-057: live_capture timestamps align to written MP4 PTS (frame_idx / fps = 1 / 20.0)
+        self.assertEqual(stream["frame_detections"][1]["time"], 0.05)
 
     def test_live_capture_skips_db_when_db_getter_returns_none(self) -> None:
         """Recording without a resolved DB completes stop() without touching default DB."""

@@ -10,6 +10,7 @@ Provides:
 """
 
 import logging
+from collections.abc import Collection
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union, Any
 
@@ -102,36 +103,61 @@ class CameraPathResolver:
         logger.warning("Video file not found for source '%s'. Attempted: %s", raw, attempted)
         return None, "FILE_NOT_FOUND", attempted
 
+    @staticmethod
+    def _find_active_physical_camera(
+        infos_by_idx: Dict[int, Dict[str, Any]], active_indices: Optional[Collection[int]]
+    ) -> Optional[Tuple[int, Dict[str, Any]]]:
+        if not active_indices:
+            return None
+        for active_idx in sorted(set(active_indices)):
+            info = infos_by_idx.get(active_idx)
+            if info is not None and not info.get("is_virtual", False):
+                return active_idx, {
+                    "resolved_by": "active_physical_camera", "device_index": active_idx,
+                    "device_name": info["name"], "device_path": info.get("device_path", ""),
+                    "is_virtual": False, "status": "ok",
+                }
+        return None
+
     @classmethod
-    def _resolve_auto_camera(cls, prefer_physical: bool = True) -> Tuple[Union[str, int], Dict[str, Any]]:
-        """Resolve 'real'/'auto' sources while preferring non-virtual cameras."""
-        idx = CameraDeviceHandler.find_first_working_camera(prefer_physical=prefer_physical)
+    def _resolve_auto_camera(
+        cls,
+        prefer_physical: bool = True,
+        active_indices: Optional[Collection[int]] = None,
+    ) -> Tuple[Union[str, int], Dict[str, Any]]:
+        """Resolve 'real'/'auto' sources while strictly preferring physical cameras."""
+        infos = CameraDeviceHandler.get_device_infos()
+        infos_by_idx = {d["index"]: d for d in infos}
+        if prefer_physical:
+            active_match = cls._find_active_physical_camera(infos_by_idx, active_indices)
+            if active_match is not None:
+                return active_match
+        find_kwargs: Dict[str, Any] = {"prefer_physical": prefer_physical}
+        if active_indices:
+            find_kwargs["active_indices"] = active_indices
+        idx = CameraDeviceHandler.find_first_working_camera(**find_kwargs)
         if idx is not None:
+            info = infos_by_idx.get(idx)
+            dev_name = info["name"] if info else CameraDeviceHandler.get_friendly_name(idx)
+            dev_path = info.get("device_path", "") if info else ""
+            is_virt = bool(info.get("is_virtual", False)) if info else CameraDeviceHandler.is_virtual_device(dev_name, dev_path)
             return idx, {
-                "resolved_by": "auto_detect",
-                "device_index": idx,
-                "device_name": CameraDeviceHandler.get_friendly_name(idx),
-                "status": "ok",
+                "resolved_by": "auto_detect", "device_index": idx, "device_name": dev_name,
+                "device_path": dev_path, "is_virtual": is_virt, "status": "ok",
             }
-        known_names = CameraDeviceHandler.get_device_names()
-        physical_indices = [i for i, n in enumerate(known_names) if not CameraDeviceHandler.is_virtual_device(n)]
-        if physical_indices:
-            fallback_idx = physical_indices[0]
-            fallback_name = known_names[fallback_idx]
-            logger.warning("Auto-detect had no open stream; falling back to physical device #%d (%s)", fallback_idx, fallback_name)
-            return fallback_idx, {
-                "resolved_by": "physical_registry_fallback",
-                "device_index": fallback_idx,
-                "device_name": fallback_name,
-                "status": "ok",
+        physical = [d for d in infos if not d.get("is_virtual", False)]
+        if physical:
+            chosen = physical[0]
+            logger.warning("Auto-detect had no open stream; falling back to physical device #%d (%s)", chosen["index"], chosen["name"])
+            return chosen["index"], {
+                "resolved_by": "physical_registry_fallback", "device_index": chosen["index"],
+                "device_name": chosen["name"], "device_path": chosen.get("device_path", ""),
+                "is_virtual": False, "status": "ok",
             }
-        logger.error("No physical camera found; virtual device present at index 0 rejected for 'real'")
-        return 0, {
-            "resolved_by": "emergency_fallback",
-            "device_index": 0,
-            "status": "warning_virtual_camera",
-            "error": "NO_PHYSICAL_CAMERA_AVAILABLE",
-            "error_code": "NO_PHYSICAL_CAMERA_AVAILABLE",
+        logger.error("No physical camera found; refusing virtual camera fallback for 'real'")
+        return "", {
+            "resolved_by": "no_physical_camera", "status": "error",
+            "error": "No physical hardware camera available", "error_code": "NO_PHYSICAL_CAMERA_AVAILABLE",
         }
 
     @classmethod
@@ -139,29 +165,38 @@ class CameraPathResolver:
         cls, target_idx: int, device_name: Optional[str]
     ) -> Tuple[Union[str, int], Dict[str, Any]]:
         """Resolve a numeric camera index with friendly-name drift remapping and registry metadata."""
-        known_names = CameraDeviceHandler.get_device_names()
+        infos = CameraDeviceHandler.get_device_infos()
         if device_name:
             clean_target = device_name.strip().lower()
-            for cur_idx, name in enumerate(known_names):
+            for info in infos:
+                name = str(info.get("name", ""))
                 if clean_target in name.lower():
+                    cur_idx = int(info["index"])
                     if cur_idx != target_idx:
                         logger.info("Hardware device '%s' shifted from index #%d to index #%d", device_name, target_idx, cur_idx)
                     return cur_idx, {
                         "resolved_by": "device_name_match",
                         "device_index": cur_idx,
                         "device_name": name,
+                        "device_path": info.get("device_path", ""),
+                        "is_virtual": bool(info.get("is_virtual", False)),
                         "original_index": target_idx,
                         "status": "ok",
                     }
-        in_registry = (0 <= target_idx < len(known_names)) if known_names else None
-        resolved_name = known_names[target_idx] if in_registry else f"USB Camera {target_idx}"
+        by_idx = {int(d["index"]): d for d in infos}
+        matched = by_idx.get(target_idx)
+        in_registry = (matched is not None) if infos else None
+        resolved_name = str(matched["name"]) if matched else f"USB Camera {target_idx}"
+        dev_path = str(matched.get("device_path", "")) if matched else ""
+        is_virt = bool(matched["is_virtual"]) if matched else CameraDeviceHandler.is_virtual_device(resolved_name, dev_path)
         return target_idx, {
             "resolved_by": "numeric_index",
             "device_index": target_idx,
             "device_name": resolved_name,
-            "is_virtual": CameraDeviceHandler.is_virtual_device(resolved_name),
+            "device_path": dev_path,
+            "is_virtual": is_virt,
             "device_in_registry": in_registry,
-            "available_device_count": len(known_names),
+            "available_device_count": len(infos),
             "status": "ok",
         }
 
@@ -171,6 +206,7 @@ class CameraPathResolver:
         source: Union[str, int],
         device_name: Optional[str] = None,
         prefer_physical: bool = True,
+        active_indices: Optional[Collection[int]] = None,
     ) -> Tuple[Union[str, int], Dict[str, Any]]:
         """Resolve camera source to a live runtime handle (int device index, file path, or URL)."""
         s_str = str(source).strip()
@@ -182,13 +218,21 @@ class CameraPathResolver:
         if lower_s in ("libcamera", "rpi", "picamera", "rpicam") or lower_s.startswith("libcamerasrc"):
             return "libcamera", {"resolved_by": "libcamera", "status": "ok"}
         if lower_s in ("real", "auto", "physical", "hardware", "webcam"):
-            return cls._resolve_auto_camera(prefer_physical=prefer_physical)
+            return cls._resolve_auto_camera(prefer_physical=prefer_physical, active_indices=active_indices)
         if s_str.isdigit() or isinstance(source, int):
             return cls._resolve_numeric_camera(int(source), device_name)
 
-        for i, name in enumerate(CameraDeviceHandler.get_device_names()):
+        for info in CameraDeviceHandler.get_device_infos():
+            name = str(info.get("name", ""))
             if lower_s in name.lower():
-                return i, {"resolved_by": "friendly_name_string", "device_index": i, "device_name": name, "status": "ok"}
+                return int(info["index"]), {
+                    "resolved_by": "friendly_name_string",
+                    "device_index": int(info["index"]),
+                    "device_name": name,
+                    "device_path": info.get("device_path", ""),
+                    "is_virtual": bool(info.get("is_virtual", False)),
+                    "status": "ok",
+                }
 
         resolved_file, err_code, attempted = cls.resolve_file_source(s_str)
         if resolved_file:

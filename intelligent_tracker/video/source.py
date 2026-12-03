@@ -10,11 +10,12 @@ import numpy as np
 from intelligent_tracker.video.capture_worker import CaptureWorkerMixin
 from intelligent_tracker.video.hibernation import StreamHibernationMixin
 from intelligent_tracker.video.lifecycle import CaptureLifecycleMixin
+from intelligent_tracker.video.seek_helper import VideoSeekMixin
 
 logger = logging.getLogger(__name__)
 
 
-class VideoSource(StreamHibernationMixin, CaptureLifecycleMixin, CaptureWorkerMixin):
+class VideoSource(VideoSeekMixin, StreamHibernationMixin, CaptureLifecycleMixin, CaptureWorkerMixin):
     """Thread-safe non-blocking video stream reader.
 
     Runs a background acquisition thread that keeps reading frames from OpenCV
@@ -63,6 +64,10 @@ class VideoSource(StreamHibernationMixin, CaptureLifecycleMixin, CaptureWorkerMi
         self._pause_event = threading.Event()
         self._pause_event.set()
         self._ready_event = threading.Event()
+        self._duration_s: Optional[float] = None
+        self._pending_seek_s: Optional[float] = None
+        self._seek_lock = threading.Lock()
+        self._seek_seq = 0
         self._first_frame_read = False
         self._lock = threading.Lock()
         self._queue: queue.Queue = queue.Queue(maxsize=self.buffer_size)

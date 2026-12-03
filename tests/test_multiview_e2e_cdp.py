@@ -53,7 +53,10 @@ def _wait_port_file(profile_dir: Path, proc: subprocess.Popen, timeout_s: float 
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         if port_file.is_file():
-            lines = [ln.strip() for ln in port_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            try:
+                lines = [ln.strip() for ln in port_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            except OSError:
+                lines = []
             if len(lines) >= 2:
                 return int(lines[0]), lines[1]
         if proc.poll() is not None:

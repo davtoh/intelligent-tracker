@@ -8,6 +8,7 @@ Captures unhandled request panics, background thread exceptions, and
 records contextual metadata (path, method, client) into .diagnostics/traces/.
 """
 
+import contextvars
 import logging
 import os
 from pathlib import Path
@@ -17,10 +18,45 @@ from typing import Any, Optional
 from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import Response
+from starlette.websockets import WebSocketDisconnect
 
 logger = logging.getLogger("intelligent_tracker.diagnostic_bridge")
 
 _SKILL = "system-diagnostics"
+_CURRENT_RECORDING_ID: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "frontier_recording_id", default=None
+)
+
+
+def _default_workspace_root() -> Path:
+    """Return the repository root path independent of current working directory."""
+    return Path(__file__).resolve().parents[2]
+
+
+def _is_active_test_runner() -> bool:
+    """Return True only when an actual test runner is executing (ignores numpy's unittest import)."""
+    if os.environ.get("DIAGNOSTICS_TRACE_IN_TESTS") == "1":
+        return False
+    if os.environ.get("IT_TRACE_TEST_MODE", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    if "pytest" in sys.modules or "_pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST")):
+        return True
+    main_mod = sys.modules.get("__main__")
+    spec = getattr(main_mod, "__spec__", None)
+    spec_name = getattr(spec, "name", "") or ""
+    if spec_name == "unittest" or spec_name.startswith("unittest."):
+        return True
+    main_file = str(getattr(main_mod, "__file__", "") or "").replace("\\", "/").lower()
+    if main_file:
+        base = Path(main_file).name
+        if "/unittest/" in main_file or "/tests/" in main_file or base.startswith("test_") or base.endswith("_test.py"):
+            return True
+    return False
+
+
+def get_current_recording_id() -> Optional[str]:
+    """Return the validated X-Debug-Recording-Id bound to the current request/WS context."""
+    return _CURRENT_RECORDING_ID.get()
 
 
 def _engine_candidates() -> list[Path]:
@@ -52,6 +88,8 @@ _obs: Optional[Any] = None
 
 try:
     import trace_recorder as _recorder_mod  # type: ignore
+    if _recorder_mod is not None and hasattr(_recorder_mod, "_is_test_runner_active"):
+        _recorder_mod._is_test_runner_active = _is_active_test_runner
 except ImportError:
     _recorder_mod = None
 
@@ -74,12 +112,15 @@ def _clean_recording_id(value: Any) -> Optional[str]:
 
 
 def init_diagnostic_tracer(workspace_root: Optional[Path] = None) -> bool:
-    """Initialize runtime trace recording hooks."""
+    """Initialize runtime trace recording hooks (skipped when running under a test runner)."""
     if _recorder_mod and hasattr(_recorder_mod, "install_trace_recorder"):
-        ws = workspace_root or Path.cwd()
-        _recorder_mod.install_trace_recorder(workspace_root=ws)
-        logger.info("Initialized Universal Runtime Diagnostic Trace Recorder.")
-        return True
+        if workspace_root is None and _is_active_test_runner():
+            return False
+        ws = (workspace_root or _default_workspace_root()).resolve()
+        installed = bool(_recorder_mod.install_trace_recorder(workspace_root=ws))
+        if installed:
+            logger.info("Initialized Universal Runtime Diagnostic Trace Recorder (%s).", ws)
+        return installed
     logger.debug("Runtime Diagnostic Trace Recorder not installed or not discoverable.")
     return False
 
@@ -91,14 +132,17 @@ def capture_runtime_exception(
 ) -> Optional[dict[str, Any]]:
     """Capture an explicit exception into .diagnostics/trace_catalog.json."""
     if _recorder_mod and hasattr(_recorder_mod, "record_exception"):
-        return _recorder_mod.record_exception(exc, context=context, workspace_root=workspace_root)
+        if workspace_root is None and _is_active_test_runner():
+            return {"skipped": True, "reason": "test_runner_active"}
+        ws = (workspace_root or _default_workspace_root()).resolve()
+        return _recorder_mod.record_exception(exc, context=context, workspace_root=ws)
     return None
 
 
 def get_recent_traces(limit: int = 10, workspace_root: Optional[Path] = None) -> list[dict[str, Any]]:
     """Retrieve recent crash issues from .diagnostics/trace_catalog.json."""
     if _recorder_mod and hasattr(_recorder_mod, "TraceCatalogManager"):
-        ws = workspace_root or Path(__file__).resolve().parents[2]
+        ws = workspace_root or _default_workspace_root()
         mgr = _recorder_mod.TraceCatalogManager(ws)
         catalog = mgr.load_catalog()
         issues = catalog.get("issues", [])
@@ -129,42 +173,96 @@ class StaticNoCacheMiddleware:
 
 
 class DiagnosticTraceMiddleware:
-    """Pure ASGI middleware capturing unhandled HTTP 500 exceptions without buffering range streams.
+    """Pure ASGI middleware capturing HTTP 5xx responses, unhandled exceptions, and WebSocket errors.
 
-    Copies validated ``X-Debug-Recording-Id`` request headers into the trace context as
-    ``recording_id`` for correlation with HUD observations.
+    Copies validated ``X-Debug-Recording-Id`` request headers into both trace context and
+    a request-scoped ContextVar (``get_current_recording_id()``) for log correlation.
     """
 
     def __init__(self, app: Any, workspace_root: Optional[Path] = None) -> None:
         self.app = app
         self.workspace_root = workspace_root
 
+    @staticmethod
+    def _build_context(
+        scope: dict[str, Any],
+        recording_id: Optional[str],
+        *,
+        is_ws: bool = False,
+        status_code: Optional[int] = None,
+        handled_5xx: bool = False,
+    ) -> dict[str, Any]:
+        client = scope.get("client")
+        path = str(scope.get("path", "/"))
+        ctx: dict[str, Any] = {
+            "http_path": path,
+            "client_host": str(client[0]) if client else "unknown",
+        }
+        if is_ws:
+            ctx["scope_type"] = "websocket"
+            ctx["ws_path"] = path
+        else:
+            ctx["http_method"] = str(scope.get("method", "GET"))
+        if status_code is not None:
+            ctx["http_status"] = status_code
+        if handled_5xx:
+            ctx["handled_5xx"] = True
+        if recording_id:
+            ctx["recording_id"] = recording_id
+        return ctx
+
+    def _record_failure(self, exc: BaseException, context: dict[str, Any], *, is_ws: bool) -> None:
+        capture_runtime_exception(exc, context=context, workspace_root=self.workspace_root)
+        from dashboard.services.debug_session import is_debug_mode, record_debug_event
+
+        if is_debug_mode():
+            method = "WS" if is_ws else str(context.get("http_method", "GET"))
+            path = str(context.get("ws_path") if is_ws else context.get("http_path", "/"))
+            kind = "WebSocket" if is_ws else "HTTP 500"
+            logger.exception("Unhandled %s error on %s %s", kind, method, path, extra={"_diagnostic_traced": True})
+            record_debug_event(exc, http_method=method, http_path=path)
+
+    async def _handle_http(self, scope: dict[str, Any], receive: Any, send: Any, recording_id: Optional[str]) -> None:
+        response_status = 0
+
+        async def _send_wrapper(message: dict[str, Any]) -> None:
+            nonlocal response_status
+            if message.get("type") == "http.response.start":
+                response_status = int(message.get("status", 200))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, _send_wrapper)
+        except Exception as exc:
+            ctx = self._build_context(scope, recording_id, status_code=500)
+            self._record_failure(exc, ctx, is_ws=False)
+            raise
+        if response_status >= 500:
+            ctx = self._build_context(scope, recording_id, status_code=response_status, handled_5xx=True)
+            err = RuntimeError(f"HTTP {response_status} response on {ctx['http_method']} {ctx['http_path']}")
+            capture_runtime_exception(err, context=ctx, workspace_root=self.workspace_root)
+
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
-        if scope.get("type") != "http":
+        scope_type = scope.get("type")
+        if scope_type not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
+        recording_id = _clean_recording_id(Headers(scope=scope).get(RECORDING_ID_HEADER))
+        token = _CURRENT_RECORDING_ID.set(recording_id)
         try:
-            await self.app(scope, receive, send)
-        except Exception as exc:
-            headers = Headers(scope=scope)
-            client = scope.get("client")
-            method = str(scope.get("method", "GET"))
-            path = str(scope.get("path", "/"))
-            context: dict[str, Any] = {
-                "http_method": method,
-                "http_path": path,
-                "client_host": str(client[0]) if client else "unknown",
-            }
-            recording_id = _clean_recording_id(headers.get(RECORDING_ID_HEADER))
-            if recording_id:
-                context["recording_id"] = recording_id
-            capture_runtime_exception(exc, context=context, workspace_root=self.workspace_root)
-            from dashboard.services.debug_session import is_debug_mode, record_debug_event
-
-            if is_debug_mode():
-                logger.exception("Unhandled HTTP 500 on %s %s", method, path)
-                record_debug_event(exc, http_method=method, http_path=path)
-            raise exc
+            if scope_type == "http":
+                await self._handle_http(scope, receive, send, recording_id)
+                return
+            try:
+                await self.app(scope, receive, send)
+            except WebSocketDisconnect:
+                raise
+            except Exception as exc:
+                ctx = self._build_context(scope, recording_id, is_ws=True)
+                self._record_failure(exc, ctx, is_ws=True)
+                raise
+        finally:
+            _CURRENT_RECORDING_ID.reset(token)
 
 
 def _readable(host: str) -> bool:

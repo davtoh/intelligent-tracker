@@ -137,3 +137,43 @@ The edge web dashboard (``/``) is upgraded to provide matching ergonomics and re
 * **Bidirectional Hash Routing:** Synchronizes active tabs and dialog states to the URL (``#live``, ``#videos``, ``#gallery``, ``#cameras``), preserving deep links and browser Back/Forward navigation.
 * **Foolproof Stream Reconnect:** Automatic detachment and clean reconnection of MJPEG streams on tab switching, eliminating broken image states.
 
+6. Hub-to-Edge Delegated RBAC Tokens & Rolling CMAF DVR Endpoints
+-----------------------------------------------------------------
+
+To support least-privilege multi-operator administration and instant browser timeshift playback from both the local edge dashboard and an upstream Enterprise Hub, the edge node exposes centralized RBAC authentication and Rolling CMAF/fMP4 DVR streaming (``ADR-24``).
+
+Hub-to-Edge Delegated RBAC Tokens (``TRACKER_SHARED_SECRET``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+All mutating administrative and configuration endpoints require the ``ADMIN`` role, while read-only monitoring, telemetry, and DVR playback routes are accessible to ``VIEW`` clients (default anonymous role unless ``auth.require_login_for_view`` is enabled in ``configs/admin.yaml``).
+
+When an Enterprise Hub proxies or embeds an edge operator session, it mints a short-lived HMAC-SHA256 delegated bearer token signed with ``TRACKER_SHARED_SECRET``:
+
+.. code-block:: text
+
+   Authorization: Bearer <base64url(payload_json)>.<hex_hmac_sha256>
+
+Where ``payload_json`` contains:
+
+.. code-block:: json
+
+   {
+     "sub": "hub-operator@enterprise.example",
+     "role": "ADMIN",
+     "iss": "enterprise-hub",
+     "exp": 1764694800
+   }
+
+The edge node verifies the signature in constant time (``hmac.compare_digest``), rejects expired tokens (``exp < now``), and grants ``ADMIN`` or ``VIEW`` scope without requiring a separate local password login.
+
+Rolling CMAF/fMP4 DVR Endpoints
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Active camera recordings stream into a bounded rolling CMAF/fMP4 HLS ring (``data/videos/.dvr/<dvr_id>/``) containing an initialization segment (``init.mp4``), 2-second media fragments (``seg_*.m4s``), and an atomically updated HLS playlist (``index.m3u8``). On recording stop, the surviving ring segments are losslessly remuxed (``-c copy -movflags +faststart``) into a standard H.264 ``.mp4`` archive.
+
+* ``GET /api/dvr/sessions``: Lists active and recently finalized DVR sessions with window bounds (``window_start_sec``, ``window_end_sec``, ``duration_s``), storage usage, and playlist URL.
+* ``GET /api/dvr/{dvr_id}/manifest``: Returns live DVR metadata, segment count, cap utilization, and CMAF playlist URI for a specific session.
+* ``GET /api/dvr/{dvr_id}/hls/{asset}``: Serves ``index.m3u8`` (``application/vnd.apple.mpegurl``), ``init.mp4`` (``video/mp4``), and ``seg_*.m4s`` (``video/iso.segment``) with strict filename/path-traversal validation.
+* ``POST /api/cameras/{camera_id}/seek``: Requests a thread-safe seek (``{"offset_sec": <float>}``) on seekable file-backed live streams, resetting zone/tripwire state on jump.
+
+

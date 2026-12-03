@@ -48,6 +48,14 @@ def _dispatch_review_action(
     raise ValueError(f"Unsupported review action: {action!r}")
 
 
+def _bind_confidence(al_mgr: Any, confidence_engine: Any) -> None:
+    """Attach optional ``confidence_engine`` to ``al_mgr`` if unset."""
+    if confidence_engine is not None and getattr(al_mgr, "confidence_engine", None) is None:
+        al_mgr.confidence_engine = confidence_engine
+        if hasattr(al_mgr, "_actions"):
+            al_mgr._actions.confidence_engine = confidence_engine
+
+
 def execute_review_action_with_audit(
     db: Any,
     al_mgr: Any,
@@ -57,6 +65,7 @@ def execute_review_action_with_audit(
     request: Any = None,
     reload_galleries: Callable[..., Any] | None = None,
     pool: Any = None,
+    confidence_engine: Any = None,
     target_entity_id: int | None = None,
     name: str = "",
     category: str = "person",
@@ -65,6 +74,7 @@ def execute_review_action_with_audit(
     reviewer: str = "operator",
 ) -> dict[str, Any]:
     """Execute an audited review action, reload galleries, and sync ``video_runs``."""
+    _bind_confidence(al_mgr, confidence_engine)
     item = db.get_review_item(item_id)
     res = _dispatch_review_action(
         al_mgr, action=action, item_id=item_id, target_entity_id=target_entity_id,
@@ -72,14 +82,11 @@ def execute_review_action_with_audit(
     )
     if res.get("status") in ("not_found", "failed"):
         return res
-    if action != "dismiss":
+    if action != "dismiss" or res.get("negative_exemplar_id") is not None:
         _reload_and_invalidate(reload_galleries, request, pool)
     sync_entity_id = target_entity_id if action == "reassign" else res.get("entity_id")
     sync_meta = sync_review_resolution_to_video_runs(
-        db,
-        item=item,
-        action=action,
-        entity_id=sync_entity_id,
+        db, item=item, action=action, entity_id=sync_entity_id,
         entity_name=name if action == "enroll_new" else "",
         category=category if action == "enroll_new" else "",
     )

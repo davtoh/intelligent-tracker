@@ -6,9 +6,13 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from dashboard.services.diagnostic_bridge import capture_runtime_exception
+from dashboard.services.diagnostic_bridge import (
+    capture_runtime_exception,
+    get_current_recording_id,
+)
 
 _ALLOWED_PREFIXES = ("intelligent_tracker", "dashboard")
+_EXCLUDED_LOGGERS = ("intelligent_tracker.diagnostic_bridge",)
 
 
 class DiagnosticLogHandler(logging.Handler):
@@ -25,10 +29,13 @@ class DiagnosticLogHandler(logging.Handler):
         self._cooldown_s = max(0.0, float(cooldown_s))
         self._clock = clock
         self._lock = threading.Lock()
+        self._local = threading.local()
         self._last_seen: dict[tuple[str, str], float] = {}
 
     @staticmethod
     def _is_target_logger(logger_name: str) -> bool:
+        if logger_name in _EXCLUDED_LOGGERS:
+            return False
         return any(
             logger_name == prefix or logger_name.startswith(f"{prefix}.")
             for prefix in _ALLOWED_PREFIXES
@@ -44,9 +51,12 @@ class DiagnosticLogHandler(logging.Handler):
             return True
 
     def emit(self, record: logging.LogRecord) -> None:
-        """Record deduplicated ERROR+ log events without ever raising."""
+        """Record deduplicated ERROR+ log events without ever raising or double-logging."""
+        if getattr(self._local, "in_emit", False):
+            return
+        self._local.in_emit = True
         try:
-            if record.levelno < logging.ERROR:
+            if record.levelno < logging.ERROR or getattr(record, "_diagnostic_traced", False):
                 return
             if not self._is_target_logger(record.name):
                 return
@@ -65,6 +75,9 @@ class DiagnosticLogHandler(logging.Handler):
                 "pathname": record.pathname,
                 "lineno": record.lineno,
             }
+            recording_id = getattr(record, "recording_id", None) or get_current_recording_id()
+            if recording_id:
+                context["recording_id"] = str(recording_id)
             capture_runtime_exception(
                 exc,
                 context=context,
@@ -72,6 +85,8 @@ class DiagnosticLogHandler(logging.Handler):
             )
         except Exception:
             pass
+        finally:
+            self._local.in_emit = False
 
 
 def install_diagnostic_log_handler(

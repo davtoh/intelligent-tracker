@@ -94,8 +94,7 @@
     const framesEl = document.getElementById('rec-frames-val');
     const bytesEl = document.getElementById('rec-bytes-val');
     const fileEl = document.getElementById('rec-filename-val');
-    const startBtn = document.getElementById('btn-record-start');
-    const stopBtn = document.getElementById('btn-record-stop');
+    const recBtn = document.getElementById('btn-record-start');
     const studioBtn = document.getElementById('btn-record-open-studio');
     if (camBadge) camBadge.textContent = status.camera_id ? String(status.camera_id).toUpperCase() : '—';
     if (pill) pill.className = `rec-status-pill ${status.status}`;
@@ -103,12 +102,14 @@
     if (elapsedEl) elapsedEl.textContent = formatElapsed(status.elapsed_s);
     if (framesEl) framesEl.textContent = `${status.frames_written} frames`;
     if (bytesEl) bytesEl.textContent = formatBytes(status.size_bytes);
-    if (fileEl) {
-      fileEl.textContent = status.filename || '—';
-      fileEl.title = status.filename || 'Output MP4 Filename';
+    if (fileEl) { fileEl.textContent = status.filename || '—'; fileEl.title = status.filename || 'Output MP4 Filename'; }
+    if (recBtn) {
+      recBtn.disabled = false;
+      recBtn.textContent = status.is_recording ? '⏹ Stop Recording' : '⏺ Record MP4';
+      recBtn.title = status.is_recording ? 'Stop Active MP4 Recording' : 'Start Live MP4 Recording for Active Camera';
+      recBtn.className = `btn btn-sm ${status.is_recording ? 'btn-danger is-recording' : 'btn-outline'} rec-action-btn`;
+      recBtn.setAttribute('aria-pressed', String(Boolean(status.is_recording)));
     }
-    if (startBtn) startBtn.disabled = status.is_recording;
-    if (stopBtn) stopBtn.disabled = !status.is_recording;
     if (studioBtn) {
       const hasClip = Boolean(status.filename && !status.is_recording);
       studioBtn.style.display = hasClip ? 'inline-flex' : 'none';
@@ -133,14 +134,9 @@
     const key = `${status.camera_id}:${status.recording_id || status.filename}`;
     if (notifiedCompletions.has(key)) return;
     notifiedCompletions.add(key);
-    window.VideoScrubber?.loadVideosList?.();
-    window.showToast?.(
-      'Recording Saved',
-      `${status.filename} (${formatBytes(status.size_bytes)})`,
-      'success',
-      'Open in Video Studio',
-      () => openInVideoStudio(status.filename)
-    );
+    window.dispatchEvent(new CustomEvent('video-recording-completed', { detail: { filename: status.filename, cameraId: status.camera_id, status: status.status } }));
+    if (!window.VideoLibraryRefresh) window.VideoScrubber?.loadVideosList?.();
+    window.showToast?.('Recording Saved', `${status.filename} (${formatBytes(status.size_bytes)})`, 'success', 'Open in Video Studio', () => openInVideoStudio(status.filename));
   }
 
   function pollActiveRecordings() {
@@ -228,8 +224,8 @@
   async function stopRecording(cameraId) {
     const camId = cameraId || getActiveCameraId();
     if (!camId) return null;
-    const stopBtn = document.getElementById('btn-record-stop');
-    if (stopBtn && camId === getActiveCameraId()) stopBtn.disabled = true;
+    const recBtn = document.getElementById('btn-record-start');
+    if (recBtn && camId === getActiveCameraId()) recBtn.disabled = true;
     try {
       const resp = await fetch(`/api/cameras/${encodeURIComponent(camId)}/record/stop`, { method: 'POST' });
       const data = await resp.json().catch(() => ({}));
@@ -252,8 +248,7 @@
   function toggleCameraRecording(cameraId) {
     const camId = cameraId || getActiveCameraId();
     const cached = recordingByCamera.get(camId);
-    if (cached && cached.is_recording) return stopRecording(camId);
-    return startRecording(camId, {});
+    return cached?.is_recording ? stopRecording(camId) : startRecording(camId, {});
   }
 
   function hydrateFromCameraList(cameras) {
@@ -294,8 +289,10 @@
   }
 
   function bindEvents() {
-    document.getElementById('btn-record-start')?.addEventListener('click', () => startRecording());
-    document.getElementById('btn-record-stop')?.addEventListener('click', () => stopRecording());
+    document.getElementById('btn-record-start')?.addEventListener('click', () => {
+      const cached = recordingByCamera.get(getActiveCameraId());
+      return cached?.is_recording ? stopRecording() : startRecording();
+    });
     document.getElementById('btn-record-options-toggle')?.addEventListener('click', toggleOptionsPanel);
     document.getElementById('btn-record-open-studio')?.addEventListener('click', (e) => {
       const fname = e.currentTarget?.getAttribute('data-filename');
@@ -303,13 +300,9 @@
     });
     document.getElementById('active-camera-select')?.addEventListener('change', (e) => onCameraFocused(e.target.value));
     document.querySelectorAll('.nav-tab, .drawer-tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        if (tab.getAttribute('data-tab') === 'tab-live') syncStatus(getActiveCameraId());
-      });
+      tab.addEventListener('click', () => { if (tab.getAttribute('data-tab') === 'tab-live') syncStatus(getActiveCameraId()); });
     });
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) syncStatus(getActiveCameraId());
-    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncStatus(getActiveCameraId()); });
     window.addEventListener('pagehide', stopPolling);
     window.addEventListener('beforeunload', stopPolling);
   }
@@ -317,33 +310,16 @@
   function init() {
     bindEvents();
     const select = document.getElementById('active-camera-select');
-    const isPlaceholderOnly = Boolean(
-      select && select.options && select.options.length === 1 && !select.options[0].value
-    );
-    if (!isPlaceholderOnly) {
-      syncStatus(getActiveCameraId());
-    }
+    const isPlaceholderOnly = Boolean(select?.options?.length === 1 && !select.options[0].value);
+    if (!isPlaceholderOnly) syncStatus(getActiveCameraId());
   }
 
   window.CameraRecording = {
-    init: init,
-    getActiveCameraId: getActiveCameraId,
-    startRecording: startRecording,
-    stopRecording: stopRecording,
-    stopPolling: stopPolling,
-    toggleCameraRecording: toggleCameraRecording,
-    syncStatus: syncStatus,
-    applyStatusToDom: applyStatusToDom,
-    hydrateFromCameraList: hydrateFromCameraList,
-    onTelemetryUpdate: onTelemetryUpdate,
-    onCameraFocused: onCameraFocused,
-    openInVideoStudio: openInVideoStudio,
-    getCachedStatus: (camId) => recordingByCamera.get(camId) || null,
+    init, getActiveCameraId, startRecording, stopRecording, stopPolling, toggleCameraRecording,
+    syncStatus, applyStatusToDom, hydrateFromCameraList, onTelemetryUpdate, onCameraFocused,
+    openInVideoStudio, getCachedStatus: (camId) => recordingByCamera.get(camId) || null,
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();

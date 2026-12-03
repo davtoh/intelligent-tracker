@@ -1,0 +1,93 @@
+/* live_dvr.css — Unified #live Video Seek & Rolling DVR Timeshift Bar */
+
+.live-dvr-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #050810;
+}
+
+.live-dvr-video[hidden] {
+  display: none;
+}
+
+.live-dvr-scrubber-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  margin: 8px 0 0;
+  border-radius: 10px;
+  flex-wrap: wrap;
+}
+
+.live-dvr-scrubber-bar[hidden] {
+  display: none;
+}
+
+.live-dvr-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.live-dvr-badge.is-dvr {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.live-dvr-badge.is-video {
+  background: rgba(6, 182, 212, 0.16);
+  color: #22d3ee;
+  border: 1px solid rgba(6, 182, 212, 0.4);
+}
+
+.live-dvr-slider {
+  flex: 1 1 180px;
+  min-width: 120px;
+  accent-color: #06b6d4;
+  cursor: pointer;
+}
+
+.live-dvr-time-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, #94a3b8);
+  white-space: nowrap;
+  min-width: 108px;
+  text-align: right;
+}
+
+.live-dvr-jump-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.live-dvr-jump-btn.is-at-live {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #f87171;
+}
+
+/* Active DVR recording badge in #videos library */
+.dvr-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}

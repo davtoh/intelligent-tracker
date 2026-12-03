@@ -5,6 +5,7 @@ and ``ReviewItemQueuedEvent`` publishing for ``ActiveLearningManager``.
 """
 
 import os
+import re
 import time
 from typing import Any
 
@@ -43,7 +44,7 @@ class ActiveLearningTriage:
         min_confidence: float = 0.45,
         max_confidence: float = 0.70,
         debounce_interval: float = 30.0,
-        crops_dir: str = "data/crops",
+        crops_dir: str | None = None,
         event_bus: Any | None = None,
         unknown_min_dwell_sec: float = 3.0,
     ) -> None:
@@ -52,7 +53,7 @@ class ActiveLearningTriage:
         self.max_confidence = float(max_confidence)
         self.debounce_interval = float(debounce_interval)
         self.unknown_min_dwell_sec = max(0.0, float(unknown_min_dwell_sec))
-        self.crops_dir = crops_dir
+        self.crops_dir = crops_dir or os.getenv("TRACKER_CROPS_DIR") or os.path.join("data", "crops")
         self.event_bus = event_bus
         self.video_filename: str = ""
         self._last_queued: dict[tuple[str, int], float] = {}
@@ -79,8 +80,10 @@ class ActiveLearningTriage:
         return self._classify_candidate_reason(camera_id, track_id, similarity, now, track_dwell_sec) is not None
 
     def _save_crop(self, camera_id: str, track_id: int, crop: np.ndarray, now: float) -> str | None:
-        """Persist candidate BGR crop thumbnail to ``crops_dir``."""
-        filename = f"review_{camera_id}_{track_id}_{int(now)}_{np.random.randint(100, 999)}.jpg"
+        """Persist candidate BGR crop thumbnail to ``crops_dir`` with a filesystem-safe name."""
+        safe_cam = re.sub(r"[^A-Za-z0-9._-]+", "_", str(camera_id or "cam")).strip("._") or "cam"
+        filename = f"review_{safe_cam}_{track_id}_{int(now)}_{np.random.randint(100, 999)}.jpg"
+        os.makedirs(self.crops_dir, exist_ok=True)
         crop_path = os.path.join(self.crops_dir, filename)
         try:
             return crop_path if cv2.imwrite(crop_path, crop) else None

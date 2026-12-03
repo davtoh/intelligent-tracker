@@ -47,6 +47,13 @@
 
     let best = null;
     let bestDiff = Infinity;
+    const prevRec = high >= 0 && high < frameDetections.length ? frameDetections[high] : null;
+    const nextRec = low >= 0 && low < frameDetections.length ? frameDetections[low] : null;
+    if (prevRec && Array.isArray(prevRec.tracks) && prevRec.tracks.length === 0 && currentTime >= prevRec.time) {
+      if (!nextRec || (nextRec.time - currentTime) > 0.02) {
+        return (currentTime - prevRec.time) <= tolerance ? prevRec : null;
+      }
+    }
     [low, high].forEach((idx) => {
       if (idx >= 0 && idx < frameDetections.length) {
         const diff = Math.abs(frameDetections[idx].time - currentTime);

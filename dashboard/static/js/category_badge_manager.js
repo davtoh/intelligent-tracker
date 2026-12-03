@@ -133,6 +133,12 @@
   }
 
   async function deleteCategory(catId) {
+    if (window.ConfirmDialog?.confirm) {
+      const ok = await window.ConfirmDialog.confirm({
+        title: 'Delete Category', message: `Delete category badge "${catId}"?`, confirmLabel: 'Delete', danger: true,
+      });
+      if (!ok) return;
+    }
     const res = await fetch(`/api/rsac/categories/${encodeURIComponent(catId)}`, { method: 'DELETE' });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || 'Delete category failed');
     await fetchCategories(true);
