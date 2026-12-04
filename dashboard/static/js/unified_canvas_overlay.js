@@ -15,7 +15,7 @@
 
   const DEFAULT_VISIBILITY = Object.freeze({
     bboxes: true, track_ids: true, dwell_timers: true,
-    velocity: false, zones: true, tripwires: true, heatmap: false,
+    velocity: false, trails: false, zones: true, tripwires: true, heatmap: false,
     hud_bar: true, clutter: false,
   });
 
@@ -119,6 +119,30 @@
       const ly = ov ? ov.y : Math.max(oy, y - 18);
       drawLabelPill(ctx, text, lx, ly, palette, avatarImg);
     }
+  }
+
+  function drawTrackTrail(ctx, track, transform, palette = PALETTES[0]) {
+    if (!ctx || !Array.isArray(track?.trail) || track.trail.length < 2) return;
+    const { ox, oy, sx, sy } = unpackTransform(transform);
+    ctx.save();
+    ctx.strokeStyle = palette?.stroke || '#06b6d4';
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.75;
+    if (ctx.lineCap !== undefined) ctx.lineCap = 'round';
+    if (ctx.lineJoin !== undefined) ctx.lineJoin = 'round';
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < track.trail.length; i += 1) {
+      const pt = track.trail[i];
+      if (!Array.isArray(pt) || pt.length < 2) continue;
+      const px = ox + Number(pt[0]) * sx;
+      const py = oy + Number(pt[1]) * sy;
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+      if (!started) { ctx.moveTo(px, py); started = true; }
+      else ctx.lineTo(px, py);
+    }
+    if (started) ctx.stroke();
+    ctx.restore();
   }
 
   function drawVelocityVector(ctx, track, transform, palette = PALETTES[0]) {
@@ -252,6 +276,7 @@
       const palette = scene.palette || PALETTES[0];
       scene.tracks.forEach((track, idx) => {
         const isHovered = hoveredId != null && (track.id ?? track.track_id) === hoveredId;
+        if (vis.trails) drawTrackTrail(ctx, track, transform, palette);
         if (vis.bboxes || vis.track_ids || vis.dwell_timers) {
           drawTrackBox(ctx, track, transform, { visibility: vis, palette, labelPrefix: scene.labelPrefix || '', isHovered, labelOverride: decluttered?.get?.(idx) || null });
         }
@@ -263,7 +288,7 @@
 
   window.UnifiedCanvasOverlay = {
     PALETTES, DEFAULT_VISIBILITY, computeContainBox, computeCoverBox, syncCanvasDpr,
-    resolveScaleFactors, computeTripwireFlipHandle, drawTrackBox, drawVelocityVector, drawZones,
+    resolveScaleFactors, computeTripwireFlipHandle, drawTrackBox, drawTrackTrail, drawVelocityVector, drawZones,
     drawTripwires, drawHeatmapLayer, renderScene,
   };
 })();

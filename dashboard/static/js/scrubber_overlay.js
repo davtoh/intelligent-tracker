@@ -23,7 +23,7 @@
   const featureVisibility = {
     ...(window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || {
       bboxes: true, track_ids: true, dwell_timers: true,
-      velocity: false, zones: true, tripwires: true, heatmap: false,
+      velocity: false, trails: false, zones: true, tripwires: true, heatmap: false,
     }),
   };
 
@@ -303,7 +303,7 @@
       if (!record || ((!record.tracks || record.tracks.length === 0) && !record.zones && !record.tripwires && !record.heatmap)) continue;
       const { scaleX, scaleY } = renderer.resolveScaleFactors(renderW, renderH, record, videoPlayer.videoWidth, videoPlayer.videoHeight, layer.sourceResolution || null);
       const prefix = multiLayer && layer.shortLabel ? `${layer.shortLabel} · ` : '';
-      renderer.renderLayerRecord(overlayCtx, record, { offsetX, offsetY, scaleX, scaleY, renderW, renderH }, layer.color, prefix, featureVisibility);
+      renderer.renderLayerRecord(overlayCtx, record, { offsetX, offsetY, scaleX, scaleY, renderW, renderH }, layer.color, prefix, featureVisibility, layer.frameDetections);
     }
     overlayCtx.restore();
   }

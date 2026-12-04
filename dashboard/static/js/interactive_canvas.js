@@ -16,7 +16,7 @@
     return { width: parseFloat(canvas?.style?.width) || canvas?.clientWidth || canvas?.width || 0, height: parseFloat(canvas?.style?.height) || canvas?.clientHeight || canvas?.height || 0 };
   }
   function readLiveOverlayVisibility() {
-    const defaults = window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true, heatmap: false, hud_bar: true, clutter: false };
+    const defaults = window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, trails: false, zones: true, tripwires: true, heatmap: false, hud_bar: true, clutter: false };
     const vis = {};
     Object.keys(defaults).forEach((k) => { const n = el(`overlay-toggle-${k}`); vis[k] = n ? Boolean(n.checked) : defaults[k]; });
     if (window.LivePlayer?.isBurnedAnnotationMode?.()) Object.keys(vis).forEach((k) => { vis[k] = false; });

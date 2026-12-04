@@ -54,16 +54,16 @@
 
 ## Milestone 2: Frontend BEV Minimap Trails, Overlay Controls & Recording Bar Decoupling
 
-- [ ] **dashboard/static/js/bev_minimap.js**: Maintain bounded per-camera/per-track ground trail history (max 60 points, 15s TTL, `clearTrails(cameraId)`), project/append points on render, and draw trajectory polylines before entity dots when `opts.showTrails !== false`.
-- [ ] **dashboard/static/js/overlay_control_bar.js** & **dashboard/static/js/overlay_layer_toolbar.js**: Add `trails` toggle to `LIVE_TOGGLES`, `SCRUBBER_FEATURE_TOGGLES`, and `OverlayLayerToolbar` fallback `FEATURE_TOGGLES`.
-- [ ] **dashboard/static/js/unified_canvas_overlay.js**: Add `trails: false` to `DEFAULT_VISIBILITY`, implement `drawTrackTrail(ctx, track, transform, palette)`, and invoke it in `renderScene()` when `vis.trails` is true.
-- [ ] **dashboard/static/js/scrubber_overlay_renderer.js**: When `vis.trails` is enabled and a track lacks precomputed `trail` points, synthesize a bounded rolling trail window from preceding layer frames before calling `UnifiedCanvasOverlay.renderScene()`.
-- [ ] **dashboard/static/js/interactive_canvas.js**: Include `'trails'` in `readLiveOverlayVisibility()` line-neutrally (staying `< 240L`).
-- [ ] **dashboard/templates/partials/camera_recording_bar.html** & **dashboard/static/js/camera_recording.js**: Add `#rec-layers-toggle` (`"Record Canvas Layers"`, checked by default), clarify `#rec-annotated-toggle` label (`"Burned HUD in MP4"`), send `record_layers` in `readRecordingOptions()`, and keep `camera_recording.js < 350L`.
-- [ ] **tests/test_step4_overlay_bar_hud_and_multiview_ai.py** & **tests/test_step3_session4_trails_and_layers_frontend.py**: Update `LIVE_TOGGLES` count assertion (`10 -> 11`) and add Node VM tests covering `BEVMinimap` trail accumulation/pruning/clearing, `OverlayControlBar`/`OverlayLayerToolbar` `trails` toggles, `UnifiedCanvasOverlay.drawTrackTrail`, `ScrubberOverlayRenderer` rolling trail synthesis, and `camera_recording.js` decoupled checkboxes.
-- [ ] **Verifier (Milestone 2)**:
-  - [ ] `diagnose.py tests tests/test_step3_session4_trails_and_layers.py tests/test_step3_session4_trails_and_layers_frontend.py tests/test_step4_overlay_bar_hud_and_multiview_ai.py tests/test_camera_recording_ui.py`
-  - [ ] `diagnose.py audit --path dashboard/static/js/bev_minimap.js dashboard/static/js/overlay_control_bar.js dashboard/static/js/overlay_layer_toolbar.js dashboard/static/js/unified_canvas_overlay.js dashboard/static/js/scrubber_overlay_renderer.js dashboard/static/js/interactive_canvas.js dashboard/static/js/camera_recording.js dashboard/templates/partials/camera_recording_bar.html --max-lines 350 --max-fn-lines 40`
+- [x] **dashboard/static/js/bev_minimap.js**: Maintain bounded per-camera/per-track ground trail history (max 60 points, 15s TTL, `clearTrails(cameraId)`), project/append points on render, and draw trajectory polylines before entity dots when `opts.showTrails !== false`.
+- [x] **dashboard/static/js/overlay_control_bar.js** & **dashboard/static/js/overlay_layer_toolbar.js**: Add `trails` toggle to `LIVE_TOGGLES`, `SCRUBBER_FEATURE_TOGGLES`, and `OverlayLayerToolbar` fallback `FEATURE_TOGGLES`.
+- [x] **dashboard/static/js/unified_canvas_overlay.js**: Add `trails: false` to `DEFAULT_VISIBILITY`, implement `drawTrackTrail(ctx, track, transform, palette)`, and invoke it in `renderScene()` when `vis.trails` is true.
+- [x] **dashboard/static/js/scrubber_overlay_renderer.js**: When `vis.trails` is enabled and a track lacks precomputed `trail` points, synthesize a bounded rolling trail window from preceding layer frames before calling `UnifiedCanvasOverlay.renderScene()`.
+- [x] **dashboard/static/js/interactive_canvas.js**: Include `'trails'` in `readLiveOverlayVisibility()` line-neutrally (staying `< 240L`).
+- [x] **dashboard/templates/partials/camera_recording_bar.html** & **dashboard/static/js/camera_recording.js**: Add `#rec-layers-toggle` (`"Record Canvas Layers"`, checked by default), clarify `#rec-annotated-toggle` label (`"Burned HUD in MP4"`), send `record_layers` in `readRecordingOptions()`, and keep `camera_recording.js < 350L`.
+- [x] **tests/test_step4_overlay_bar_hud_and_multiview_ai.py** & **tests/test_step3_session4_trails_and_layers_frontend.py**: Update `LIVE_TOGGLES` count assertion (`10 -> 11`) and add Node VM tests covering `BEVMinimap` trail accumulation/pruning/clearing, `OverlayControlBar`/`OverlayLayerToolbar` `trails` toggles, `UnifiedCanvasOverlay.drawTrackTrail`, `ScrubberOverlayRenderer` rolling trail synthesis, and `camera_recording.js` decoupled checkboxes.
+- [x] **Verifier (Milestone 2)**:
+  - [x] `diagnose.py tests tests/test_step3_session4_trails_and_layers.py tests/test_step3_session4_trails_and_layers_frontend.py tests/test_step4_overlay_bar_hud_and_multiview_ai.py tests/test_camera_recording_ui.py`
+  - [x] `diagnose.py audit --path dashboard/static/js/bev_minimap.js dashboard/static/js/overlay_control_bar.js dashboard/static/js/overlay_layer_toolbar.js dashboard/static/js/unified_canvas_overlay.js dashboard/static/js/scrubber_overlay_renderer.js dashboard/static/js/interactive_canvas.js dashboard/static/js/camera_recording.js dashboard/templates/partials/camera_recording_bar.html --max-lines 350 --max-fn-lines 40`
 
 ---
 

@@ -37,9 +37,13 @@
                 <span class="rec-field-label" title="Optional maximum frame count bound">Max Frames</span>
                 <input type="number" id="rec-max-frames-input" class="rec-input" min="1" step="1" placeholder="Unlimited" />
               </label>
-              <label class="rec-field rec-field-checkbox" title="Record HUD-annotated frames (checked) or raw frames (unchecked)">
+              <label class="rec-field rec-field-checkbox" title="Burn OpenCV HUD overlays directly into MP4 video frames (checked) or record clean raw video (unchecked)">
                 <input type="checkbox" id="rec-annotated-toggle" checked />
-                <span>Record Annotated HUD</span>
+                <span>Burned HUD in MP4</span>
+              </label>
+              <label class="rec-field rec-field-checkbox" title="Capture interactive canvas-layer metadata and Occurrence Indexing Report for Video Studio">
+                <input type="checkbox" id="rec-layers-toggle" checked />
+                <span>Record Canvas Layers</span>
               </label>
             </div>
           </section>

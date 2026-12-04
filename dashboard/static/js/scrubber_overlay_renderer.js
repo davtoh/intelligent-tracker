@@ -149,18 +149,71 @@
     ctx.fillText(labelText, x + 4, labelY + 2);
   }
 
+  const MAX_SYNTH_TRAIL_POINTS = 30;
+  const TRAIL_LOOKBACK_SEC = 10.0;
+
+  function extractTrackCentroid(track) {
+    if (Array.isArray(track?.centroid) && track.centroid.length >= 2) {
+      return [Number(track.centroid[0]), Number(track.centroid[1])];
+    }
+    if (Array.isArray(track?.bbox) && track.bbox.length >= 4) {
+      return [Number(track.bbox[0]) + Number(track.bbox[2]) / 2, Number(track.bbox[1]) + Number(track.bbox[3]) / 2];
+    }
+    return null;
+  }
+
+  function synthesizeTrackTrails(record, frameDetections, maxPoints = MAX_SYNTH_TRAIL_POINTS, lookbackSec = TRAIL_LOOKBACK_SEC) {
+    const tracks = Array.isArray(record?.tracks) ? record.tracks : [];
+    if (tracks.length === 0 || !Array.isArray(frameDetections) || frameDetections.length === 0) return tracks;
+    const trailsByKey = new Map();
+    tracks.forEach((trk) => {
+      if (Array.isArray(trk?.trail) && trk.trail.length >= 2) return;
+      const tid = trk?.track_id ?? trk?.id;
+      if (tid != null) trailsByKey.set(String(tid), []);
+    });
+    if (trailsByKey.size === 0) return tracks;
+    const recTime = Number(record.time);
+    for (let i = 0; i < frameDetections.length; i += 1) {
+      const f = frameDetections[i];
+      if (!f || !Array.isArray(f.tracks)) continue;
+      const ft = Number(f.time);
+      if (Number.isFinite(recTime) && Number.isFinite(ft)) {
+        if (ft > recTime + 1e-6) break;
+        if ((recTime - ft) > lookbackSec) continue;
+      }
+      f.tracks.forEach((trk) => {
+        const key = String(trk?.track_id ?? trk?.id ?? '');
+        const list = trailsByKey.get(key);
+        if (!list) return;
+        const pt = extractTrackCentroid(trk);
+        if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return;
+        list.push(pt);
+        if (list.length > maxPoints) list.shift();
+      });
+    }
+    return tracks.map((trk) => {
+      if (Array.isArray(trk?.trail) && trk.trail.length >= 2) return trk;
+      const key = String(trk?.track_id ?? trk?.id ?? '');
+      const synth = trailsByKey.get(key);
+      return synth && synth.length >= 2 ? { ...trk, trail: synth } : trk;
+    });
+  }
+
   /**
-   * Render all vector features (tracks, dwell timers, velocity vectors, zones, tripwires)
+   * Render all vector features (tracks, trails, dwell timers, velocity vectors, zones, tripwires)
    * for a single video detection frame record.
    */
-  function renderLayerRecord(ctx, record, transform, palette, labelPrefix = '', visibility = null) {
+  function renderLayerRecord(ctx, record, transform, palette, labelPrefix = '', visibility = null, frameDetections = null) {
     if (!ctx || !record) return;
     const u = getUnified();
     const activePalette = palette || getPalettes()[0];
+    const tracks = (visibility?.trails && Array.isArray(frameDetections) && frameDetections.length > 0)
+      ? synthesizeTrackTrails(record, frameDetections)
+      : (record.tracks || []);
     if (u?.renderScene) {
       u.renderScene(ctx, {
         clear: false,
-        tracks: record.tracks || [],
+        tracks,
         zones: record.zones,
         tripwires: record.tripwires,
         heatmap: record.heatmap,
@@ -171,7 +224,6 @@
       });
       return;
     }
-    const tracks = record.tracks || [];
     const { offsetX = 0, offsetY = 0, scaleX = 1, scaleY = 1 } = transform || {};
     for (let i = 0; i < tracks.length; i += 1) {
       drawTrackBox(ctx, tracks[i], offsetX, offsetY, scaleX, scaleY, activePalette, labelPrefix, visibility);
@@ -184,6 +236,7 @@
     computeVideoRenderBox,
     resolveScaleFactors,
     drawTrackBox,
+    synthesizeTrackTrails,
     renderLayerRecord,
   };
 })();
