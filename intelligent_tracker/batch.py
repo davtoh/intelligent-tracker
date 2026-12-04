@@ -202,15 +202,19 @@ class VideoIndexer:
         stop_event: threading.Event | None = None,
         frame_flush_callback: Callable[[list[dict[str, Any]], dict[str, Any]], None] | None = None,
         flush_interval: int = 30,
+        base_epoch: float | None = None,
     ) -> dict[str, Any]:
         """Process a recorded video file through ``FrameProcessor.step()``."""
         cap, meta = _open_video_capture(video_path)
         source_name = source_label or os.path.basename(video_path)
         processor = self._build_frame_processor(source_name, os.path.basename(video_path))
+        start_wall = time.time()
         state: dict[str, Any] = {
             "processed_frames": 0, "read_frames": 0, "total_detections": 0,
             "matched_identifications": 0, "identified_entities": set(),
-            "cancelled": False, "start_wall_time": time.time(), "last_cb_time": 0.0,
+            "cancelled": False, "start_wall_time": start_wall,
+            "base_epoch": float(base_epoch) if base_epoch is not None else start_wall,
+            "last_cb_time": 0.0,
             "frame_detections": [], "last_flushed_idx": 0, "last_video_ts": 0.0,
         }
         try:
@@ -237,7 +241,9 @@ class VideoIndexer:
         state["processed_frames"] += 1
         video_ts = _read_video_timestamp(cap, state["read_frames"], meta["fps"])
         state["last_video_ts"] = video_ts
-        base_epoch = float(state["start_wall_time"])
+        base_epoch = float(
+            state["base_epoch"] if state.get("base_epoch") is not None else state["start_wall_time"]
+        )
         if processor.bundle.gallery_matcher is not None:
             processor.bundle.gallery_matcher.current_media_offset_sec = video_ts  # type: ignore[attr-defined]
         if processor.bundle.active_learning is not None:

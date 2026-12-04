@@ -71,12 +71,14 @@ def active_dvr_video_entries(dvr_service: Any = None) -> list[dict[str, Any]]:
     for session in svc.list_sessions(active_only=True):
         filename = str(session.get("filename") or f"{session['dvr_id']}.mp4")
         size_bytes = int(session.get("ring_bytes") or 0)
+        started_at = session.get("started_at")
         entries.append({
             "filename": filename,
             "path": "",
             "size_bytes": size_bytes,
             "size_mb": round(size_bytes / (1024 * 1024), 2),
-            "modified": float(session.get("started_at") or 0.0),
+            "modified": float(started_at or 0.0),
+            "recorded_at": float(started_at) if started_at is not None else None,
             "video_url": str(session.get("playlist_url") or ""),
             "codec": "h264",
             "web_compatible": True,

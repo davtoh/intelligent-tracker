@@ -20,6 +20,7 @@ from intelligent_tracker.repositories.video_schema import (
 _RUN_COLS = (
     "run_id, video_filename, base_filename, run_type, generated_at, timestamp, "
     "source_resolution, source_fps, config_json, metrics_json, report_json, "
+    "started_at, base_epoch, epoch_source, "
     "(frame_detections_json IS NOT NULL) AS has_detections"
 )
 
@@ -34,22 +35,9 @@ def _parse_json(raw: str | None, default: Any) -> Any:
         return default
 
 
-def _normalize_detector_sig(cfg: dict[str, Any] | None) -> dict[str, Any]:
-    """Normalize detector signature fields for replay compatibility checks."""
-    data = cfg if isinstance(cfg, dict) else {}
-    det = str(data.get("detector") or data.get("detector_model") or "").strip().lower()
-    raw_classes = data.get("classes") if data.get("classes") is not None else data.get("detector_classes")
-    if isinstance(raw_classes, str):
-        classes = sorted(c.strip().lower() for c in raw_classes.split(",") if c.strip())
-    elif isinstance(raw_classes, (list, tuple, set)):
-        classes = sorted(str(c).strip().lower() for c in raw_classes if str(c).strip())
-    else:
-        classes = []
-    raw_conf = data.get("confidence") if data.get("confidence") is not None else data.get("detector_confidence")
-    conf = round(float(raw_conf), 3) if raw_conf is not None else None
-    raw_nms = data.get("agnostic_nms") if data.get("agnostic_nms") is not None else data.get("detector_agnostic_nms")
-    agnostic_nms = bool(True if raw_nms is None else raw_nms)
-    return {"detector": det, "confidence": conf, "classes": classes, "agnostic_nms": agnostic_nms}
+def _opt_epoch(val: Any) -> float | None:
+    """Convert optional SQLite epoch column to float or None."""
+    return float(val) if val is not None else None
 
 
 def _hydrate_video_run(row: sqlite3.Row, include_detections: bool = False) -> dict[str, Any]:
@@ -63,6 +51,9 @@ def _hydrate_video_run(row: sqlite3.Row, include_detections: bool = False) -> di
         "run_type": data.get("run_type") or "batch",
         "generated_at": data.get("generated_at") or "",
         "timestamp": float(data.get("timestamp") or 0.0),
+        "started_at": _opt_epoch(data.get("started_at")),
+        "base_epoch": _opt_epoch(data.get("base_epoch")),
+        "epoch_source": str(data.get("epoch_source") or ""),
         "source_resolution": _parse_json(data.get("source_resolution"), None),
         "source_fps": data.get("source_fps"),
         "config": _parse_json(data.get("config_json"), {}),
@@ -89,12 +80,14 @@ class VideoRunRepositoryMixin:
         source_resolution: list[int] | None = None, source_fps: float | None = None,
         run_type: str = "batch", base_filename: str | None = None, run_id: str | None = None,
         timestamp: float | None = None, generated_at: str | None = None,
-        metrics: dict[str, Any] | None = None,
+        metrics: dict[str, Any] | None = None, started_at: float | None = None,
+        base_epoch: float | None = None, epoch_source: str | None = None,
     ) -> dict[str, Any]:
         """Persist or update a video analytics run and optional detection stream."""
         rid, params = _build_save_params(
             video_filename, report, config, frame_detections, source_resolution,
             source_fps, run_type, base_filename, run_id, timestamp, generated_at, metrics,
+            started_at=started_at, base_epoch=base_epoch, epoch_source=epoch_source,
         )
         with self._lock:
             if self._conn is None:
@@ -165,6 +158,7 @@ class VideoRunRepositoryMixin:
         params: list[Any] = aliases + aliases
         sql = (
             "SELECT run_id, video_filename, base_filename, run_type, generated_at, "
+            "started_at, base_epoch, epoch_source, "
             "source_resolution, source_fps, config_json, frame_detections_json "
             f"FROM video_runs WHERE (video_filename IN ({ph}) OR base_filename IN ({ph}))"
         )
@@ -183,6 +177,9 @@ class VideoRunRepositoryMixin:
             "run_id": row["run_id"], "filename": row["video_filename"],
             "base_filename": row["base_filename"], "run_type": row["run_type"],
             "generated_at": row["generated_at"],
+            "started_at": _opt_epoch(row["started_at"]),
+            "base_epoch": _opt_epoch(row["base_epoch"]),
+            "epoch_source": str(row["epoch_source"] or ""),
             "source_resolution": _parse_json(row["source_resolution"], None),
             "source_fps": row["source_fps"], "config": _parse_json(row["config_json"], {}),
             "frame_count": len(dets_list),
@@ -200,6 +197,7 @@ class VideoRunRepositoryMixin:
         params: list[Any] = aliases + aliases
         sql = (
             "SELECT run_id, video_filename, base_filename, run_type, generated_at, "
+            "started_at, base_epoch, epoch_source, "
             "source_resolution, source_fps, config_json, frame_detections_json "
             f"FROM video_runs WHERE (video_filename IN ({ph}) OR base_filename IN ({ph})) "
             "AND frame_detections_json IS NOT NULL ORDER BY timestamp DESC"
@@ -218,6 +216,9 @@ class VideoRunRepositoryMixin:
                 "run_id": row["run_id"], "filename": row["video_filename"],
                 "base_filename": row["base_filename"], "run_type": row["run_type"],
                 "generated_at": row["generated_at"],
+                "started_at": _opt_epoch(row["started_at"]),
+                "base_epoch": _opt_epoch(row["base_epoch"]),
+                "epoch_source": str(row["epoch_source"] or ""),
                 "source_resolution": _parse_json(row["source_resolution"], None),
                 "source_fps": row["source_fps"], "config": cfg,
                 "frame_count": len(dets_list), "frame_detections": dets_list,

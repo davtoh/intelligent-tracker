@@ -26,6 +26,7 @@ from dashboard.schemas import VideoAddAsCameraRequest
 from dashboard.services.video_jobs_service import get_video_job_manager
 from dashboard.services.video_transcoder import VideoTranscodeService
 from intelligent_tracker.camera_resolver import CameraPathResolver
+from intelligent_tracker.video.recording_epoch import parse_recording_filename_epoch
 
 logger = logging.getLogger("intelligent_tracker.dashboard.routers.videos")
 
@@ -49,6 +50,31 @@ def _handle_auto_transcode(dest_path: str, safe_name: str) -> tuple[str, str, di
         return safe_name, dest_path, VideoTranscodeService.probe_video(dest_path)
 
 
+def _build_video_file_entry(full: str, filename: str, probe: dict) -> dict:
+    """Build serializable metadata dictionary for a listed video file."""
+    stat = os.stat(full)
+    is_web = probe.get("web_compatible", False)
+    pair = VideoTranscodeService.get_h264_pair_info(full)
+    has_converted = (not is_web) and pair["has_converted_h264"]
+    width = probe.get("width", 0)
+    return {
+        "filename": filename,
+        "path": full,
+        "size_bytes": stat.st_size,
+        "size_mb": round(stat.st_size / (1024 * 1024), 2),
+        "modified": stat.st_mtime,
+        "recorded_at": parse_recording_filename_epoch(filename),
+        "video_url": f"/videos/{filename}",
+        "codec": probe.get("codec", "unknown"),
+        "web_compatible": is_web,
+        "has_converted_h264": has_converted,
+        "converted_filename": pair["converted_filename"] if has_converted else None,
+        "resolution": f"{width}x{probe.get('height', 0)}" if width else "unknown",
+        "duration": probe.get("duration", 0),
+        "fps": probe.get("fps", 0),
+    }
+
+
 @router.get("/api/videos")
 async def list_videos():
     """List uploaded and local video recordings in data/videos/."""
@@ -58,31 +84,8 @@ async def list_videos():
             lower_name = f.lower()
             if lower_name.endswith((".mp4", ".avi", ".mkv", ".mov")) and not lower_name.endswith(".part.mp4"):
                 full = os.path.join(VIDEOS_DIR, f)
-                stat = os.stat(full)
                 probe = await asyncio.to_thread(VideoTranscodeService.probe_video, full)
-                is_web = probe.get("web_compatible", False)
-                pair = VideoTranscodeService.get_h264_pair_info(full)
-                has_converted = (not is_web) and pair["has_converted_h264"]
-                converted_name = pair["converted_filename"] if has_converted else None
-                files.append({
-                    "filename": f,
-                    "path": full,
-                    "size_bytes": stat.st_size,
-                    "size_mb": round(stat.st_size / (1024 * 1024), 2),
-                    "modified": stat.st_mtime,
-                    "video_url": f"/videos/{f}",
-                    "codec": probe.get("codec", "unknown"),
-                    "web_compatible": is_web,
-                    "has_converted_h264": has_converted,
-                    "converted_filename": converted_name,
-                    "resolution": (
-                        f"{probe.get('width', 0)}x{probe.get('height', 0)}"
-                        if probe.get("width")
-                        else "unknown"
-                    ),
-                    "duration": probe.get("duration", 0),
-                    "fps": probe.get("fps", 0),
-                })
+                files.append(_build_video_file_entry(full, f, probe))
     from dashboard.services.recording_dvr_bridge import active_dvr_video_entries
     active_entries = active_dvr_video_entries()
     if active_entries:

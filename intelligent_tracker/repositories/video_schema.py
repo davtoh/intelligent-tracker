@@ -1,8 +1,9 @@
 """SQLite Video Run Schema & Media Offset Migration Helper.
 
 Defines the ``video_runs`` table (Single Source of Truth for batch indexing
-and live-recording analytics runs) and idempotent column migrations adding
-``video_filename`` and ``media_offset_sec`` to ``sightings``,
+and live-recording analytics runs, including wall-clock ``started_at``,
+``base_epoch``, and ``epoch_source`` provenance) and idempotent column
+migrations adding ``video_filename`` and ``media_offset_sec`` to ``sightings``,
 ``world_timeline_events``, and ``review_queue``.
 """
 
@@ -15,15 +16,18 @@ UPSERT_VIDEO_RUN_SQL = """
 INSERT INTO video_runs (
     run_id, video_filename, base_filename, run_type, generated_at, timestamp,
     source_resolution, source_fps, config_json, metrics_json, report_json,
-    frame_detections_json
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    frame_detections_json, started_at, base_epoch, epoch_source
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(run_id) DO UPDATE SET
     video_filename = excluded.video_filename, base_filename = excluded.base_filename,
     run_type = excluded.run_type, generated_at = excluded.generated_at,
     timestamp = excluded.timestamp, source_resolution = excluded.source_resolution,
     source_fps = excluded.source_fps, config_json = excluded.config_json,
     metrics_json = excluded.metrics_json, report_json = excluded.report_json,
-    frame_detections_json = COALESCE(excluded.frame_detections_json, video_runs.frame_detections_json)
+    frame_detections_json = COALESCE(excluded.frame_detections_json, video_runs.frame_detections_json),
+    started_at = COALESCE(excluded.started_at, video_runs.started_at),
+    base_epoch = COALESCE(excluded.base_epoch, video_runs.base_epoch),
+    epoch_source = COALESCE(NULLIF(excluded.epoch_source, ''), video_runs.epoch_source)
 """
 
 
@@ -65,6 +69,9 @@ CREATE TABLE IF NOT EXISTS video_runs (
     metrics_json TEXT DEFAULT '{}',
     report_json TEXT DEFAULT '{}',
     frame_detections_json TEXT,
+    started_at REAL,
+    base_epoch REAL,
+    epoch_source TEXT DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 """
@@ -75,6 +82,9 @@ _VIDEO_RUNS_INDEXES_SQL = (
 )
 
 _MEDIA_COLUMN_MIGRATIONS = (
+    ("video_runs", "started_at", "REAL"),
+    ("video_runs", "base_epoch", "REAL"),
+    ("video_runs", "epoch_source", "TEXT DEFAULT ''"),
     ("sightings", "video_filename", "TEXT DEFAULT ''"),
     ("sightings", "media_offset_sec", "REAL DEFAULT 0.0"),
     ("world_timeline_events", "video_filename", "TEXT DEFAULT ''"),

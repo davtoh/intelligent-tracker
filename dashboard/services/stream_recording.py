@@ -226,7 +226,7 @@ class StreamRecordingController:
             from dashboard.services.video_report_store import save_report_run
             return save_report_run(
                 filename=meta["filename"], report=report, config=config, frame_detections=frames,
-                source_resolution=[int(w), int(h)], source_fps=fps, db=db, run_type="live_capture",
+                source_resolution=[int(w), int(h)], source_fps=fps, db=db, run_type="live_capture", started_at=meta.get("started_at"), epoch_source="live_capture",
             )
         except Exception as exc:
             logger.warning("Failed to persist live_capture run for '%s': %s", meta.get("filename"), exc)
