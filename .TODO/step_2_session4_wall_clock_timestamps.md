@@ -76,9 +76,9 @@
 
 ## Milestone 3: Sign-Off, Docs & Review Gate Handoff
 
-- [ ] **docs/architecture/CURRENT_ARCHITECTURE.md** & **changelog**: Document `video_runs` wall-clock columns (`started_at`, `base_epoch`, `epoch_source`) and epoch resolution order, plus record milestone via `diagnose.py changelog add`.
-- [ ] **Verifier (Milestone 3)**:
-  - [ ] `diagnose.py probe run sightings_provenance_probe`
-  - [ ] `diagnose.py surface --verify --strict`
-  - [ ] Full suite: `MPLBACKEND=Agg python -m unittest discover tests`
-  - [ ] Fast Mini-CI: `python scripts/mini_ci.py --fast`
+- [x] **docs/architecture/CURRENT_ARCHITECTURE.md** & **changelog**: Document `video_runs` wall-clock columns (`started_at`, `base_epoch`, `epoch_source`) and epoch resolution order, plus record milestone via `diagnose.py changelog add`.
+- [x] **Verifier (Milestone 3)**:
+  - [x] `diagnose.py probe run sightings_provenance_probe`
+  - [x] `diagnose.py surface --verify --strict`
+  - [x] Full suite: `MPLBACKEND=Agg python -m unittest discover tests`
+  - [x] Fast Mini-CI: `python scripts/mini_ci.py --fast`

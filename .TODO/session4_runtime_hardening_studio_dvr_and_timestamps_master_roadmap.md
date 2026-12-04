@@ -21,14 +21,14 @@
 
 ---
 
-## Step 2: Real-Time Wall-Clock Timestamps Ground Truth *(Active)*
-- [ ] **Goal**: Make real-world wall-clock timestamps the consistent ground truth across recordings, HUDs, tables, and scrubbers (`OBS-127`). Persist recording `started_at` / `base_epoch` on `video_runs` (both `batch` and `live_capture`), display local wall-clock time on `#live` HUD (`CanvasHudOverlay` & telemetry pill), `#live-dvr-time-label` (from `dvr.started_at`), `#videos` scrubber/library/report cards, and normalize `#timeline` UTC DB strings to browser local time consistently with `#alerts` and `#journey`.
-- [ ] **Target Scope**: `intelligent_tracker/repositories/video_schema.py`, `intelligent_tracker/repositories/video_run_helpers.py`, `intelligent_tracker/batch_reporting.py`, `dashboard/services/stream_recording.py`, `dashboard/routers/videos.py`, `dashboard/static/js/canvas_hud_overlay.js`, `dashboard/static/js/live_dvr_scrubber.js`, `dashboard/static/js/scrubber_playback_state.js`, `dashboard/static/js/gallery_timeline.js`, `dashboard/static/js/video_library.js`.
-- [ ] **Verifier**: `diagnose.py tests tests/test_step2_session4_timestamps.py` + `diagnose.py probe run sightings_provenance_probe` + `diagnose.py surface --verify --strict`.
+## Step 2: Real-Time Wall-Clock Timestamps Ground Truth
+- [x] **Goal**: Make real-world wall-clock timestamps the consistent ground truth across recordings, HUDs, tables, and scrubbers (`OBS-127`). Persist recording `started_at` / `base_epoch` on `video_runs` (both `batch` and `live_capture`), display local wall-clock time on `#live` HUD (`CanvasHudOverlay` & telemetry pill), `#live-dvr-time-label` (from `dvr.started_at`), `#videos` scrubber/library/report cards, and normalize `#timeline` UTC DB strings to browser local time consistently with `#alerts` and `#journey`.
+- [x] **Target Scope**: `intelligent_tracker/repositories/video_schema.py`, `intelligent_tracker/repositories/video_run_helpers.py`, `intelligent_tracker/batch_reporting.py`, `dashboard/services/stream_recording.py`, `dashboard/routers/videos.py`, `dashboard/static/js/canvas_hud_overlay.js`, `dashboard/static/js/live_dvr_scrubber.js`, `dashboard/static/js/scrubber_playback_state.js`, `dashboard/static/js/gallery_timeline.js`, `dashboard/static/js/video_library.js`.
+- [x] **Verifier**: `diagnose.py tests tests/test_step2_session4_timestamps.py` + `diagnose.py probe run sightings_provenance_probe` + `diagnose.py surface --verify --strict`.
 
 ---
 
-## Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording Metadata *(Deferred to Next Turn / Milestone)*
+## Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording Metadata *(Active)*
 - [ ] **Goal**:
   - **BEV Trails (`OBS-125`)**: Maintain bounded per-track trajectory points in `#live` BEV PiP (`bev_minimap.js` / telemetry history) matching `#studio` `#bev-minimap-canvas`, and add a `Trails` toggle to `OverlayControlBar` / `UnifiedCanvasOverlay` / `#videos` `OverlayLayerToolbar`.
   - **Decoupled Burned vs. Canvas-Layer Recording (`OBS-126`)**: Decouple `#rec-annotated-toggle` (burned frames) from canvas-layer metadata capture (`frame_detections`, `zones`, `tripwires`, `entities`, `alerts`) so operators can record clean unburned video while retaining full interactive `#videos` Occurrence Indexing Reports & overlay layers (or burned-only, or both).

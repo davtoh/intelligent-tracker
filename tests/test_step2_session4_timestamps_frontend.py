@@ -1,7 +1,5 @@
 """TZ-independent Node VM contract tests for Step 2 wall-clock frontend display (OBS-127)."""
 
-from __future__ import annotations
-
 import json
 import shutil
 import subprocess

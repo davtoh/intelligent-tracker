@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026-12-04] feat: Step 2: Real-time wall-clock timestamps ground truth (OBS-127)
+- **Type**: feat
+- **Summary**: Persisted started_at, base_epoch, and epoch_source on video_runs with live_capture -> filename -> processing epoch resolution, and added window.WallClock browser-local formatting across #live HUD/DVR, #videos scrubber/library/reports, and #timeline.
+- **Files** (4):
+  - `intelligent_tracker/video/recording_epoch.py`
+  - `intelligent_tracker/repositories/video_schema.py`
+  - `dashboard/static/js/wall_clock_format.js`
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+- **Verification**: sightings_provenance_probe + surface --verify --strict + full unittest + mini_ci --fast
+
 ## [2026-12-02] feat: Step 5 M3: DVR Timeshift UI, #videos MSE Bridge & Admin RBAC Modal
 - **Type**: feat
 - **Summary**: Zero-CDN CMAF/fMP4 DVR MSE player, unified #live timeshift/seek scrubber, #videos DVR bridge, AuthSession RBAC CSRF interceptor, and #modal-admin-config UI (OBS-062, OBS-063, OBS-065, OBS-084)
@@ -130,18 +140,3 @@
   - `dashboard/static/js/gallery_timeline.js`
   - ... (+17 more)
 - **Verification**: 67 unit tests + 5 probes + surface --verify --strict PASS
-
-## [2026-11-27] feat: Step 4: Layout Overflow Containment, Status Popover Cleanup & Long-Fixture Tooling Guards
-- **Type**: feat
-- **Summary**: Fixed flex/select overflow regressions on #videos, #analytics, and #review (OBS-011, OBS-013, OBS-015), cleared stale #connection-status-text popover state on camera/mode changes (OBS-012), added 71-char filename CDP checks, added JS runtime guard rules in system-diagnostics, and resolved Step 1/3 budget and surface regressions.
-- **Files** (17):
-  - `dashboard/static/css/sidebar.css`
-  - `dashboard/static/css/scrubber.css`
-  - `dashboard/static/css/views.css`
-  - `dashboard/static/css/analytics_alerts.css`
-  - `dashboard/static/css/review.css`
-  - `dashboard/static/js/analytics_view.js`
-  - `dashboard/static/js/text_truncation_manager.js`
-  - `dashboard/static/js/app_ui_helpers.js`
-  - ... (+9 more)
-- **Verification**: 1227/1227 unittest OK; spa_nine_tab_cdp_probe ok; scan --strict 0 active defects; surface --verify 0 mismatches; sphinx -W 0 warnings
