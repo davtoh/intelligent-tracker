@@ -67,6 +67,15 @@ def _should_emit_telemetry_track(trk: Any, has_confirmed: bool) -> bool:
     return True
 
 
+def _extract_track_trail(trk: Any, max_points: int = 30) -> list[list[float]]:
+    """Extract bounded pixel-space centroid history from Track.history."""
+    history = getattr(trk, "history", None)
+    if not history:
+        return []
+    pts = list(history)[-max_points:]
+    return [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in pts if isinstance(p, (list, tuple)) and len(p) >= 2]
+
+
 def _extract_track_telemetry(tracks: dict[int, Any], homography: Any) -> list[dict[str, Any]]:
     """Map active vision tracks into telemetry dictionaries with homography coordinates."""
     has_confirmed = any(
@@ -101,6 +110,7 @@ def _extract_track_telemetry(tracks: dict[int, Any], homography: Any) -> list[di
             "clutter_partner_id": getattr(trk, "clutter_partner_id", None),
             "carrying": list(getattr(trk, "carrying", []) or []),
             "carried_by": getattr(trk, "carried_by", None),
+            "trail": _extract_track_trail(trk),
             "state": trk.state,
         })
     return telemetry_tracks

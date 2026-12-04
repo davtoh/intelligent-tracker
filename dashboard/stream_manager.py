@@ -49,7 +49,7 @@ def _default_overlays() -> Dict[str, Any]:
     return {
         "bboxes": True, "track_ids": True, "dwell_timers": True, "velocity": True,
         "zones": True, "tripwires": True, "heatmap": False, "bev_minimap": False,
-        "hud_bar": True, "clutter": True,
+        "hud_bar": True, "clutter": True, "trails": False,
         "hud_position": {"x": 0.02, "y": 0.02, "anchor": "top-left"},
     }
 

@@ -161,15 +161,19 @@ class StreamWorker:
             self._encode_raw_frame(step_res.frame)
         recorder = getattr(self.manager, "_recording_controller", None)
         is_rec = bool(recorder is not None and recorder.is_recording)
+        rec_needs_ann = bool(is_rec and getattr(recorder, "needs_annotated_frames", True))
         annotated = None
-        if is_capture_only or (not has_ann and not is_rec):
+        if is_capture_only or (not has_ann and not rec_needs_ann):
             with self.manager._lock:
                 if getattr(self.manager, "_latest_raw_jpeg", None) is not None:
                     self.manager._latest_jpeg = self.manager._latest_raw_jpeg
-        elif has_ann or is_rec or ann_missing:
+        elif has_ann or rec_needs_ann or ann_missing:
             annotated = self._encode_annotated_frame(step_res.frame, step_res.tracks, step_res.fps)
         if is_rec and recorder is not None:
-            recorder.write_frame(step_res.frame, annotated, step_res=step_res)
+            recorder.write_frame(
+                step_res.frame, annotated, step_res=step_res,
+                zones=_build_zones_data(self.manager.analytics), tripwires=_build_tripwires_data(self.manager.analytics),
+            )
         thumb_src = annotated if annotated is not None else step_res.frame
         maybe_update_manager_thumbnail(self.manager, thumb_src, step_res.frame_count, step_res.timestamp, mono_s=time.monotonic())
         vs = getattr(self.manager, "video_source", None)
