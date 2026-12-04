@@ -74,7 +74,8 @@
       const rConf = rCfg.confidence !== undefined ? Number(rCfg.confidence).toFixed(2) : '0.40';
       const rStride = rCfg.sample_rate || rCfg.sampleRate || 1;
       const livePrefix = r.run_type === 'live_capture' ? '🔴 Live Capture ' : '';
-      const tag = idx === 0 ? ' (Latest)' : (r.generated_at ? ` (${r.generated_at})` : '');
+      const runTime = window.WallClock?.formatDateTime?.(r.started_at ?? r.timestamp) || r.generated_at || '';
+      const tag = idx === 0 ? ` (Latest${runTime ? ` · ${runTime}` : ''})` : (runTime ? ` (${runTime})` : '');
       const label = `Run #${runNum} ${livePrefix}[${rDet} conf=${rConf}${rStride > 1 ? ` s=${rStride}` : ''}]${tag}`;
       return `<option value="${escapeHtml(r.run_id)}" ${r.run_id === selectedId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');

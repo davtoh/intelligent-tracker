@@ -13,6 +13,20 @@
   const MAX_STORED_RECORDINGS = 50;
   const savedPlaybackByStem = new Map();
   let storageHydrated = false;
+  let currentBaseEpoch = null;
+
+  function setBaseEpoch(epochOrNull) {
+    if (epochOrNull == null || epochOrNull === '') { currentBaseEpoch = null; return null; }
+    const wc = typeof window !== 'undefined' ? window.WallClock : null;
+    if (wc?.toEpochSeconds) { currentBaseEpoch = wc.toEpochSeconds(epochOrNull); return currentBaseEpoch; }
+    const num = Number(epochOrNull);
+    currentBaseEpoch = Number.isFinite(num) && num > 1e8 ? num : null;
+    return currentBaseEpoch;
+  }
+
+  function getBaseEpoch() {
+    return currentBaseEpoch;
+  }
 
   function getBaseStem(filename) {
     if (!filename) return '';
@@ -186,7 +200,9 @@
     }
     if (timelineTimeDisplay) {
       const frameIdx = Math.floor(cur * 30);
-      timelineTimeDisplay.textContent = `${formatTime(cur)} / ${formatTime(dur || 0)} (Frame #${frameIdx})`;
+      const epoch = options.baseEpoch !== undefined ? options.baseEpoch : currentBaseEpoch;
+      const wall = typeof window !== 'undefined' ? (window.WallClock?.mediaWallClock?.(epoch, cur) || '') : '';
+      timelineTimeDisplay.textContent = `${formatTime(cur)} / ${formatTime(dur || 0)} (Frame #${frameIdx})${wall ? ` • 🕒 ${wall}` : ''}`;
     }
   }
 
@@ -277,6 +293,8 @@
     getState,
     clearState,
     formatTime,
+    setBaseEpoch,
+    getBaseEpoch,
     updateTimelineUI,
     resolveLoadRestore,
     resumeVideoPlayback,

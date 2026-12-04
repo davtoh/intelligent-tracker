@@ -11,6 +11,18 @@
   let deferredVideoSelection = null;
   let deferredReportFilename = null;
   let activeBridgeFilename = null;
+  const recordedAtByFile = new Map();
+
+  function applyScrubberBaseEpoch(epochOrNull) {
+    const store = window.ScrubberPlaybackState;
+    if (!store?.setBaseEpoch) return;
+    store.setBaseEpoch(epochOrNull);
+    const vp = document.getElementById('scrubber-video-player');
+    if (!vp) return;
+    const hasDur = Number.isFinite(Number(vp.duration)) && Number(vp.duration) > 0;
+    const fb = !hasDur && activeBridgeFilename ? store.getState?.(activeBridgeFilename) : null;
+    store.updateTimelineUI?.(vp, null, document.getElementById('scrubber-time-display'), { fallbackState: fb, useFallbackOnly: !hasDur });
+  }
 
   function isVideosTabActive() {
     const tabEl = document.getElementById('tab-videos');
@@ -63,6 +75,7 @@
 
   function syncLoadedVideoUI(filename, isWebCompatible, codec, options = {}, context = {}) {
     activeBridgeFilename = filename || null;
+    applyScrubberBaseEpoch(options.startedAt ?? options.recordedAt ?? (filename ? (recordedAtByFile.get(filename) ?? null) : null));
     updateLoadedTitle(filename);
     if (context.btnAddAsCamera) context.btnAddAsCamera.disabled = false;
     window.VideoJobClient?.setCurrentViewedFilename(filename);
@@ -115,7 +128,7 @@
           btn.getAttribute('data-filename'),
           btn.getAttribute('data-web') === 'true',
           btn.getAttribute('data-codec'),
-          { convertedFilename: btn.getAttribute('data-converted') || null }
+          { convertedFilename: btn.getAttribute('data-converted') || null, recordedAt: recordedAtByFile.get(btn.getAttribute('data-filename')) ?? null }
         );
       });
     });
@@ -163,12 +176,15 @@
       const files = await resp.json();
 
       if (!files || files.length === 0) {
+        recordedAtByFile.clear();
         window.VideoLibrary?.registerVideos?.([]);
         videoFilesList.innerHTML = '<div class="empty-state">No uploaded recordings found. Upload an MP4 or MKV recording to scrub and analyze.</div>';
         return [];
       }
 
       const activeFilename = getCurrentFilename();
+      recordedAtByFile.clear();
+      files.forEach(f => { if (f?.filename && f.recorded_at != null) recordedAtByFile.set(f.filename, f.recorded_at); });
       window.VideoLibrary?.registerVideos?.(files);
       videoFilesList.innerHTML = files.map(file => window.VideoLibrary?.renderVideoFileCard(file, activeFilename) || '').join('');
       bindVideoCardActions(videoFilesList, { loadVideoIntoPlayer, reloadList });
@@ -181,6 +197,7 @@
           deferredVideoSelection = null;
           loadVideoIntoPlayer(preferred.video_url, preferred.filename, preferred.web_compatible, preferred.codec, {
             convertedFilename: preferred.converted_filename,
+            recordedAt: preferred.recorded_at ?? null,
           });
         } else {
           deferredVideoSelection = { preferred, loadVideoIntoPlayer };
@@ -238,6 +255,7 @@
       const report = latestRun?.report || latestRun;
       if (!report || typeof report !== 'object') return;
       if (activeBridgeFilename && activeBridgeFilename !== filename) return;
+      if (latestRun?.started_at != null) applyScrubberBaseEpoch(latestRun.started_at);
       const events = window.VideoTimelineLinks.extractEventsFromReport(report);
       window.VideoTimelineLinks.renderTimelineTicks(events, durationSec);
     } catch (e) {
@@ -304,7 +322,7 @@
       const { preferred, loadVideoIntoPlayer } = deferredVideoSelection;
       deferredVideoSelection = null;
       loadVideoIntoPlayer(preferred.video_url, preferred.filename, preferred.web_compatible, preferred.codec, {
-        convertedFilename: preferred.converted_filename,
+        convertedFilename: preferred.converted_filename, recordedAt: preferred.recorded_at ?? null,
       });
       return true;
     }

@@ -89,7 +89,8 @@
     const camLabel = String(telemetryData.camera_id || window.App?.getActiveCameraId?.() || 'CAM').toUpperCase();
     const resStr = telemetryData.resolution || '640x480';
     const fpsStr = typeof telemetryData.fps === 'number' ? telemetryData.fps.toFixed(1) : '0.0';
-    if (hud) hud.textContent = `${camLabel} • ${resStr} • ${fpsStr} FPS`;
+    const clockStr = window.WallClock?.formatClock?.(telemetryData.timestamp) || '';
+    if (hud) hud.textContent = `${camLabel} • ${resStr} • ${fpsStr} FPS${clockStr ? ` • ${clockStr}` : ''}`;
     window.SchedulerHUD?.updateCamera?.(telemetryData);
     if (!lagBadge) return;
     const { show, emaMs } = evaluateLagHysteresis(telemetryData, camLabel);

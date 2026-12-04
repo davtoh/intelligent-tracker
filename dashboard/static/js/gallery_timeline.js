@@ -184,7 +184,7 @@
   }
 
   function buildSightingCardHtml(s) {
-    const timeStr = s.timestamp || 'Unknown';
+    const timeStr = (s.timestamp && window.WallClock?.formatDbUtc?.(s.timestamp)) || s.timestamp || 'Unknown';
     const snap = s.snapshot_url || '/static/avatar-placeholder.svg';
     const name = s.entity_name || 'Unidentified Track';
     const cat = s.entity_category || 'person';

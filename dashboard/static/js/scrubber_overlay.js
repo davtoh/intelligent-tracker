@@ -156,7 +156,7 @@
   async function loadDetections(filename, runId = null, options = {}) {
     const prevFilename = currentFilename;
     currentFilename = filename;
-    if (!filename) { progressiveJobId = null; progressiveNextIndex = 0; clearLayers(); return; }
+    if (!filename) { progressiveJobId = null; progressiveNextIndex = 0; window.ScrubberPlaybackState?.setBaseEpoch?.(null); clearLayers(); return; }
     if (prevFilename && !isSameRecording(prevFilename, filename)) { progressiveJobId = null; progressiveNextIndex = 0; clearLayers(); }
     if (!runId && window.VideoJobClient) {
       const activeJob = window.VideoJobClient.getActiveJob(filename);
@@ -176,6 +176,7 @@
       if (resp.ok) {
         const data = await resp.json();
         if (!isSameRecording(currentFilename, filename)) return;
+        if (data.started_at != null) window.ScrubberPlaybackState?.setBaseEpoch?.(data.started_at);
         const layerId = runId || 'default';
         setLayer(layerId, { runId: layerId, label: options.label || layerId, shortLabel: options.shortLabel || '', color: options.color || getPalettes()[0], frameDetections: data.frame_detections, sourceResolution: data.source_resolution });
       }

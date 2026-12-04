@@ -25,6 +25,7 @@
     if (activePlayer) {
       activePlayer.detach();
       activePlayer = null;
+      global.ScrubberPlaybackState?.setBaseEpoch?.(null);
     }
     if (activeVideoEl) {
       activeVideoEl.__dvrDurationSec = 0;
@@ -66,6 +67,9 @@
       return false;
     }
     activeUrl = playlistUrl;
+    if (options?.startedAt != null || options?.recordedAt != null) {
+      global.ScrubberPlaybackState?.setBaseEpoch?.(options.startedAt ?? options.recordedAt);
+    }
     return true;
   }
 

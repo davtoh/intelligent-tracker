@@ -58,19 +58,19 @@
 
 ## Milestone 2: Frontend Wall-Clock Display
 
-- [ ] **dashboard/static/js/wall_clock_format.js**: Create `window.WallClock` helper module (`toEpochSeconds`, `formatDateTime`, `formatClock`, `formatDbUtc`, `mediaWallClock`) rejecting relative offsets (`<= 1e8`) and converting UTC DB strings (`YYYY-MM-DD HH:MM:SS[.fff]`) to browser local time.
-- [ ] **dashboard/static/partials/scripts_traceability.html**: Load `/static/js/wall_clock_format.js` as the first script tag in the partial without touching `index.html`.
-- [ ] **dashboard/static/js/canvas_hud_overlay.js**: Append local clock `• HH:MM:SS` to `line2` in `drawCanvasHud()` when `scene.telemetry?.timestamp` resolves via `WallClock`, keeping `line1` untouched.
-- [ ] **dashboard/static/js/live_player.js**: Append local clock `• HH:MM:SS` to `#stream-telemetry-hud` in `updateInferenceLagHud()` when `telemetryData.timestamp` resolves cleanly.
-- [ ] **dashboard/static/js/live_dvr_scrubber.js**: Store `state.startedAt = data.dvr?.started_at ?? null` in `onTelemetry()` and append local playhead clock to `#live-dvr-time-label` in `dvr_timeshift` mode.
-- [ ] **dashboard/static/js/scrubber_playback_state.js** & **dashboard/static/js/scrubber_overlay.js** (or library bridge with headroom): Add `setBaseEpoch(epochOrNull)` / `getBaseEpoch()`, display `• 🕒 HH:MM:SS` in `updateTimelineUI()` only when `baseEpoch` is valid (keeping `"0:16.00"` otherwise), and wire `started_at` on detection/DVR source loads and resets.
-- [ ] **dashboard/static/js/video_library.js**: Append `• 🕒 <local datetime>` to `renderVideoFileCard()` filesize line when `file.recorded_at` is set, staying line-neutral (`<= 471L`).
-- [ ] **dashboard/static/js/video_batch_reports.js**: Format history switcher timestamps with `WallClock.formatDateTime(r.started_at ?? r.timestamp)` line-neutrally (`<= 348L`).
-- [ ] **dashboard/static/js/gallery_timeline.js**: Normalize DB UTC strings via `WallClock.formatDbUtc(s.timestamp)` in `buildSightingCardHtml()`, staying line-neutral (`<= 348L`).
-- [ ] **tests/test_step2_session4_timestamps_frontend.py**: Add TZ-independent Node VM tests covering `WallClock`, `gallery_timeline.js`, `canvas_hud_overlay.js`, `live_dvr_scrubber.js`, `scrubber_playback_state.js`, and `video_library.js`.
-- [ ] **Verifier (Milestone 2)**:
-  - [ ] `diagnose.py tests tests/test_step2_session4_timestamps.py tests/test_step2_session4_timestamps_frontend.py`
-  - [ ] `diagnose.py audit --path intelligent_tracker/repositories/video_schema.py intelligent_tracker/repositories/video_run_helpers.py intelligent_tracker/repositories/video_run_repo.py intelligent_tracker/video/recording_epoch.py intelligent_tracker/batch.py intelligent_tracker/batch_reporting.py dashboard/services/video_analytics_service.py dashboard/services/video_report_store.py dashboard/services/stream_recording.py dashboard/routers/videos.py dashboard/services/recording_dvr_bridge.py dashboard/static/js/wall_clock_format.js dashboard/static/js/canvas_hud_overlay.js dashboard/static/js/live_player.js dashboard/static/js/live_dvr_scrubber.js dashboard/static/js/scrubber_playback_state.js dashboard/static/js/video_library.js dashboard/static/js/video_batch_reports.js dashboard/static/js/gallery_timeline.js --max-lines 350 --max-fn-lines 40`
+- [x] **dashboard/static/js/wall_clock_format.js**: Create `window.WallClock` helper module (`toEpochSeconds`, `formatDateTime`, `formatClock`, `formatDbUtc`, `mediaWallClock`) rejecting relative offsets (`<= 1e8`) and converting UTC DB strings (`YYYY-MM-DD HH:MM:SS[.fff]`) to browser local time.
+- [x] **dashboard/static/partials/scripts_traceability.html**: Load `/static/js/wall_clock_format.js` as the first script tag in the partial without touching `index.html`.
+- [x] **dashboard/static/js/canvas_hud_overlay.js**: Append local clock `• HH:MM:SS` to `line2` in `drawCanvasHud()` when `scene.telemetry?.timestamp` resolves via `WallClock`, keeping `line1` untouched.
+- [x] **dashboard/static/js/live_player.js**: Append local clock `• HH:MM:SS` to `#stream-telemetry-hud` in `updateInferenceLagHud()` when `telemetryData.timestamp` resolves cleanly.
+- [x] **dashboard/static/js/live_dvr_scrubber.js**: Store `state.startedAt = data.dvr?.started_at ?? null` in `onTelemetry()` and append local playhead clock to `#live-dvr-time-label` in `dvr_timeshift` mode.
+- [x] **dashboard/static/js/scrubber_playback_state.js** & **dashboard/static/js/scrubber_overlay.js** (or library bridge with headroom): Add `setBaseEpoch(epochOrNull)` / `getBaseEpoch()`, display `• 🕒 HH:MM:SS` in `updateTimelineUI()` only when `baseEpoch` is valid (keeping `"0:16.00"` otherwise), and wire `started_at` on detection/DVR source loads and resets.
+- [x] **dashboard/static/js/video_library.js**: Append `• 🕒 <local datetime>` to `renderVideoFileCard()` filesize line when `file.recorded_at` is set, staying line-neutral (`<= 471L`).
+- [x] **dashboard/static/js/video_batch_reports.js**: Format history switcher timestamps with `WallClock.formatDateTime(r.started_at ?? r.timestamp)` line-neutrally (`<= 348L`).
+- [x] **dashboard/static/js/gallery_timeline.js**: Normalize DB UTC strings via `WallClock.formatDbUtc(s.timestamp)` in `buildSightingCardHtml()`, staying line-neutral (`<= 348L`).
+- [x] **tests/test_step2_session4_timestamps_frontend.py**: Add TZ-independent Node VM tests covering `WallClock`, `gallery_timeline.js`, `canvas_hud_overlay.js`, `live_dvr_scrubber.js`, `scrubber_playback_state.js`, and `video_library.js`.
+- [x] **Verifier (Milestone 2)**:
+  - [x] `diagnose.py tests tests/test_step2_session4_timestamps.py tests/test_step2_session4_timestamps_frontend.py`
+  - [x] `diagnose.py audit --path intelligent_tracker/repositories/video_schema.py intelligent_tracker/repositories/video_run_helpers.py intelligent_tracker/repositories/video_run_repo.py intelligent_tracker/video/recording_epoch.py intelligent_tracker/batch.py intelligent_tracker/batch_reporting.py dashboard/services/video_analytics_service.py dashboard/services/video_report_store.py dashboard/services/stream_recording.py dashboard/routers/videos.py dashboard/services/recording_dvr_bridge.py dashboard/static/js/wall_clock_format.js dashboard/static/js/canvas_hud_overlay.js dashboard/static/js/live_player.js dashboard/static/js/live_dvr_scrubber.js dashboard/static/js/scrubber_playback_state.js dashboard/static/js/video_library.js dashboard/static/js/video_batch_reports.js dashboard/static/js/gallery_timeline.js --max-lines 350 --max-fn-lines 40`
 
 ---
 

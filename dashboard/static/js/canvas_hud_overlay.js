@@ -113,7 +113,8 @@
     const fps = scene.telemetry?.fps != null ? `${Number(scene.telemetry.fps).toFixed(1)} FPS` : 'LIVE';
     const title = scene.cameraName || scene.cameraId || 'Canvas';
     const line1 = `${title} • ${fps}`;
-    const line2 = `Tracks: ${trackCount}${zoneCount ? ` • Zones: ${zoneCount}` : ''}`;
+    const clock = window.WallClock?.formatClock?.(scene.telemetry?.timestamp) || '';
+    const line2 = `Tracks: ${trackCount}${zoneCount ? ` • Zones: ${zoneCount}` : ''}${clock ? ` • ${clock}` : ''}`;
 
     const cardW = Math.min(renderW - 12, Math.max(176, Math.max(line1.length, line2.length) * 6.8 + 20));
     const cardH = 42;
