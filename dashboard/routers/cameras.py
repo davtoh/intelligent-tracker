@@ -8,6 +8,7 @@ stream toggle, overlay configuration, freeze frame acquisition,
 and central Enterprise Hub telemetry polling.
 """
 
+import asyncio
 import base64
 import logging
 from typing import Optional
@@ -221,7 +222,8 @@ async def update_camera(
     if not pool or camera_id not in pool.camera_configs:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
 
-    success = pool.update_camera(
+    success = await asyncio.to_thread(
+        pool.update_camera,
         camera_id=camera_id,
         name=req.name,
         source=req.source,
@@ -235,10 +237,7 @@ async def update_camera(
         armed=req.armed,
         agnostic_nms=req.agnostic_nms,
     )
-    return {
-        "status": "success" if success else "failed",
-        "camera": pool.camera_configs.get(camera_id),
-    }
+    return {"status": "success" if success else "failed", "camera": pool.camera_configs.get(camera_id)}
 
 
 @router.delete("/api/cameras/{camera_id}")
@@ -274,7 +273,7 @@ async def retry_camera_stream(camera_id: str, pool: Optional[CameraPool] = Depen
     from dashboard.services.camera_source_bootstrap import retry_camera_connection
     if not pool or camera_id not in pool.camera_configs:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
-    return retry_camera_connection(pool, camera_id)
+    return await asyncio.to_thread(retry_camera_connection, pool, camera_id)
 
 
 @router.get("/api/cameras/{camera_id}/overlays")

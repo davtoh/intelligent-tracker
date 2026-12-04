@@ -149,8 +149,8 @@ class TestVideoScrubberParity(unittest.TestCase):
             "}));\n"
         )
         out = _run_node(script)
-        self.assertEqual(out["keys"], ["bboxes", "track_ids", "dwell_timers", "velocity", "zones", "tripwires"])
-        self.assertEqual(out["labels"], ["BBoxes", "IDs", "Dwell", "Velocity", "Zones", "Tripwires"])
+        self.assertEqual(out["keys"], ["bboxes", "track_ids", "dwell_timers", "velocity", "trails", "zones", "tripwires"])
+        self.assertEqual(out["labels"], ["BBoxes", "IDs", "Dwell", "Velocity", "Trails", "Zones", "Tripwires"])
         for key in out["keys"]:
             self.assertIn(f'data-feature-key="{key}"', out["html"])
 

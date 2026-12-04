@@ -148,7 +148,7 @@ class CameraConfigStore:
             self.camera_configs[camera_id] = entry
         return entry
 
-    def update_entry(self, camera_id: str, **updates: Any) -> tuple[bool, bool, dict[str, Any] | None]:
+    def update_entry(self, camera_id: str, *, force_restart: bool = False, **updates: Any) -> tuple[bool, bool, dict[str, Any] | None]:
         """Apply partial updates to an existing entry; returns ``(found, needs_restart, cfg)``."""
         with self._lock:
             if camera_id not in self.camera_configs:
@@ -158,7 +158,7 @@ class CameraConfigStore:
                 updates["source"] = _normalize_cfg_source(updates["source"])
             restart_keys = ("source", "enabled", "device_name", "detector", "tracker", "confidence", "classes", "tracked_categories", "agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold")
             nullable_keys = {"classes", "tracked_categories"}
-            needs_restart = any(
+            needs_restart = bool(force_restart) or any(
                 (k in updates and (updates[k] is not None or k in nullable_keys)) and updates[k] != cfg.get(k)
                 for k in restart_keys
             )

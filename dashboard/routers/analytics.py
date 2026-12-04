@@ -109,8 +109,11 @@ async def toggle_heatmap(
 
 
 def _resolve_entity_thumbnail_url(sigs: list[dict]) -> Optional[str]:
-    """Select the best non-empty crop path from entity signatures (anchors first)."""
-    ordered = sorted(sigs or [], key=lambda s: (0 if s.get("is_anchor") else 1))
+    """Select the best non-empty crop path from entity signatures (newest anchor first)."""
+    ordered = sorted(
+        sigs or [],
+        key=lambda s: (0 if s.get("is_anchor") else 1, -int(s.get("id") or 0)),
+    )
     for sig in ordered:
         raw = str(sig.get("crop_path") or "").strip()
         if not raw:

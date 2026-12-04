@@ -133,6 +133,14 @@
       const label = options.label || options.title || 'Details';
       const mode = options.mode || 'middle';
       const maxLen = options.maxLength || 32;
+      if (options.onlyIfOverflow) {
+        element.textContent = fullText;
+        element.setAttribute('title', fullText);
+        const cw = Number(element.clientWidth) || 0, sw = Number(element.scrollWidth) || 0;
+        if ((cw > 0 && sw <= cw + 1) || (cw === 0 && fullText.length <= maxLen)) {
+          return this.clear(element);
+        }
+      }
 
       element.setAttribute('data-full-text', fullText);
       element.setAttribute('data-truncate-label', label);

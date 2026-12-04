@@ -188,16 +188,16 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
                 return False
         self.save_cameras()
 
-        if armed is not None:
-            with self._lock:
-                stream_mgr = self._coordinator.streams.get(camera_id)
-            if stream_mgr is not None:
-                if hasattr(stream_mgr, "set_armed"):
-                    stream_mgr.set_armed(bool(armed))
-                else:
-                    stream_mgr.is_armed = bool(armed)
-                self._coordinator.sync_processing_mode()
-        if needs_restart:
+        with self._lock:
+            stream_mgr = self._coordinator.streams.get(camera_id)
+        if armed is not None and stream_mgr is not None:
+            if hasattr(stream_mgr, "set_armed"):
+                stream_mgr.set_armed(bool(armed))
+            else:
+                stream_mgr.is_armed = bool(armed)
+            self._coordinator.sync_processing_mode()
+        from dashboard.services.camera_source_bootstrap import needs_recovery_restart
+        if needs_restart or needs_recovery_restart(camera_id, cfg, source, stream_mgr):
             self._coordinator.restart_stream(camera_id, cfg)
         return True
 

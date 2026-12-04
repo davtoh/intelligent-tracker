@@ -154,34 +154,24 @@ def _resolve_run_metadata(
 
 
 def save_report_run(
-    filename: str,
-    report: Dict[str, Any],
-    config: Dict[str, Any],
+    filename: str, report: Dict[str, Any], config: Dict[str, Any],
     frame_detections: Optional[List[Dict[str, Any]]] = None,
-    source_resolution: Optional[List[int]] = None,
-    source_fps: Optional[float] = None,
-    db: Optional[TrackerDB] = None,
-    run_type: str = "batch",
-    run_id: Optional[str] = None,
+    source_resolution: Optional[List[int]] = None, source_fps: Optional[float] = None,
+    db: Optional[TrackerDB] = None, run_type: str = "batch", run_id: Optional[str] = None,
+    started_at: Optional[float] = None, base_epoch: Optional[float] = None,
+    epoch_source: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Persist an occurrence indexing run and optional detection stream to TrackerDB."""
     safe_name = _get_safe_filename(filename)
     canonical_name = resolve_base_recording_name(safe_name)
-    resolved_res, resolved_fps = _resolve_run_metadata(
-        safe_name, report, source_resolution, source_fps
-    )
+    resolved_res, resolved_fps = _resolve_run_metadata(safe_name, report, source_resolution, source_fps)
     active_db, owns_db = _resolve_db(db)
     try:
         saved = active_db.save_video_run(
-            video_filename=safe_name,
-            report=report,
-            config=config,
-            frame_detections=frame_detections,
-            source_resolution=resolved_res,
-            source_fps=resolved_fps,
-            run_type=run_type,
-            base_filename=canonical_name,
-            run_id=run_id,
+            video_filename=safe_name, report=report, config=config,
+            frame_detections=frame_detections, source_resolution=resolved_res,
+            source_fps=resolved_fps, run_type=run_type, base_filename=canonical_name,
+            run_id=run_id, started_at=started_at, base_epoch=base_epoch, epoch_source=epoch_source,
         )
     finally:
         _close_if_owned(active_db, owns_db)

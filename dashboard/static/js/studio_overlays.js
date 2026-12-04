@@ -34,7 +34,7 @@
       const data = await res.json();
       _liveScenario = { cameraId: camId, homography: data.homography || null, zones: data.zones || [] };
       const pip = document.getElementById('live-bev-pip-canvas');
-      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId);
+      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true });
     } catch (err) {
       console.warn('Failed loading live BEV scenario:', err);
     } finally {
@@ -50,11 +50,11 @@
     pip.hidden = !show;
     if (!show) return;
     const camId = resolveLiveTargetCamera();
-    if (!camId) { window.BEVMinimap?.render(pip, null, [], null); return; }
-    if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId); return; }
+    if (!camId) { window.BEVMinimap?.render(pip, null, [], null, { skipBadge: true }); return; }
+    if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true }); return; }
     const state = _getState();
-    if (state.activeCamera && state.activeCamera === camId) { window.BEVMinimap?.render(pip, state.homography, state.zones, camId); return; }
-    window.BEVMinimap?.render(pip, null, [], camId);
+    if (state.activeCamera && state.activeCamera === camId) { window.BEVMinimap?.render(pip, state.homography, state.zones, camId, { skipBadge: true }); return; }
+    window.BEVMinimap?.render(pip, null, [], camId, { skipBadge: true });
     ensureLiveScenario(camId);
   }
 
@@ -168,13 +168,13 @@
     const zoneListEl = document.getElementById('studio-zones-list');
     if (zoneListEl) {
       zoneListEl.innerHTML = state.zones.length === 0
-        ? '<div class="empty-state">No zones defined. Click Draw Zone to create one.</div>'
+        ? (state.isVideo ? '<div class="empty-state">Video preview mode: select a camera profile to edit zones.</div>' : '<div class="empty-state">No zones defined. Click Draw Zone to create one.</div>')
         : state.zones.map((z) => renderZoneCardHtml(z, cam)).join('');
     }
     const twListEl = document.getElementById('studio-tripwires-list');
     if (twListEl) {
       twListEl.innerHTML = state.tripwires.length === 0
-        ? '<div class="empty-state">No tripwires defined. Click Draw Tripwire.</div>'
+        ? (state.isVideo ? '<div class="empty-state">Video preview mode: select a camera profile to edit tripwires.</div>' : '<div class="empty-state">No tripwires defined. Click Draw Tripwire.</div>')
         : state.tripwires.map((tw) => renderTripwireCardHtml(tw, cam)).join('');
     }
   }

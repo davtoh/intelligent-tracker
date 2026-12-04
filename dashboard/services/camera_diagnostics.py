@@ -209,24 +209,15 @@ def _find_active_pool_snapshot(
         if not _pool_stream_matches(cfg, stream_mgr, target_str, req_str, device_name):
             continue
         resolved_dev = device_name or cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
-        jpeg_bytes = stream_mgr.get_latest_frame_jpeg()
+        try:
+            jpeg_bytes = stream_mgr.get_latest_frame_jpeg(annotated=False)
+        except TypeError:
+            jpeg_bytes = stream_mgr.get_latest_frame_jpeg()
         if not jpeg_bytes:
-            return {
-                "success": False, "in_use": True, "error_code": "DEVICE_IN_USE",
-                "error": f"Camera is already in use by channel '{cam_id}' (initializing or hibernating)",
-                "source": str(target_source), "resolved_source": str(target_source),
-                "active_stream_id": cam_id, "device_name": resolved_dev,
-            }
+            return {"success": False, "in_use": True, "error_code": "DEVICE_IN_USE", "error": f"Camera is already in use by channel '{cam_id}' (initializing or hibernating)", "source": str(target_source), "resolved_source": str(target_source), "active_stream_id": cam_id, "device_name": resolved_dev}
         tel = stream_mgr.get_latest_telemetry()
         w, h = tel.get("width") or 640, tel.get("height") or 480
-        return {
-            "success": True, "in_use": True, "source": str(target_source), "resolution": f"{w}x{h}",
-            "width": w, "height": h, "fps": round(float(tel.get("fps") or 30.0), 1),
-            "backend": "Active StreamManager", "device_name": resolved_dev,
-            "snapshot_base64": base64.b64encode(jpeg_bytes).decode("ascii"),
-            "resolved_source": str(target_source), "active_stream_id": cam_id,
-            "note": f"Camera is already streaming live in channel '{cam_id}'",
-        }
+        return {"success": True, "in_use": True, "source": str(target_source), "resolution": f"{w}x{h}", "width": w, "height": h, "fps": round(float(tel.get("fps") or 30.0), 1), "backend": "Active StreamManager", "device_name": resolved_dev, "snapshot_base64": base64.b64encode(jpeg_bytes).decode("ascii"), "resolved_source": str(target_source), "active_stream_id": cam_id, "note": f"Camera is already streaming live in channel '{cam_id}'"}
     return None
 
 

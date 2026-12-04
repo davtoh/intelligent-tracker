@@ -138,6 +138,35 @@ class DvrService:
             return None
         return "file", target, mime_type
 
+    def update_active_max_storage_mb(
+        self, max_storage_mb: float, segment_seconds: int | None = None,
+    ) -> int:
+        """Propagate an updated max_storage_mb cap to all active DVR writers."""
+        with self._lock:
+            writers = [
+                entry.get("writer")
+                for entry in self._sessions.values()
+                if entry.get("active") and entry.get("writer") is not None
+            ]
+        updated = 0
+        for writer in writers:
+            if writer is None:
+                continue
+            if hasattr(writer, "update_max_storage_mb"):
+                writer.update_max_storage_mb(float(max_storage_mb))
+                updated += 1
+            else:
+                cfg = getattr(writer, "config", None)
+                if cfg is not None:
+                    try:
+                        cfg.max_storage_mb = float(max_storage_mb)
+                        if segment_seconds is not None and hasattr(cfg, "segment_seconds"):
+                            cfg.segment_seconds = int(segment_seconds)
+                        updated += 1
+                    except Exception:
+                        pass
+        return updated
+
     def clear(self) -> None:
         """Clear all registered sessions (for isolated test cleanup)."""
         with self._lock:

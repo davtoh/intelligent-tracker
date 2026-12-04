@@ -6,6 +6,29 @@
 (function () {
   'use strict';
 
+  const MAX_TRAIL_POINTS = 60;
+  const TRAIL_TTL_MS = 15000;
+  const trailHistoryByCam = new Map();
+  let lastRenderedCameraId = null;
+
+  function clearTrails(cameraId) {
+    if (cameraId != null && cameraId !== '') {
+      trailHistoryByCam.delete(String(cameraId));
+      if (lastRenderedCameraId === String(cameraId)) lastRenderedCameraId = null;
+      return;
+    }
+    trailHistoryByCam.clear();
+    lastRenderedCameraId = null;
+  }
+
+  function getTrailHistory(cameraId) {
+    const camMap = trailHistoryByCam.get(String(cameraId || '__default__'));
+    if (!camMap) return {};
+    const out = {};
+    camMap.forEach((pts, k) => { out[k] = pts.map((p) => ({ x: p.x, y: p.y, ts: p.ts })); });
+    return out;
+  }
+
   function drawMetricGrid(ctx, margin, innerW, innerH, gw, gh, cw, ch, g2c) {
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 1;
@@ -111,28 +134,88 @@
     });
   }
 
-  function drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId) {
+  function resolveTrackGroundPos(trk, homography, gw, gh, srcW, srcH, calibrated) {
+    if (calibrated && Array.isArray(trk.ground_pos) && trk.ground_pos.length >= 2) {
+      return { x: Number(trk.ground_pos[0]), y: Number(trk.ground_pos[1]) };
+    }
+    if (Array.isArray(trk.bbox) && trk.bbox.length >= 4) {
+      return projectWithHomography(trk.bbox[0] + trk.bbox[2] / 2, trk.bbox[1] + trk.bbox[3], homography, gw, gh, srcW, srcH);
+    }
+    return null;
+  }
+
+  function updateAndPruneTrails(camKey, entries, nowMs) {
+    if (lastRenderedCameraId && lastRenderedCameraId !== camKey) {
+      trailHistoryByCam.delete(lastRenderedCameraId);
+    }
+    lastRenderedCameraId = camKey;
+    let camMap = trailHistoryByCam.get(camKey);
+    if (!camMap) {
+      camMap = new Map();
+      trailHistoryByCam.set(camKey, camMap);
+    }
+    entries.forEach(({ key, gp, restricted }) => {
+      let pts = camMap.get(key);
+      if (!pts) { pts = []; camMap.set(key, pts); }
+      const last = pts[pts.length - 1];
+      if (last && Math.hypot(gp.x - last.x, gp.y - last.y) <= 1e-4) {
+        last.ts = nowMs;
+        last.restricted = restricted;
+      } else {
+        pts.push({ x: gp.x, y: gp.y, ts: nowMs, restricted });
+        if (pts.length > MAX_TRAIL_POINTS) pts.splice(0, pts.length - MAX_TRAIL_POINTS);
+      }
+    });
+    const cutoff = nowMs - TRAIL_TTL_MS;
+    for (const [k, pts] of camMap.entries()) {
+      const fresh = pts.filter((p) => p.ts >= cutoff);
+      if (fresh.length === 0) camMap.delete(k);
+      else if (fresh.length !== pts.length) camMap.set(k, fresh);
+    }
+    return camMap;
+  }
+
+  function drawGroundTrails(ctx, camMap, g2c) {
+    if (!camMap) return;
+    camMap.forEach((pts) => {
+      if (!Array.isArray(pts) || pts.length < 2) return;
+      ctx.beginPath();
+      pts.forEach((pt, idx) => {
+        const cp = g2c(pt.x, pt.y);
+        if (idx === 0) ctx.moveTo(cp.x, cp.y);
+        else ctx.lineTo(cp.x, cp.y);
+      });
+      const isRestricted = Boolean(pts[pts.length - 1]?.restricted);
+      ctx.strokeStyle = isRestricted ? 'rgba(239, 68, 68, 0.55)' : 'rgba(16, 185, 129, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+  }
+
+  function drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId, opts = {}) {
     const tel = window.latestTelemetry;
     const activeTracks = tel?.active_tracks;
     if (!activeTracks) return;
     if (tel?.camera_id && activeCameraId && tel.camera_id !== activeCameraId) return;
     const calibrated = isHomographyCalibrated(homography);
     const { srcW, srcH } = resolveSourceDimensions(homography, activeCameraId);
+    const entries = [];
+    activeTracks.forEach((trk, idx) => {
+      const gp = resolveTrackGroundPos(trk, homography, gw, gh, srcW, srcH, calibrated);
+      if (!gp) return;
+      const key = String(trk.id ?? trk.track_id ?? idx);
+      entries.push({ trk, key, gp, restricted: trk.category === 'restricted' });
+    });
+    const camKey = String(activeCameraId || tel?.camera_id || '__default__');
+    const nowMs = Number.isFinite(opts?.nowMs) ? opts.nowMs : Date.now();
+    const camMap = updateAndPruneTrails(camKey, entries, nowMs);
+    if (opts?.showTrails !== false) drawGroundTrails(ctx, camMap, g2c);
 
-    activeTracks.forEach((trk) => {
-      let gp;
-      if (calibrated && Array.isArray(trk.ground_pos) && trk.ground_pos.length >= 2) {
-        gp = { x: trk.ground_pos[0], y: trk.ground_pos[1] };
-      } else if (Array.isArray(trk.bbox) && trk.bbox.length >= 4) {
-        gp = projectWithHomography(trk.bbox[0] + trk.bbox[2] / 2, trk.bbox[1] + trk.bbox[3], homography, gw, gh, srcW, srcH);
-      } else {
-        return;
-      }
-
+    entries.forEach(({ trk, gp, restricted }) => {
       const cp = g2c(gp.x, gp.y);
       ctx.beginPath();
       ctx.arc(cp.x, cp.y, 6, 0, Math.PI * 2);
-      ctx.fillStyle = trk.category === 'restricted' ? '#ef4444' : '#22c55e';
+      ctx.fillStyle = restricted ? '#ef4444' : '#22c55e';
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1;
@@ -181,16 +264,18 @@
     ctx.fillText(`BEV: ${activeCameraId || 'N/A'} (${modeTag})`, margin, 20);
 
     drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId);
-    drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId);
+    drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId, opts);
   }
 
-  function redrawBEVMinimap(canvas, homography, zones, activeCameraId) {
-    renderBEVMinimap(canvas, homography, zones, activeCameraId, { skipBadge: true });
+  function redrawBEVMinimap(canvas, homography, zones, activeCameraId, opts = {}) {
+    renderBEVMinimap(canvas, homography, zones, activeCameraId, { skipBadge: true, ...opts });
   }
 
   window.BEVMinimap = {
     render: renderBEVMinimap,
     redraw: redrawBEVMinimap,
+    clearTrails,
+    getTrailHistory,
     isCalibrated: isHomographyCalibrated,
     projectPoint: projectWithHomography,
     resolveSourceDimensions,

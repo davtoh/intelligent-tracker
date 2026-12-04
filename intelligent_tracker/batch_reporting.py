@@ -142,6 +142,7 @@ def build_final_report(
         "total_detections": state["total_detections"],
         "identifications_count": state["matched_identifications"],
         "unique_entities_identified": list(state["identified_entities"]),
+        "base_epoch": state.get("base_epoch"),
         "cancelled": state["cancelled"], "frame_detections": state["frame_detections"],
     }
 

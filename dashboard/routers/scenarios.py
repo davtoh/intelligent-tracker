@@ -112,26 +112,32 @@ async def get_all_scenarios(sm: ScenarioManager = Depends(get_scenario_mgr)):
     }
 
 
+_VIDEO_EXTS = (".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".m3u8")
+
+
+def _is_video_filename(camera_id: str) -> bool:
+    low = (camera_id or "").strip().lower()
+    return low.endswith(_VIDEO_EXTS) or low.startswith("video:")
+
+
+def _reject_video_filename(camera_id: str) -> None:
+    if _is_video_filename(camera_id):
+        raise HTTPException(status_code=400, detail=f"Cannot bind camera scenario to recorded video '{camera_id}'.")
+
+
 @router.get("/api/scenarios/{camera_id}")
-async def get_camera_scenario(
-    camera_id: str,
-    sm: ScenarioManager = Depends(get_scenario_mgr),
-):
+async def get_camera_scenario(camera_id: str, sm: ScenarioManager = Depends(get_scenario_mgr)):
     """Retrieve scenario details for a specific camera channel."""
+    if _is_video_filename(camera_id):
+        return {"camera_id": camera_id, "zones": [], "tripwires": [], "homography": None}
     c_data = sm._ensure_camera_entry(camera_id)
-    return {
-        "camera_id": camera_id,
-        **_format_camera_scenario(c_data),
-    }
+    return {"camera_id": camera_id, **_format_camera_scenario(c_data)}
 
 
 @router.post("/api/scenarios/zones")
-async def create_or_update_zone(
-    req: ZoneCreateRequest,
-    request: Request,
-    sm: ScenarioManager = Depends(get_scenario_mgr),
-):
+async def create_or_update_zone(req: ZoneCreateRequest, request: Request, sm: ScenarioManager = Depends(get_scenario_mgr)):
     """Create or update a polygonal zone for a camera, persisting to YAML & SQLite."""
+    _reject_video_filename(req.camera_id)
     color_tuple: tuple[int, int, int] = (
         (int(req.color[0]), int(req.color[1]), int(req.color[2])) if req.color and len(req.color) >= 3 else (0, 200, 100)
     )
@@ -177,12 +183,9 @@ async def delete_zone_route(
 
 
 @router.post("/api/scenarios/tripwires")
-async def create_or_update_tripwire(
-    req: TripwireCreateRequest,
-    request: Request,
-    sm: ScenarioManager = Depends(get_scenario_mgr),
-):
+async def create_or_update_tripwire(req: TripwireCreateRequest, request: Request, sm: ScenarioManager = Depends(get_scenario_mgr)):
     """Create or update a directional tripwire line for a camera."""
+    _reject_video_filename(req.camera_id)
     color_tuple: tuple[int, int, int] = (
         (int(req.color[0]), int(req.color[1]), int(req.color[2])) if req.color and len(req.color) >= 3 else (0, 255, 255)
     )
@@ -225,12 +228,9 @@ async def delete_tripwire_route(
 
 
 @router.post("/api/scenarios/homography")
-async def save_homography_route(
-    req: HomographyCalibrationRequest,
-    request: Request,
-    sm: ScenarioManager = Depends(get_scenario_mgr),
-):
+async def save_homography_route(req: HomographyCalibrationRequest, request: Request, sm: ScenarioManager = Depends(get_scenario_mgr)):
     """Calibrate 4-point perspective ground plane homography matrix for camera."""
+    _reject_video_filename(req.camera_id)
     try:
         src_pts = [(float(p[0]), float(p[1])) for p in req.src_points]
         dst_pts = [(float(p[0]), float(p[1])) for p in req.dst_points] if req.dst_points else None
@@ -315,6 +315,7 @@ async def get_bev_minimap_image(
 @router.put("/api/scenarios/zones/{camera_id}/{zone_id}")
 async def update_zone_route(camera_id: str, zone_id: str, req: ZoneUpdateRequest, request: Request, sm: ScenarioManager = Depends(get_scenario_mgr)):
     """Update zone geometry, metadata, or name in place without resetting live counters."""
+    _reject_video_filename(camera_id)
     mgr = get_active_stream_manager(camera_id, conn=request)
     cap = req.capacity_limit if "capacity_limit" in req.model_fields_set else _UNSET
     try:
@@ -329,6 +330,7 @@ async def update_zone_route(camera_id: str, zone_id: str, req: ZoneUpdateRequest
 @router.put("/api/scenarios/tripwires/{camera_id}/{tripwire_id}")
 async def update_tripwire_route(camera_id: str, tripwire_id: str, req: TripwireUpdateRequest, request: Request, sm: ScenarioManager = Depends(get_scenario_mgr)):
     """Update tripwire endpoints, directionality, or name in place without resetting counts."""
+    _reject_video_filename(camera_id)
     mgr = get_active_stream_manager(camera_id, conn=request)
     try:
         tw = await asyncio.to_thread(update_tripwire_in_place, sm, camera_id, tripwire_id, name=req.name, line_segment=req.line_segment, bidirectional=req.bidirectional, color=req.color, stream_manager=mgr)

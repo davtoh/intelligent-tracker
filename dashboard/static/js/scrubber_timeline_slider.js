@@ -97,6 +97,7 @@
           updateTimeline(true);
           if (typeof onLoadedMetadata === 'function') onLoadedMetadata(videoPlayer.duration);
         });
+        ['durationchange', 'progress'].forEach((ev) => videoPlayer.addEventListener(ev, () => updateTimeline()));
         videoPlayer.addEventListener('play', syncPlayBtn);
         videoPlayer.addEventListener('pause', () => { syncPlayBtn(); window.ScrubberPlaybackState?.flushPendingPersist?.(); });
         videoPlayer.addEventListener('ended', () => { syncPlayBtn(); window.ScrubberPlaybackState?.flushPendingPersist?.(); });
@@ -108,8 +109,9 @@
       if (nextBtn) nextBtn.addEventListener('click', () => stepFrame(1));
       if (slider) {
         slider.addEventListener('input', (e) => {
-          if (videoPlayer && videoPlayer.duration) {
-            videoPlayer.currentTime = (Number(e.target.value) / 100) * videoPlayer.duration;
+          const effDur = (Number.isFinite(videoPlayer?.duration) && videoPlayer.duration > 0) ? videoPlayer.duration : (Number(videoPlayer?.__dvrDurationSec) || 0);
+          if (videoPlayer && effDur > 0) {
+            videoPlayer.currentTime = (Number(e.target.value) / 100) * effDur;
             updateTimeline();
             if (typeof onSeek === 'function') onSeek(videoPlayer.currentTime, true);
           }

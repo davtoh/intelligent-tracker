@@ -22,6 +22,7 @@
     windowEndSec: 0,
     dvrPlaylistUrl: null,
     dvrId: null,
+    startedAt: null,
     seekTimer: null,
     player: null,
     initialized: false,
@@ -47,6 +48,17 @@
 
   function cancelTimeout(id) {
     return global.clearTimeout(id);
+  }
+
+  function formatTimeLabel(span) {
+    if (state.mode !== 'dvr_timeshift') {
+      return `${formatTime(state.currentOffsetSec)} / ${formatTime(state.durationSec)}`;
+    }
+    const rel = state.isInPast
+      ? `-${formatTime(Math.max(0, state.windowEndSec - state.currentOffsetSec))} / ${formatTime(span)}`
+      : `LIVE • ${formatTime(span)}`;
+    const clock = global.WallClock?.mediaWallClock?.(state.startedAt, state.currentOffsetSec) || '';
+    return clock ? `${rel} • ${clock}` : rel;
   }
 
   function updateUiControls() {
@@ -76,11 +88,7 @@
     if (slider && !state.isScrubbing) {
       slider.value = String(Math.round(pct * 10) / 10);
     }
-    if (timeLabel) {
-      timeLabel.textContent = state.mode === 'dvr_timeshift'
-        ? (state.isInPast ? `-${formatTime(Math.max(0, state.windowEndSec - state.currentOffsetSec))} / ${formatTime(span)}` : `LIVE • ${formatTime(span)}`)
-        : `${formatTime(state.currentOffsetSec)} / ${formatTime(state.durationSec)}`;
-    }
+    if (timeLabel) timeLabel.textContent = formatTimeLabel(span);
     if (modeBadge) {
       modeBadge.textContent = state.mode === 'dvr_timeshift' ? 'DVR TIMESHIFT' : 'VIDEO SEEK';
       modeBadge.className = `live-dvr-badge ${state.mode === 'dvr_timeshift' ? 'is-dvr' : 'is-video'}`;
@@ -196,6 +204,7 @@
       if (state.isInPast) jumpToLive();
       state.dvrPlaylistUrl = null;
       state.dvrId = null;
+      state.startedAt = null;
     }
     state.cameraId = incomingCam || state.cameraId;
 
@@ -204,6 +213,7 @@
       state.mode = 'dvr_timeshift';
       state.dvrPlaylistUrl = dvr.playlist_url;
       state.dvrId = dvr.dvr_id || null;
+      state.startedAt = dvr.started_at ?? null;
       state.windowStartSec = Number(dvr.window_start_sec) || 0;
       state.windowEndSec = Number(dvr.window_end_sec || dvr.duration_s) || 0;
       if (!state.isInPast) state.currentOffsetSec = state.windowEndSec;
@@ -211,6 +221,7 @@
       return;
     }
 
+    state.startedAt = null;
     if (state.isInPast) jumpToLive();
     if (data.is_seekable && Number(data.media_duration_s) > 0) {
       state.mode = 'video_seek';

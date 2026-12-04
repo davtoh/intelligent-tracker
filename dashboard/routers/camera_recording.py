@@ -39,12 +39,13 @@ async def start_camera_recording(
 ):
     """Start live MP4 recording for a camera stream."""
     mgr = _resolve_camera_stream(camera_id, pool, sm)
-    params = req or CameraRecordStartRequest()
+    params = req or CameraRecordStartRequest.model_validate({})
     try:
         return mgr.start_recording(
             filename=params.filename,
             fps=params.fps,
             annotated=params.annotated,
+            record_layers=params.record_layers,
             max_frames=params.max_frames,
             max_duration_s=params.max_duration_s,
             output_dir=VIDEOS_DIR,

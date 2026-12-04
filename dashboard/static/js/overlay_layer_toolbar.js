@@ -16,6 +16,7 @@
     { key: 'track_ids', label: 'IDs', title: 'Toggle track IDs & labels' },
     { key: 'dwell_timers', label: 'Dwell', title: 'Toggle dwell timers' },
     { key: 'velocity', label: 'Velocity', title: 'Toggle velocity vectors' },
+    { key: 'trails', label: 'Trails', title: 'Toggle track motion trails' },
     { key: 'zones', label: 'Zones', title: 'Toggle zone polygons' },
     { key: 'tripwires', label: 'Tripwires', title: 'Toggle tripwire lines' },
   ];
@@ -93,7 +94,7 @@
     const vis = featureVisibility
       || window.ScrubberOverlay?.getFeatureVisibility?.()
       || window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY
-      || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true };
+      || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, trails: false, zones: true, tripwires: true };
     const pills = FEATURE_TOGGLES.map((f) => {
       const pressed = vis[f.key] ? 'true' : 'false';
       return `<button type="button" class="overlay-feature-pill" data-feature-key="${f.key}" aria-pressed="${pressed}" title="${escapeHtml(f.title)}">${escapeHtml(f.label)}</button>`;

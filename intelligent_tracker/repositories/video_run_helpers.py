@@ -1,6 +1,7 @@
 """Pure helper functions for VideoRunRepositoryMixin."""
 
 import json
+import math
 import time
 import uuid
 from typing import Any
@@ -43,12 +44,24 @@ def detector_signature_matches(run_cfg: dict[str, Any] | None, expected_sig: dic
     return exp["agnostic_nms"] == got["agnostic_nms"]
 
 
+def _coerce_epoch(val: Any) -> float | None:
+    """Coerce an epoch value to a finite float, or None when unset/invalid."""
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
 def build_save_params(
     video_filename: str, report: dict[str, Any], config: dict[str, Any] | None,
     frame_detections: list[dict[str, Any]] | None, source_resolution: list[int] | None,
     source_fps: float | None, run_type: str, base_filename: str | None,
     run_id: str | None, timestamp: float | None, generated_at: str | None,
-    metrics: dict[str, Any] | None,
+    metrics: dict[str, Any] | None, started_at: float | None = None,
+    base_epoch: float | None = None, epoch_source: str | None = None,
 ) -> tuple[str, tuple[Any, ...]]:
     """Validate and serialize arguments for ``UPSERT_VIDEO_RUN_SQL``."""
     safe_name = safe_video_basename(video_filename)
@@ -63,9 +76,15 @@ def build_save_params(
             "frames_processed", "total_detections", "total_sightings", "unique_entities_identified"
         )
     }
+    resolved_started = _coerce_epoch(started_at)
+    resolved_base = _coerce_epoch(base_epoch)
+    if resolved_base is None and resolved_started is not None:
+        resolved_base = resolved_started
+    resolved_src = str(epoch_source or "").strip()
     res_json = json.dumps(source_resolution) if source_resolution is not None else None
     det_json = json.dumps(frame_detections) if frame_detections is not None else None
     return rid, (
         rid, safe_name, canonical, run_type or "batch", gen_at, ts, res_json, source_fps,
         json.dumps(config or {}), json.dumps(resolved_metrics), json.dumps(report or {}), det_json,
+        resolved_started, resolved_base, resolved_src,
     )

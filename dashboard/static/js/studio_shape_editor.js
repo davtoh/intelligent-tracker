@@ -74,9 +74,9 @@
   }
 
   function hitTest(pt) {
-    const state = _getState();
-    const zones = Array.isArray(state.zones) ? state.zones : [];
-    const tripwires = Array.isArray(state.tripwires) ? state.tripwires : [];
+    const state = _getState(), vis = state.overlayVisibility || {};
+    const zones = vis.zones !== false && Array.isArray(state.zones) ? state.zones : [];
+    const tripwires = vis.tripwires !== false && Array.isArray(state.tripwires) ? state.tripwires : [];
     for (let i = tripwires.length - 1; i >= 0; i--) {
       const seg = tripwires[i].line_segment || tripwires[i].line || [];
       const h = getFlipHandle(seg);
@@ -276,9 +276,10 @@
 
   function drawSelection(ctx, _canvas, saved) {
     if (!ctx || !saved) return;
+    const vis = saved.overlayVisibility || _getState().overlayVisibility || {};
     ctx.save();
-    (saved.zones || []).forEach((z) => drawHandles(ctx, z.polygon, _selected?.type === 'zone' && _selected?.name === z.name));
-    (saved.tripwires || []).forEach((tw) => {
+    if (vis.zones !== false) (saved.zones || []).forEach((z) => drawHandles(ctx, z.polygon, _selected?.type === 'zone' && _selected?.name === z.name));
+    if (vis.tripwires !== false) (saved.tripwires || []).forEach((tw) => {
       const seg = tw.line_segment || tw.line;
       const isSel = _selected?.type === 'tripwire' && _selected?.name === tw.name;
       drawHandles(ctx, seg, isSel); drawFlipHandle(ctx, seg, isSel);

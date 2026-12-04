@@ -239,9 +239,13 @@ class AuthService:
         if role_val not in (Role.VIEW.value, Role.ADMIN.value):
             return None
         now_ts = time.time() if now is None else float(now)
-        if float(payload["exp"]) < now_ts:
+        try:
+            exp_ts = float(payload["exp"])
+        except (TypeError, ValueError):
             return None
-        return {"sub": str(payload.get("sub", "admin")), "role": role_val, "exp": float(payload["exp"])}
+        if exp_ts < now_ts:
+            return None
+        return {"sub": str(payload.get("sub", "admin")), "role": role_val, "exp": exp_ts}
 
     def generate_csrf_token(self) -> str:
         return secrets.token_urlsafe(24)

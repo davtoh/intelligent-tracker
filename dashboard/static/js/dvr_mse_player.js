@@ -182,6 +182,17 @@
       }
     }
 
+    function syncMediaDuration() {
+      const ms = state.mediaSource;
+      if (!ms || ms.readyState !== 'open' || state.sourceBuffer?.updating) return;
+      if (Number.isFinite(state.totalDurationSec) && state.totalDurationSec > 0) {
+        try { ms.duration = state.totalDurationSec; } catch (_) {}
+      }
+      if (state.ended && state.appendQueue.length === 0) {
+        try { ms.endOfStream(); } catch (_) {}
+      }
+    }
+
     async function pollPlaylist() {
       if (!state.attached || !state.playlistUrl) return null;
       const gen = state.generation;
@@ -197,6 +208,7 @@
 
         if (state.mode === 'mse' && state.sourceBuffer) {
           await appendNewSegments(parsed, gen);
+          syncMediaDuration();
         }
         if (onPlaylistUpdate) onPlaylistUpdate(parsed);
         if (state.attached && !parsed.ended) {
@@ -227,6 +239,7 @@
           sb.addEventListener('updateend', () => {
             state.isAppending = false;
             flushAppendQueue();
+            if (!state.isAppending && state.appendQueue.length === 0) syncMediaDuration();
           });
           pollPlaylist();
         } catch (err) {

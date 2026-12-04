@@ -107,7 +107,7 @@ class TestStep4OverlayBarAndStudio(unittest.TestCase):
         self.assertFalse(out["liveHasToastPrompts"])
         self.assertTrue(out["liveHasClutter"])
         self.assertTrue(out["scrubHasChips"])
-        self.assertEqual(out["liveKeysCount"], 10)
+        self.assertEqual(out["liveKeysCount"], 11)
 
     def test_studio_overlays_targets_active_live_camera_and_toggles_pip(self) -> None:
         script = """

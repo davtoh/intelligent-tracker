@@ -29,6 +29,63 @@ def _wall_clock_now() -> float:
     return time.time()
 
 
+def _drain_pipe(pipe: Any) -> None:
+    """Drain a subprocess pipe until EOF to prevent 64KB OS buffer deadlocks."""
+    if pipe is None:
+        return
+    try:
+        while pipe.read(4096):
+            pass
+    except Exception:
+        pass
+    finally:
+        try:
+            if not pipe.closed:
+                pipe.close()
+        except Exception:
+            pass
+
+
+def _reap_deferred_paths(paths: list[Path]) -> list[Path]:
+    """Retry unlinking deferred segment paths, returning those still locked."""
+    still_locked: list[Path] = []
+    for path in paths:
+        if not path.exists():
+            continue
+        try:
+            path.unlink()
+        except PermissionError:
+            still_locked.append(path)
+        except OSError:
+            continue
+    return still_locked
+
+
+def _stop_ffmpeg_process(
+    proc: subprocess.Popen[bytes] | None,
+    stderr_thread: threading.Thread | None,
+) -> None:
+    """Close FFmpeg stdin, wait/terminate process, and join stderr drainer outside locks."""
+    if proc is not None:
+        try:
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.wait(timeout=5)
+        if proc.stderr and not proc.stderr.closed:
+            try:
+                proc.stderr.close()
+            except OSError:
+                pass
+    if stderr_thread is not None and stderr_thread.is_alive():
+        stderr_thread.join(timeout=2.0)
+
+
 @dataclass(frozen=True)
 class DvrRingConfig:
     """Configuration for a Rolling CMAF/fMP4 DVR ring buffer."""
@@ -63,7 +120,9 @@ class RollingDvrWriter:
         self._segments: list[str] = []
         self._playlist_text = self._last_disk_playlist = ""
         self._ring_bytes, self._remux_ok, self._is_open = 0, False, False
+        self._max_storage_mb = float(config.max_storage_mb)
         self._proc: subprocess.Popen[bytes] | None = None
+        self._stderr_thread: threading.Thread | None = None
         self._fallback_writer: PipelineVideoWriter | None = None
         self.using_fallback = False
         self._ffmpeg_bin = (
@@ -80,6 +139,13 @@ class RollingDvrWriter:
                     cmd, cwd=str(self.dvr_dir),
                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 )
+                self._stderr_thread = threading.Thread(
+                    target=_drain_pipe,
+                    args=(self._proc.stderr,),
+                    name=f"dvr-stderr-{self.config.dvr_id}",
+                    daemon=True,
+                )
+                self._stderr_thread.start()
                 self._is_open = True
                 return
             except OSError as exc:
@@ -125,24 +191,11 @@ class RollingDvrWriter:
             self.release()
         return True
 
-    def _reap_deferred_locked(self) -> None:
-        still_locked: list[Path] = []
-        for path in self._deferred_reap:
-            if not path.exists():
-                continue
-            try:
-                path.unlink()
-            except PermissionError:
-                still_locked.append(path)
-            except OSError:
-                continue
-        self._deferred_reap = still_locked
-
     def _enforce_cap_and_sync(self, endlist: bool = False) -> None:
         if self.using_fallback or not self.dvr_dir.exists():
             return
-        self._reap_deferred_locked()
-        max_bytes = max(1, int(float(self.config.max_storage_mb) * 1024 * 1024))
+        self._deferred_reap = _reap_deferred_paths(self._deferred_reap)
+        max_bytes = max(1, int(float(self._max_storage_mb) * 1024 * 1024))
         init_path = self.dvr_dir / "init.mp4"
         init_sz = init_path.stat().st_size if init_path.exists() else 0
         seg_files = [p for p in sorted(self.dvr_dir.glob("seg_*.m4s")) if p.name not in self._evicted]
@@ -168,6 +221,17 @@ class RollingDvrWriter:
             self._playlist_text, self._segments = text, segs
             self._last_disk_playlist = write_playlist_atomic(pub_m3u8, text, self._last_disk_playlist)
 
+    def update_max_storage_mb(self, max_storage_mb: float) -> float:
+        """Thread-safely update the rolling ring byte cap at runtime."""
+        val = float(max_storage_mb)
+        if val <= 0.0:
+            raise ValueError("max_storage_mb must be positive")
+        with self._lock:
+            self._max_storage_mb = val
+            if self._is_open and not self.using_fallback:
+                self._enforce_cap_and_sync(endlist=False)
+            return self._max_storage_mb
+
     def release(self) -> None:
         with self._lock:
             if self._fallback_writer is not None:
@@ -179,26 +243,19 @@ class RollingDvrWriter:
                 return
             self._is_open = False
             proc, self._proc = self._proc, None
-        if proc is not None:
-            try:
-                if proc.stdin and not proc.stdin.closed:
-                    proc.stdin.close()
-            except OSError:
-                pass
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                proc.terminate()
-                proc.wait(timeout=5)
-            if proc.stderr and not proc.stderr.closed:
-                proc.stderr.close()
+            stderr_thread, self._stderr_thread = self._stderr_thread, None
+        _stop_ffmpeg_process(proc, stderr_thread)
         with self._lock:
             self._enforce_cap_and_sync(endlist=True)
-            self._reap_deferred_locked()
-            if self._ffmpeg_bin and self.frames_written > 0:
-                self._remux_ok = remux_hls_to_mp4(
-                    self._ffmpeg_bin, self.dvr_dir / "index.m3u8", self.output_path
-                )
+            self._deferred_reap = _reap_deferred_paths(self._deferred_reap)
+            should_remux = bool(self._ffmpeg_bin and self.frames_written > 0)
+            ffmpeg_bin = self._ffmpeg_bin
+            playlist_path = self.dvr_dir / "index.m3u8"
+            output_path = self.output_path
+        if should_remux and ffmpeg_bin:
+            remux_ok = remux_hls_to_mp4(ffmpeg_bin, playlist_path, output_path)
+            with self._lock:
+                self._remux_ok = remux_ok
 
     def get_playlist_text(self) -> str:
         with self._lock:
@@ -217,7 +274,7 @@ class RollingDvrWriter:
                 "evicted_count": len(self._evicted), "deferred_reap_count": len(self._deferred_reap),
                 "window_start_sec": win_start, "window_end_sec": round(win_start + win_dur, 3),
                 "duration_s": win_dur, "ring_bytes": self._ring_bytes,
-                "max_storage_mb": float(self.config.max_storage_mb),
+                "max_storage_mb": float(self._max_storage_mb),
                 "playlist_url": f"/api/dvr/{self.config.dvr_id}/hls/index.m3u8", "remux_ok": self._remux_ok,
             }
 

@@ -14,6 +14,7 @@
     { key: 'track_ids', label: '🏷️ IDs', title: 'Toggle Track IDs and Recognized Names', defaultChecked: true },
     { key: 'dwell_timers', label: '⏱️ Dwell', title: 'Toggle Zone Dwell Time Timers', defaultChecked: true },
     { key: 'velocity', label: '↗️ Velocity', title: 'Toggle Kinematic Velocity Movement Vectors', defaultChecked: false },
+    { key: 'trails', label: '〰️ Trails', title: 'Toggle Track Motion Trails', defaultChecked: false },
     { key: 'zones', label: '🟢 Zones', title: 'Toggle Spatial Polygonal Zones', defaultChecked: true },
     { key: 'tripwires', label: '⚡ Tripwires', title: 'Toggle Directional Virtual Tripwires', defaultChecked: true },
     { key: 'heatmap', label: '🔥 Heatmap', title: 'Toggle Real-Time Density Heatmap Overlay', defaultChecked: false, burnedOnly: true },
@@ -27,6 +28,7 @@
     { key: 'track_ids', label: 'IDs', title: 'Toggle track IDs & labels' },
     { key: 'dwell_timers', label: 'Dwell', title: 'Toggle dwell timers' },
     { key: 'velocity', label: 'Velocity', title: 'Toggle velocity vectors' },
+    { key: 'trails', label: 'Trails', title: 'Toggle track motion trails' },
     { key: 'zones', label: 'Zones', title: 'Toggle zone polygons' },
     { key: 'tripwires', label: 'Tripwires', title: 'Toggle tripwire lines' },
   ];
@@ -89,7 +91,7 @@
     const vis = featureVisibility
       || window.ScrubberOverlay?.getFeatureVisibility?.()
       || window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY
-      || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, zones: true, tripwires: true };
+      || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, trails: false, zones: true, tripwires: true };
     const pills = toggles.map((f) => {
       const pressed = vis[f.key] ? 'true' : 'false';
       return `<button type="button" class="overlay-feature-pill" data-feature-key="${f.key}"`

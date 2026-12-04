@@ -215,8 +215,9 @@
     const badge = document.getElementById('bev-metric-scale');
     if (badge) {
       const anyCalibrated = (worldMapData?.cameras || []).some((c) => c.calibrated);
-      badge.textContent = anyCalibrated ? 'World Calibrated' : 'World Map';
-      badge.className = anyCalibrated ? 'badge badge-success' : 'badge';
+      const nextText = anyCalibrated ? 'World Calibrated' : 'World Map', nextCls = anyCalibrated ? 'badge badge-success' : 'badge';
+      if (badge.textContent !== nextText) badge.textContent = nextText;
+      if (badge.className !== nextCls) badge.className = nextCls;
     }
     syncViewToggleUi();
     return true;
@@ -270,7 +271,7 @@
       renderWorldMap(canvas, getEffectiveWorldMap(), activeCameraId);
       return;
     }
-    window.BEVMinimap?.render(canvas, homography, zones, activeCameraId);
+    window.BEVMinimap?.render(canvas, homography, zones, activeCameraId, { skipBadge: true });
   }
 
   async function fetchAndRender(canvas, activeCameraId, homography, zones, force = false) {

@@ -49,6 +49,8 @@
       frames_written: Number(src.frames_written || 0),
       elapsed_s: Number(src.elapsed_s || 0),
       size_bytes: Number(src.size_bytes || 0),
+      annotated: src.annotated !== undefined ? Boolean(src.annotated) : true,
+      record_layers: src.record_layers !== undefined ? Boolean(src.record_layers) : true,
     };
   }
 
@@ -59,11 +61,13 @@
     const durVal = parseFloat(document.getElementById('rec-max-duration-input')?.value || '');
     const framesVal = parseInt(document.getElementById('rec-max-frames-input')?.value || '', 10);
     const annotatedEl = document.getElementById('rec-annotated-toggle');
+    const layersEl = document.getElementById('rec-layers-toggle');
     if (filenameVal) payload.filename = filenameVal;
     if (Number.isFinite(fpsVal) && fpsVal > 0) payload.fps = fpsVal;
     if (Number.isFinite(durVal) && durVal > 0) payload.max_duration_s = durVal;
     if (Number.isFinite(framesVal) && framesVal > 0) payload.max_frames = framesVal;
     payload.annotated = annotatedEl ? Boolean(annotatedEl.checked) : true;
+    payload.record_layers = layersEl ? Boolean(layersEl.checked) : true;
     return payload;
   }
 

@@ -153,6 +153,15 @@ def _atomic_write_yaml(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
+def _path_stat_sig(path: Path) -> tuple[int, int] | None:
+    """Return (mtime_ns, size) for cache invalidation, or None when missing."""
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
 class AdminConfigService:
     """Thread-safe YAML admin settings store with live DVR/profile propagation and guarded wipe."""
 
@@ -167,7 +176,9 @@ class AdminConfigService:
         self._path = resolved
         self._dvr_service = dvr_service
         self._lock = threading.RLock()
+        self._cached_stat_sig: tuple[int, int] | None = None
         self._settings = self._load_from_disk()
+        self._cached_stat_sig = _path_stat_sig(self._path)
 
     @property
     def settings_path(self) -> Path:
@@ -185,7 +196,10 @@ class AdminConfigService:
     def get_settings(self) -> dict[str, Any]:
         """Return validated settings alongside masked secret status and profile catalog."""
         with self._lock:
-            self._settings = self._load_from_disk()
+            sig = _path_stat_sig(self._path)
+            if sig != self._cached_stat_sig:
+                self._settings = self._load_from_disk()
+                self._cached_stat_sig = sig
             snapshot = deepcopy(self._settings)
         snapshot["secret_status"] = _build_secret_status()
         snapshot["available_profiles"] = dict(AVAILABLE_PROFILES)
@@ -195,26 +209,22 @@ class AdminConfigService:
     def get_dvr_defaults(self) -> dict[str, Any]:
         """Return active DVR ring settings for new RollingDvrWriter sessions."""
         with self._lock:
+            sig = _path_stat_sig(self._path)
+            if sig != self._cached_stat_sig:
+                self._settings = self._load_from_disk()
+                self._cached_stat_sig = sig
             return deepcopy(self._settings["dvr"])
 
     def _propagate_live_dvr(self, dvr_cfg: dict[str, Any]) -> int:
         svc = self._dvr_service if self._dvr_service is not None else get_dvr_service()
-        updated = 0
-        sessions = getattr(svc, "_sessions", {})
-        lock = getattr(svc, "_lock", None)
-        if lock is not None:
-            with lock:
-                entries = list(sessions.values())
-        else:
-            entries = list(sessions.values())
-        for entry in entries:
-            writer = entry.get("writer")
-            cfg = getattr(writer, "config", None)
-            if cfg is not None and entry.get("active"):
-                cfg.max_storage_mb = float(dvr_cfg["max_storage_mb"])
-                cfg.segment_seconds = int(dvr_cfg["segment_seconds"])
-                updated += 1
-        return updated
+        if hasattr(svc, "update_active_max_storage_mb"):
+            return int(
+                svc.update_active_max_storage_mb(
+                    float(dvr_cfg["max_storage_mb"]),
+                    segment_seconds=int(dvr_cfg["segment_seconds"]),
+                )
+            )
+        return 0
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Validate, atomically persist, and live-propagate operational settings."""
@@ -226,10 +236,14 @@ class AdminConfigService:
             if k in ("active_profile", "dvr", "auth", "enterprise_hub")
         }
         with self._lock:
+            sig = _path_stat_sig(self._path)
+            if sig != self._cached_stat_sig:
+                self._settings = self._load_from_disk()
             merged = _deep_merge_dict(self._settings, clean_patch)
             validated = _normalize_settings(merged)
             _atomic_write_yaml(self._path, validated)
             self._settings = validated
+            self._cached_stat_sig = _path_stat_sig(self._path)
         self._apply_profile_env(validated["active_profile"])
         propagated = self._propagate_live_dvr(validated["dvr"])
         result = self.get_settings()
@@ -270,6 +284,13 @@ class AdminConfigService:
         invalid = [s for s in requested if s not in WIPE_SCOPES]
         if invalid:
             raise ValueError(f"Invalid wipe scopes: {invalid}. Allowed: {sorted(WIPE_SCOPES)}")
+        if "dvr" in requested:
+            svc = self._dvr_service if self._dvr_service is not None else get_dvr_service()
+            active = svc.list_sessions(active_only=True) if hasattr(svc, "list_sessions") else []
+            if active:
+                raise ValueError(
+                    f"Cannot wipe DVR cache while {len(active)} active DVR session(s) are running"
+                )
 
         paths = resolve_reset_paths(base_dir)
         plan = {item.key: item for item in build_reset_plan(paths)}
@@ -293,18 +314,21 @@ class AdminConfigService:
             return [], [f"{dvr_dir}: {exc}"]
 
 
+_service_lock = threading.Lock()
 _default_admin_config_service: AdminConfigService | None = None
 
 
 def get_admin_config_service() -> AdminConfigService:
     """Return the process-wide AdminConfigService singleton."""
     global _default_admin_config_service
-    if _default_admin_config_service is None:
-        _default_admin_config_service = AdminConfigService()
-    return _default_admin_config_service
+    with _service_lock:
+        if _default_admin_config_service is None:
+            _default_admin_config_service = AdminConfigService()
+        return _default_admin_config_service
 
 
 def set_admin_config_service(service: AdminConfigService | None) -> None:
     """Override or reset the process-wide AdminConfigService singleton."""
     global _default_admin_config_service
-    _default_admin_config_service = service
+    with _service_lock:
+        _default_admin_config_service = service

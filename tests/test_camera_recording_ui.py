@@ -195,7 +195,7 @@ class TestCameraRecordingUIPartialAndPool(unittest.TestCase):
             'id="camera-recording-bar"', 'id="btn-record-start"',
             'id="btn-record-options-toggle"', 'id="btn-record-open-studio"', 'id="rec-options-panel"',
             'id="rec-filename-input"', 'id="rec-fps-input"', 'id="rec-max-duration-input"',
-            'id="rec-max-frames-input"', 'id="rec-annotated-toggle"',
+            'id="rec-max-frames-input"', 'id="rec-annotated-toggle"', 'id="rec-layers-toggle"',
             '/static/css/camera_recording.css', '/static/js/camera_recording.js',
         ):
             self.assertIn(token, resp.text)
@@ -263,7 +263,10 @@ class TestCameraRecordingNodeVMRuntime(unittest.TestCase):
         self.assertTrue(out["panelOpenAfterToggle"])
         self.assertEqual(
             out["startCall"]["body"],
-            {"filename": "front_door", "fps": 15, "max_duration_s": 30, "max_frames": 300, "annotated": False},
+            {
+                "filename": "front_door", "fps": 15, "max_duration_s": 30,
+                "max_frames": 300, "annotated": False, "record_layers": True,
+            },
         )
         self.assertIsNotNone(out["stopCall"])
         self.assertEqual(out["studioDisplay"], "inline-flex")

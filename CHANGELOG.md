@@ -1,5 +1,29 @@
 # Changelog
 
+## [2026-12-04] feat: Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording (OBS-125, OBS-126)
+- **Type**: feat
+- **Summary**: Implemented bounded BEV minimap trails and Trails overlay toggles across #live and #videos, and decoupled burned-in MP4 overlays (annotated) from interactive canvas-layer metadata capture (record_layers) on live_capture runs.
+- **Files** (17):
+  - `dashboard/schemas_recording.py`
+  - `dashboard/schemas.py`
+  - `dashboard/services/live_recording_metadata.py`
+  - `dashboard/services/stream_recording.py`
+  - `dashboard/services/stream_worker.py`
+  - `dashboard/services/stream_telemetry.py`
+  - `dashboard/stream_manager.py`
+  - `dashboard/routers/camera_recording.py`
+  - ... (+9 more)
+
+## [2026-12-04] feat: Step 2: Real-time wall-clock timestamps ground truth (OBS-127)
+- **Type**: feat
+- **Summary**: Persisted started_at, base_epoch, and epoch_source on video_runs with live_capture -> filename -> processing epoch resolution, and added window.WallClock browser-local formatting across #live HUD/DVR, #videos scrubber/library/reports, and #timeline.
+- **Files** (4):
+  - `intelligent_tracker/video/recording_epoch.py`
+  - `intelligent_tracker/repositories/video_schema.py`
+  - `dashboard/static/js/wall_clock_format.js`
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+- **Verification**: sightings_provenance_probe + surface --verify --strict + full unittest + mini_ci --fast
+
 ## [2026-12-02] feat: Step 5 M3: DVR Timeshift UI, #videos MSE Bridge & Admin RBAC Modal
 - **Type**: feat
 - **Summary**: Zero-CDN CMAF/fMP4 DVR MSE player, unified #live timeshift/seek scrubber, #videos DVR bridge, AuthSession RBAC CSRF interceptor, and #modal-admin-config UI (OBS-062, OBS-063, OBS-065, OBS-084)
@@ -115,33 +139,3 @@
   - `.diagnostics/probes/alerts_store_probe.py`
   - `tests/test_step2_alerts_governance_frontend.py`
 - **Verification**: audit PASS, surface 0 mismatches, alerts_store_probe PASS, mini_ci --fast (1264 tests + Sphinx) PASS
-
-## [2026-11-27] fixed: Step 1 P0 runtime tracking, Re-ID parity, studio overlays & timeline reset
-- **Type**: fixed
-- **Summary**: Added track_id support to MultiCameraHandoffCoordinator.record_zone_exit, aligned CANONICAL_REID_DIM to 2560D, added SortTracker bounded centroid fallback and stream telemetry ghost filtering, enforced 1-to-1 per-frame entity uniqueness in GalleryMatcher, isolated CameraAIConfig preset chips, switched #studio live streams to ?annotated=false with ScrubberOverlay.getCurrentTracks(), normalized float Unix epoch sightings bounds, and added #timeline active window chip and Reset button.
-- **Files** (25):
-  - `.diagnostics/probes/deep_link_navigation_probe.py`
-  - `.diagnostics/probes/effective_config_probe.py`
-  - `.diagnostics/probes/replay_pipeline_probe.py`
-  - `.diagnostics/probes/sightings_provenance_probe.py`
-  - `dashboard/services/stream_telemetry.py`
-  - `dashboard/static/js/active_source_context.js`
-  - `dashboard/static/js/camera_ai_config.js`
-  - `dashboard/static/js/gallery_timeline.js`
-  - ... (+17 more)
-- **Verification**: 67 unit tests + 5 probes + surface --verify --strict PASS
-
-## [2026-11-27] feat: Step 4: Layout Overflow Containment, Status Popover Cleanup & Long-Fixture Tooling Guards
-- **Type**: feat
-- **Summary**: Fixed flex/select overflow regressions on #videos, #analytics, and #review (OBS-011, OBS-013, OBS-015), cleared stale #connection-status-text popover state on camera/mode changes (OBS-012), added 71-char filename CDP checks, added JS runtime guard rules in system-diagnostics, and resolved Step 1/3 budget and surface regressions.
-- **Files** (17):
-  - `dashboard/static/css/sidebar.css`
-  - `dashboard/static/css/scrubber.css`
-  - `dashboard/static/css/views.css`
-  - `dashboard/static/css/analytics_alerts.css`
-  - `dashboard/static/css/review.css`
-  - `dashboard/static/js/analytics_view.js`
-  - `dashboard/static/js/text_truncation_manager.js`
-  - `dashboard/static/js/app_ui_helpers.js`
-  - ... (+9 more)
-- **Verification**: 1227/1227 unittest OK; spa_nine_tab_cdp_probe ok; scan --strict 0 active defects; surface --verify 0 mismatches; sphinx -W 0 warnings

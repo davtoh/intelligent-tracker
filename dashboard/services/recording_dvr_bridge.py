@@ -42,6 +42,17 @@ def create_recording_writer(
     return writer, dvr_id
 
 
+def release_recording_writer(writer: Any, meta: dict[str, Any]) -> dict[str, Any]:
+    """Release an active recording writer outside StreamRecordingController._lock and merge snapshot."""
+    if writer is None:
+        return {}
+    writer.release()
+    snap = dict(writer.snapshot()) if hasattr(writer, "snapshot") else {}
+    if snap:
+        meta.update(snap)
+    return snap
+
+
 def finalize_dvr_session(meta: dict[str, Any] | None, dvr_service: Any = None) -> None:
     """Mark any associated DVR session finalized when recording stops."""
     if not meta:
@@ -60,12 +71,14 @@ def active_dvr_video_entries(dvr_service: Any = None) -> list[dict[str, Any]]:
     for session in svc.list_sessions(active_only=True):
         filename = str(session.get("filename") or f"{session['dvr_id']}.mp4")
         size_bytes = int(session.get("ring_bytes") or 0)
+        started_at = session.get("started_at")
         entries.append({
             "filename": filename,
             "path": "",
             "size_bytes": size_bytes,
             "size_mb": round(size_bytes / (1024 * 1024), 2),
-            "modified": float(session.get("started_at") or 0.0),
+            "modified": float(started_at or 0.0),
+            "recorded_at": float(started_at) if started_at is not None else None,
             "video_url": str(session.get("playlist_url") or ""),
             "codec": "h264",
             "web_compatible": True,

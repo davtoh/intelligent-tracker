@@ -9,6 +9,8 @@
 
   let activePlayer = null;
   let activeUrl = '';
+  let activeVideoEl = null;
+  let activeDurationSec = 0;
   let initialized = false;
 
   function isDvrSource(url, options = {}) {
@@ -23,8 +25,14 @@
     if (activePlayer) {
       activePlayer.detach();
       activePlayer = null;
+      global.ScrubberPlaybackState?.setBaseEpoch?.(null);
+    }
+    if (activeVideoEl) {
+      activeVideoEl.__dvrDurationSec = 0;
+      activeVideoEl = null;
     }
     activeUrl = '';
+    activeDurationSec = 0;
   }
 
   function loadSource(videoEl, url, _filename, options = {}) {
@@ -38,8 +46,20 @@
       return false;
     }
     detach();
+    activeVideoEl = videoEl;
     activePlayer = global.DvrMsePlayer.create(videoEl, {
       pollIntervalMs: 2000,
+      onPlaylistUpdate: (parsed) => {
+        const dur = Number(parsed?.totalDurationSec) || 0;
+        if (dur > 0) {
+          activeDurationSec = dur;
+          videoEl.__dvrDurationSec = dur;
+        }
+        if (typeof videoEl.dispatchEvent === 'function') {
+          try { videoEl.dispatchEvent(typeof Event === 'function' ? new Event('durationchange') : { type: 'durationchange' }); } catch (_) {}
+        }
+        if (typeof options.onPlaylistUpdate === 'function') options.onPlaylistUpdate(parsed);
+      },
     });
     const result = activePlayer.attach(playlistUrl);
     if (!result || !result.ok) {
@@ -47,6 +67,9 @@
       return false;
     }
     activeUrl = playlistUrl;
+    if (options?.startedAt != null || options?.recordedAt != null) {
+      global.ScrubberPlaybackState?.setBaseEpoch?.(options.startedAt ?? options.recordedAt);
+    }
     return true;
   }
 
@@ -93,6 +116,7 @@
   function getActiveState() {
     return {
       activeUrl,
+      activeDurationSec,
       playerState: activePlayer ? activePlayer.getState() : null,
     };
   }

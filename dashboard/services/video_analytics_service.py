@@ -21,6 +21,7 @@ from intelligent_tracker.events.types import (
 )
 from intelligent_tracker.memory.fts_index import EventFTSIndex
 from intelligent_tracker.rsac import RSACManager
+from intelligent_tracker.video.recording_epoch import resolve_recording_epoch
 
 logger = logging.getLogger("intelligent_tracker.dashboard.services.video_analytics_service")
 _ALERT_EVENT_TYPES = (
@@ -60,14 +61,9 @@ def parse_analyze_options(
     scen_cam = str(raw_scen).strip() if raw_scen and str(raw_scen).strip() else None
     trk = (getattr(req, "tracker", None) if req else None) or tracker
     return {
-        "sample_rate": sr,
-        "detector": det,
-        "confidence": conf,
-        "classes": target_classes,
-        "tracked_categories": target_cats,
+        "sample_rate": sr, "detector": det, "confidence": conf, "classes": target_classes,
+        "tracked_categories": target_cats, "is_async": is_async, "scenario_camera_id": scen_cam,
         "tracker": str(trk).strip().lower() if trk and str(trk).strip() else None,
-        "is_async": is_async,
-        "scenario_camera_id": scen_cam,
     }
 
 
@@ -287,43 +283,58 @@ def finalize_analytics_report(
 
     resolved_run_id = str(run_id or getattr(indexer, "run_id", "") or "").strip() or None
     run_rec = save_report_run(
-        filename=safe_name,
-        report=report,
-        config=config_meta,
+        filename=safe_name, report=report, config=config_meta,
         frame_detections=summary.get("frame_detections"),
-        source_resolution=summary.get("source_resolution"),
-        source_fps=summary.get("source_fps"),
-        run_id=resolved_run_id,
+        source_resolution=summary.get("source_resolution"), source_fps=summary.get("source_fps"),
+        run_id=resolved_run_id, started_at=summary.get("recording_started_at"),
+        base_epoch=summary.get("base_epoch"), epoch_source=summary.get("epoch_source") or "processing",
     )
     report["run_id"] = run_rec.get("run_id")
     return report
 
 
-def submit_async_analytics_job(
-    job_mgr: VideoJobManager,
-    safe_name: str,
-    path: str,
-    opts: dict[str, Any],
-) -> VideoJob:
-    """Submit a background VideoIndexer job with progressive detection streaming."""
-    db = _resolve_db()
-    config_meta = {
+def _build_config_meta(opts: dict[str, Any]) -> dict[str, Any]:
+    """Extract serializable analytics configuration metadata from normalized options."""
+    return {
         "detector": opts["detector"], "sample_rate": opts["sample_rate"],
         "confidence": opts["confidence"], "classes": opts["classes"],
         "tracked_categories": opts.get("tracked_categories"), "scenario_camera_id": opts.get("scenario_camera_id"),
     }
 
+
+def _run_offline_indexer(
+    db: TrackerDB, safe_name: str, path: str, opts: dict[str, Any],
+    run_id: str, config_meta: dict[str, Any], *,
+    progress_cb: Any = None, stop_event: Any = None, flush_cb: Any = None,
+) -> dict[str, Any]:
+    """Resolve recording epoch, execute VideoIndexer, and persist report."""
+    epoch, src = resolve_recording_epoch(path, db=db)
+    indexer = create_video_indexer(db, opts, safe_name=safe_name, run_id=run_id)
+    try:
+        summary = indexer.process_video(
+            video_path=path, verbose=False, progress_callback=progress_cb,
+            stop_event=stop_event, frame_flush_callback=flush_cb, base_epoch=epoch,
+        )
+        summary["recording_started_at"], summary["epoch_source"] = epoch, src
+        return finalize_analytics_report(indexer, summary, safe_name, config_meta, run_id=run_id)
+    finally:
+        _teardown_indexer_bus(indexer)
+
+
+def submit_async_analytics_job(
+    job_mgr: VideoJobManager, safe_name: str, path: str, opts: dict[str, Any],
+) -> VideoJob:
+    """Submit a background VideoIndexer job with progressive detection streaming."""
+    db, config_meta = _resolve_db(), _build_config_meta(opts)
+
     def _runner(job, stop_event, progress_cb):
-        run_id = f"run_{uuid.uuid4().hex[:8]}"
-        indexer = create_video_indexer(db, opts, safe_name=safe_name, run_id=run_id)
         try:
-            summary = indexer.process_video(
-                video_path=path, verbose=False, progress_callback=progress_cb, stop_event=stop_event,
-                frame_flush_callback=lambda chunk, meta: append_progressive_chunk(job.job_id, safe_name, chunk, meta),
+            return _run_offline_indexer(
+                db, safe_name, path, opts, f"run_{uuid.uuid4().hex[:8]}", config_meta,
+                progress_cb=progress_cb, stop_event=stop_event,
+                flush_cb=lambda chunk, meta: append_progressive_chunk(job.job_id, safe_name, chunk, meta),
             )
-            return finalize_analytics_report(indexer, summary, safe_name, config_meta, run_id=run_id)
         finally:
-            _teardown_indexer_bus(indexer)
             finalize_progressive_stream(job.job_id)
 
     return job_mgr.submit_job(
@@ -333,17 +344,6 @@ def submit_async_analytics_job(
 
 def run_sync_analytics(safe_name: str, path: str, opts: dict[str, Any]) -> dict[str, Any]:
     """Execute synchronous VideoIndexer analytics and return persisted report."""
-    db = _resolve_db()
-    config_meta = {
-        "detector": opts["detector"], "sample_rate": opts["sample_rate"],
-        "confidence": opts["confidence"], "classes": opts["classes"],
-        "tracked_categories": opts.get("tracked_categories"), "scenario_camera_id": opts.get("scenario_camera_id"),
-    }
-    run_id = f"run_{uuid.uuid4().hex[:8]}"
-    indexer = create_video_indexer(db, opts, safe_name=safe_name, run_id=run_id)
-    try:
-        summary = indexer.process_video(video_path=path, verbose=False)
-        return finalize_analytics_report(indexer, summary, safe_name, config_meta, run_id=run_id)
-    finally:
-        _teardown_indexer_bus(indexer)
+    db, config_meta = _resolve_db(), _build_config_meta(opts)
+    return _run_offline_indexer(db, safe_name, path, opts, f"run_{uuid.uuid4().hex[:8]}", config_meta)
 
