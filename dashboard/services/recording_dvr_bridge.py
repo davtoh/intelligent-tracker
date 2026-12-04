@@ -24,6 +24,12 @@ def create_recording_writer(
         return writer, None
     from dashboard.services.admin_config_service import get_admin_config_service
     dvr_defaults = get_admin_config_service().get_dvr_defaults()
+    if not bool(dvr_defaults.get("enabled", True)):
+        writer = PipelineVideoWriter(
+            output_path, fps=float(fps), resolution=resolution,
+            max_frames=max_frames, max_duration_s=max_duration_s,
+        )
+        return writer, None
     resolved_max_mb = float(max_storage_mb) if max_storage_mb is not None else float(dvr_defaults.get("max_storage_mb", 512.0))
     resolved_seg_s = int(segment_seconds) if segment_seconds is not None else int(dvr_defaults.get("segment_seconds", 2))
     safe_cam = re.sub(r"[^a-zA-Z0-9_-]", "_", str(camera_id or "cam"))[:32]

@@ -288,7 +288,7 @@ class StreamManager(StreamSubscriberMixin, StreamMediaMixin, StreamRecordingMixi
         """Stop background worker cleanly and release owned pipeline resources outside self._lock."""
         self.signal_stop()
         if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=0.6)
+            self._thread.join(timeout=1.6)
         recorder = getattr(self, "_recording_controller", None)
         if recorder is not None:
             recorder.finalize_if_active()

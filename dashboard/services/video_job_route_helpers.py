@@ -1,0 +1,108 @@
+"""Transcode and job-manager route helpers extracted from dashboard/routers/video_jobs.py."""
+
+import logging
+import os
+import subprocess
+from typing import Any, Callable, Optional
+
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
+
+from dashboard.services.recording_transcode_helper import find_active_recording_for_file
+
+logger = logging.getLogger("intelligent_tracker.dashboard.routers.video_jobs")
+
+
+def require_active_job_manager(job_mgr_getter: Callable[[], Any]) -> Any:
+    """Return active VideoJobManager or raise HTTP 503 if shut down."""
+    job_mgr = job_mgr_getter()
+    if getattr(job_mgr, "is_shutdown", False) or getattr(job_mgr, "_is_shutdown", False):
+        raise HTTPException(status_code=503, detail="Video job manager is shut down")
+    return job_mgr
+
+
+def submit_async_transcode(
+    job_mgr: Any, safe_name: str, path: str, output_path: str, output_filename: str,
+    target_resolution: Optional[str], *, transcode_service: Any,
+) -> JSONResponse:
+    """Queue an asynchronous H.264 transcode job and return a 202 response."""
+    def _runner(_job, stop_event, progress_cb):
+        transcode_service.transcode_to_h264_async(
+            input_path=path, output_path=output_path, target_resolution=target_resolution,
+            progress_callback=progress_cb, stop_event=stop_event,
+        )
+        st = os.stat(output_path)
+        return {
+            "original_filename": safe_name, "output_filename": output_filename,
+            "video_url": f"/videos/{output_filename}", "size_mb": round(st.st_size / (1024 * 1024), 2),
+        }
+
+    job = job_mgr.submit_job(
+        job_type="transcode", filename=safe_name, runner_fn=_runner,
+        initial_metrics={"output_filename": output_filename},
+    )
+    return JSONResponse(status_code=202, content={
+        "status": "accepted", "job_id": job.job_id, "job": job.to_dict(),
+        "output_filename": output_filename, "video_url": f"/videos/{output_filename}",
+    })
+
+
+def run_sync_transcode(
+    safe_name: str,
+    path: str,
+    output_path: str,
+    output_filename: str,
+    target_resolution: Optional[str],
+    *,
+    transcode_service: Any,
+) -> dict[str, Any]:
+    """Execute a synchronous H.264 transcode and return completion metadata."""
+    try:
+        transcode_service.transcode_to_h264(
+            input_path=path,
+            output_path=output_path,
+            target_resolution=target_resolution,
+            timeout=300.0,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=504, detail="Transcoding timed out on large file.") from exc
+    except Exception as exc:
+        logger.error("Transcode failed for %s: %s", safe_name, exc)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    stat = os.stat(output_path)
+    return {
+        "status": "success",
+        "original_filename": safe_name,
+        "output_filename": output_filename,
+        "video_url": f"/videos/{output_filename}",
+        "size_mb": round(stat.st_size / (1024 * 1024), 2),
+    }
+
+
+def transcode_conflict_or_cached(
+    job_mgr: Any, safe_name: str, output_filename: str, output_path: str,
+    force: bool, pool: Any = None, sm: Any = None,
+) -> Optional[JSONResponse]:
+    """Return 409 conflict or 200 cached response if transcode does not need to run."""
+    active_rec = find_active_recording_for_file(safe_name, pool, sm)
+    if active_rec is not None:
+        return JSONResponse(status_code=409, content={
+            "error": "conflict",
+            "message": f"Video '{safe_name}' is actively recording on camera '{active_rec['camera_id']}'.",
+            "active_recording": active_rec,
+        })
+    active_job = job_mgr.get_active_job_for_file(safe_name)
+    if active_job is not None:
+        return JSONResponse(status_code=409, content={
+            "error": "conflict",
+            "message": f"A {active_job.job_type} job is already active for video '{safe_name}'.",
+            "active_job": active_job.to_dict(),
+        })
+    if not force and os.path.isfile(output_path) and os.path.getsize(output_path) > 0:
+        stat = os.stat(output_path)
+        return JSONResponse(status_code=200, content={
+            "status": "success", "already_exists": True, "original_filename": safe_name,
+            "output_filename": output_filename, "video_url": f"/videos/{output_filename}",
+            "size_bytes": stat.st_size, "size_mb": round(stat.st_size / (1024 * 1024), 2),
+        })
+    return None

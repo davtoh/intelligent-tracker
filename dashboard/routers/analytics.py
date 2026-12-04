@@ -182,13 +182,30 @@ async def create_entity(
     return await asyncio.to_thread(_create_entity_sync, db, req, request)
 
 
+def _serialize_signature_row(sig: dict) -> dict:
+    """Return JSON-safe signature metadata without raw np.ndarray embeddings."""
+    out = {}
+    emb = None
+    for key, val in sig.items():
+        if key in ("embedding", "feature_vector"):
+            if emb is None and val is not None:
+                emb = val
+            continue
+        if hasattr(val, "shape") and hasattr(val, "dtype"):
+            continue
+        out[key] = val
+    if "dim" not in out and emb is not None and hasattr(emb, "__len__"):
+        out["dim"] = int(len(emb))
+    return out
+
+
 def _fetch_entity_details(db, entity_id: int) -> dict:
     """Load entity metadata, signatures, and recent sightings synchronously."""
     ent = db.get_entity(entity_id)
     if not ent:
         raise HTTPException(status_code=404, detail="Entity not found")
     res = dict(ent)
-    res["signatures"] = [dict(s) for s in db.get_signatures(entity_id)]
+    res["signatures"] = [_serialize_signature_row(dict(s)) for s in db.get_signatures(entity_id)]
     res["recent_sightings"] = [dict(s) for s in db.query_sightings(entity_id=entity_id, limit=20)]
     return res
 

@@ -23,6 +23,7 @@ def create_live_stats() -> dict[str, Any]:
         "alerts": [],
         "start_ts": None,
         "had_tracks": False,
+        "_last_inference_seq": None,
     }
 
 
@@ -99,22 +100,28 @@ def _record_entity_occurrence(
 
 
 def _accumulate_entities_and_sightings(
-    step_res: Any, active_tracks: list[dict[str, Any]], rel_time: float, live_stats: dict[str, Any],
+    step_res: Any,
+    active_tracks: list[dict[str, Any]],
+    rel_time: float,
+    live_stats: dict[str, Any],
+    *,
+    include_identifications: bool = True,
 ) -> None:
     """Update entity IDs, sighting counts, and entity occurrence summaries."""
     entities = live_stats.setdefault("entities", {})
     entity_ids = live_stats.setdefault("entity_ids", set())
-    for ev in (getattr(step_res, "identifications", None) or []):
-        is_dict = isinstance(ev, dict)
-        eid = ev.get("entity_id") if is_dict else getattr(ev, "entity_id", None)
-        if eid is None:
-            continue
-        entity_ids.add(eid)
-        live_stats["total_sightings"] = int(live_stats.get("total_sightings", 0)) + 1
-        name = ev.get("entity_name") if is_dict else getattr(ev, "entity_name", None)
-        cat = ev.get("category") if is_dict else getattr(ev, "category", None)
-        conf = ev.get("confidence", 0.0) if is_dict else getattr(ev, "confidence", getattr(ev, "similarity", 0.0))
-        _record_entity_occurrence(entities, eid, rel_time, name=name, category=cat, confidence=float(conf or 0.0), is_sighting=True)
+    if include_identifications:
+        for ev in (getattr(step_res, "identifications", None) or []):
+            is_dict = isinstance(ev, dict)
+            eid = ev.get("entity_id") if is_dict else getattr(ev, "entity_id", None)
+            if eid is None:
+                continue
+            entity_ids.add(eid)
+            live_stats["total_sightings"] = int(live_stats.get("total_sightings", 0)) + 1
+            name = ev.get("entity_name") if is_dict else getattr(ev, "entity_name", None)
+            cat = ev.get("category") if is_dict else getattr(ev, "category", None)
+            conf = ev.get("confidence", 0.0) if is_dict else getattr(ev, "confidence", getattr(ev, "similarity", 0.0))
+            _record_entity_occurrence(entities, eid, rel_time, name=name, category=cat, confidence=float(conf or 0.0), is_sighting=True)
     for tr in active_tracks:
         eid = tr.get("entity_id")
         if eid is None:
@@ -131,6 +138,8 @@ def _accumulate_spatial_and_alerts(
     tripwires: list[dict[str, Any]] | None,
     rel_time: float,
     live_stats: dict[str, Any],
+    *,
+    include_alerts: bool = True,
 ) -> None:
     """Capture latest zone/tripwire geometry, metrics, and bounded step alerts."""
     if zones:
@@ -153,7 +162,7 @@ def _accumulate_spatial_and_alerts(
             tname = tw.get("name")
             if tname:
                 tw_counts[tname] = {"in": int(tw.get("in_count", 0) or 0), "out": int(tw.get("out_count", 0) or 0)}
-    analytics = getattr(step_res, "analytics", None)
+    analytics = getattr(step_res, "analytics", None) if include_alerts else None
     alerts_out = live_stats.setdefault("alerts", [])
     if isinstance(analytics, dict) and len(alerts_out) < _MAX_ALERTS:
         for key in ("alerts", "zone_events", "tripwire_events", "rsac_events"):
@@ -166,14 +175,9 @@ def _accumulate_spatial_and_alerts(
 
 
 def capture_step_snapshot(
-    step_res: Any,
-    written_frame: np.ndarray,
-    active_meta: dict[str, Any] | None,
-    recorded_frames: list[dict[str, Any]],
-    live_stats: dict[str, Any],
-    *,
-    zones: list[dict[str, Any]] | None = None,
-    tripwires: list[dict[str, Any]] | None = None,
+    step_res: Any, written_frame: np.ndarray, active_meta: dict[str, Any] | None,
+    recorded_frames: list[dict[str, Any]], live_stats: dict[str, Any], *,
+    zones: list[dict[str, Any]] | None = None, tripwires: list[dict[str, Any]] | None = None,
 ) -> None:
     """Buffer CFR-aligned tracks, zones, tripwires, and occurrence tallies for Video Studio."""
     ts = float(getattr(step_res, "timestamp", 0.0) or 0.0)
@@ -188,16 +192,18 @@ def capture_step_snapshot(
     sx, sy = (out_w / float(src_w) if src_w else 1.0), (out_h / float(src_h) if src_h else 1.0)
     active_tracks = _serialize_step_tracks(step_res, sx, sy)
     detections_raw = getattr(step_res, "detections", None) or []
+    raw_inf_seq = getattr(step_res, "inference_frame_seq", None)
+    inf_seq = int(raw_inf_seq) if raw_inf_seq is not None and int(raw_inf_seq) > 0 else None
+    is_fresh_inference = (inf_seq is None) or (live_stats.get("_last_inference_seq") != inf_seq)
+    if inf_seq is not None and is_fresh_inference:
+        live_stats["_last_inference_seq"] = inf_seq
     live_stats["frames_processed"] = frame_idx + 1
     live_stats["total_detections"] = int(live_stats.get("total_detections", 0)) + (len(detections_raw) if detections_raw else len(active_tracks))
-    _accumulate_entities_and_sightings(step_res, active_tracks, rel_time, live_stats)
-    _accumulate_spatial_and_alerts(step_res, zones, tripwires, rel_time, live_stats)
+    _accumulate_entities_and_sightings(step_res, active_tracks, rel_time, live_stats, include_identifications=is_fresh_inference)
+    _accumulate_spatial_and_alerts(step_res, zones, tripwires, rel_time, live_stats, include_alerts=is_fresh_inference)
     if active_tracks or live_stats.get("had_tracks"):
         live_stats["had_tracks"] = bool(active_tracks)
-        entry: dict[str, Any] = {
-            "time": rel_time, "frame": frame_idx,
-            "source_resolution": [int(out_w), int(out_h)], "tracks": active_tracks,
-        }
+        entry: dict[str, Any] = {"time": rel_time, "frame": frame_idx, "source_resolution": [int(out_w), int(out_h)], "tracks": active_tracks}
         if zones:
             entry["zones"] = [dict(z) for z in zones]
         if tripwires:

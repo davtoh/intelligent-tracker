@@ -5,7 +5,6 @@
 import asyncio
 import logging
 import os
-import subprocess
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -15,11 +14,16 @@ from dashboard.dependencies import VIDEOS_DIR, get_camera_pool, get_db, get_scen
 from dashboard.schemas import VideoAnalyzeRequest
 from dashboard.schemas_scenarios import VideoReevalRequest
 from dashboard.services.progressive_stream_store import build_job_stream_response
-from dashboard.services.recording_transcode_helper import find_active_recording_for_file
 from dashboard.services.video_analytics_service import (
     parse_analyze_options,
     run_sync_analytics,
     submit_async_analytics_job,
+)
+from dashboard.services.video_job_route_helpers import (
+    require_active_job_manager,
+    run_sync_transcode,
+    submit_async_transcode,
+    transcode_conflict_or_cached,
 )
 from dashboard.services.video_jobs_service import get_video_job_manager
 from dashboard.services.video_report_store import (
@@ -40,111 +44,7 @@ router = APIRouter(tags=["Video Jobs & Analytics"])
 
 def _require_active_job_manager():
     """Return active VideoJobManager or raise HTTP 503 if shut down."""
-    job_mgr = get_video_job_manager()
-    if getattr(job_mgr, "is_shutdown", False) or getattr(job_mgr, "_is_shutdown", False):
-        raise HTTPException(status_code=503, detail="Video job manager is shut down")
-    return job_mgr
-
-
-def _submit_async_transcode(
-    job_mgr, safe_name: str, path: str, output_path: str, output_filename: str, target_resolution: Optional[str]
-) -> JSONResponse:
-    """Queue an asynchronous H.264 transcode job and return a 202 response."""
-    def _runner(_job, stop_event, progress_cb):
-        VideoTranscodeService.transcode_to_h264_async(
-            input_path=path,
-            output_path=output_path,
-            target_resolution=target_resolution,
-            progress_callback=progress_cb,
-            stop_event=stop_event,
-        )
-        st = os.stat(output_path)
-        return {
-            "original_filename": safe_name,
-            "output_filename": output_filename,
-            "video_url": f"/videos/{output_filename}",
-            "size_mb": round(st.st_size / (1024 * 1024), 2),
-        }
-
-    job = job_mgr.submit_job(
-        job_type="transcode",
-        filename=safe_name,
-        runner_fn=_runner,
-        initial_metrics={"output_filename": output_filename},
-    )
-    return JSONResponse(
-        status_code=202,
-        content={
-            "status": "accepted",
-            "job_id": job.job_id,
-            "job": job.to_dict(),
-            "output_filename": output_filename,
-            "video_url": f"/videos/{output_filename}",
-        },
-    )
-
-
-def _run_sync_transcode(
-    safe_name: str, path: str, output_path: str, output_filename: str, target_resolution: Optional[str]
-) -> dict:
-    """Execute a synchronous H.264 transcode and return completion metadata."""
-    try:
-        VideoTranscodeService.transcode_to_h264(
-            input_path=path,
-            output_path=output_path,
-            target_resolution=target_resolution,
-            timeout=300.0,
-        )
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="Transcoding timed out on large file.")
-    except Exception as e:
-        logger.error("Transcode failed for %s: %s", safe_name, e)
-        raise HTTPException(status_code=500, detail=str(e))
-    stat = os.stat(output_path)
-    return {
-        "status": "success",
-        "original_filename": safe_name,
-        "output_filename": output_filename,
-        "video_url": f"/videos/{output_filename}",
-        "size_mb": round(stat.st_size / (1024 * 1024), 2),
-    }
-
-
-def _transcode_conflict_or_cached(
-    job_mgr, safe_name: str, output_filename: str, output_path: str, force: bool, pool=None, sm=None
-) -> Optional[JSONResponse]:
-    """Return 409 conflict or 200 cached response if transcode does not need to run."""
-    active_rec = find_active_recording_for_file(safe_name, pool, sm)
-    if active_rec is not None:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "conflict",
-                "message": f"Video '{safe_name}' is actively recording on camera '{active_rec['camera_id']}'.",
-                "active_recording": active_rec,
-            },
-        )
-    active_job = job_mgr.get_active_job_for_file(safe_name)
-    if active_job is not None:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "conflict",
-                "message": f"A {active_job.job_type} job is already active for video '{safe_name}'.",
-                "active_job": active_job.to_dict(),
-            },
-        )
-    if not force and os.path.isfile(output_path) and os.path.getsize(output_path) > 0:
-        stat = os.stat(output_path)
-        return JSONResponse(
-            status_code=200,
-            content={
-                "status": "success", "already_exists": True, "original_filename": safe_name,
-                "output_filename": output_filename, "video_url": f"/videos/{output_filename}",
-                "size_bytes": stat.st_size, "size_mb": round(stat.st_size / (1024 * 1024), 2),
-            },
-        )
-    return None
+    return require_active_job_manager(get_video_job_manager)
 
 
 @router.post("/api/videos/{filename}/transcode")
@@ -164,15 +64,21 @@ async def transcode_video(
     pair = VideoTranscodeService.get_h264_pair_info(path)
     output_filename, output_path = pair["output_filename"], pair["output_path"]
     job_mgr = _require_active_job_manager()
-    early_resp = _transcode_conflict_or_cached(job_mgr, safe_name, output_filename, output_path, force, pool, sm)
+    early_resp = transcode_conflict_or_cached(job_mgr, safe_name, output_filename, output_path, force, pool, sm)
     if early_resp is not None:
         return early_resp
     if async_mode:
         try:
-            return _submit_async_transcode(job_mgr, safe_name, path, output_path, output_filename, target_resolution)
+            return submit_async_transcode(
+                job_mgr, safe_name, path, output_path, output_filename, target_resolution,
+                transcode_service=VideoTranscodeService,
+            )
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return await asyncio.to_thread(_run_sync_transcode, safe_name, path, output_path, output_filename, target_resolution)
+    return await asyncio.to_thread(
+        run_sync_transcode, safe_name, path, output_path, output_filename, target_resolution,
+        transcode_service=VideoTranscodeService,
+    )
 
 
 @router.get("/api/videos/jobs/{job_id}")

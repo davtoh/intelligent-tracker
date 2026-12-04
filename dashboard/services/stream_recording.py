@@ -87,6 +87,7 @@ class StreamRecordingController:
         self._db_getter, self._mode_service_getter = db_getter, mode_service_getter
         self._auto_transcode, self._job_mgr_getter = bool(auto_transcode), job_mgr_getter
         self._lock = threading.RLock()
+        self._starting = False
         self._writer: PipelineVideoWriter | None = None
         self._active_meta: dict[str, Any] | None = None
         self._last_meta: dict[str, Any] | None = None
@@ -122,16 +123,25 @@ class StreamRecordingController:
         """Start MP4 recording for the camera stream."""
         _, proc_mode = self._current_processing_mode()
         with self._lock:
-            if self._writer is not None and self._writer.is_open:
+            if (self._writer is not None and self._writer.is_open) or self._starting:
                 raise RuntimeError(f"Camera '{self.camera_id}' is already recording")
+            self._starting = True
             target_dir = output_dir if (output_dir and not self._explicit_output_dir) else self.output_dir
             safe_name = sanitize_recording_filename(self.camera_id, filename)
-            os.makedirs(target_dir, exist_ok=True)
             out_path = os.path.join(target_dir, safe_name)
-            self._writer, dvr_id = create_recording_writer(
+        try:
+            os.makedirs(target_dir, exist_ok=True)
+            writer, dvr_id = create_recording_writer(
                 self.camera_id, out_path, fps=float(fps), resolution=resolution,
                 max_frames=max_frames, max_duration_s=max_duration_s, writer_factory=self._writer_factory,
             )
+        except Exception:
+            with self._lock:
+                self._starting = False
+            raise
+        with self._lock:
+            self._starting = False
+            self._writer = writer
             self._active_meta = {
                 "recording_id": uuid.uuid4().hex[:12], "camera_id": self.camera_id,
                 "filename": safe_name, "output_path": out_path, "dvr_id": dvr_id,
@@ -159,7 +169,8 @@ class StreamRecordingController:
             written = self._writer.write(frame_to_write)
             if written and step_res is not None and not is_capture_only and self._active_meta.get("record_layers", True):
                 capture_step_snapshot(step_res, frame_to_write, self._active_meta, self._recorded_frames, self._live_stats, zones=zones, tripwires=tripwires)
-            finalized = self._finalize_locked(status="completed", curr_mode=curr_mode) if not self._writer.is_open else None
+            should_finalize = (not self._writer.is_open) or bool(getattr(self._writer, "needs_finalize", False))
+            finalized = self._finalize_locked(status="completed", curr_mode=curr_mode) if should_finalize else None
         if finalized is not None:
             writer, meta, should_defer, recorded_frames, stats = finalized
             self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=writer)
@@ -213,12 +224,18 @@ class StreamRecordingController:
         """Release writer, finalize DVR, and persist run strictly outside _lock."""
         updates: dict[str, Any] = release_recording_writer(writer, meta)
         finalize_dvr_session(meta)
+        out_path = meta.get("output_path")
+        output_exists = bool(out_path and os.path.exists(out_path))
+        remux_failed = (meta.get("remux_ok") is False) or (bool(meta.get("dvr_id")) and not output_exists)
+        can_persist = (not remux_failed) and (output_exists or self._writer_factory is not PipelineVideoWriter)
         if should_defer:
             job_id = _enqueue_deferred_recording(svc, meta, self.camera_id)
             if job_id: updates["deferred_job_id"] = job_id
-        else:
+        elif can_persist:
             run_rec = self._persist_live_capture_run(meta, recorded_frames, stats)
             if run_rec and run_rec.get("run_id"): updates["report_run_id"] = run_rec["run_id"]
+        else:
+            updates["remux_failed"] = True
         job_mgr = self._job_mgr_getter() if callable(self._job_mgr_getter) else None
         transcode_job_id = maybe_queue_h264_transcode(meta, job_mgr=job_mgr, enabled=self._auto_transcode)
         if transcode_job_id: updates["transcode_job_id"] = transcode_job_id

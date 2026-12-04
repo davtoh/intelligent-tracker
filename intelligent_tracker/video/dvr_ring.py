@@ -76,7 +76,14 @@ def _stop_ffmpeg_process(
             proc.wait(timeout=15)
         except subprocess.TimeoutExpired:
             proc.terminate()
-            proc.wait(timeout=5)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
         if proc.stderr and not proc.stderr.closed:
             try:
                 proc.stderr.close()
@@ -84,6 +91,22 @@ def _stop_ffmpeg_process(
                 pass
     if stderr_thread is not None and stderr_thread.is_alive():
         stderr_thread.join(timeout=2.0)
+
+
+def _build_manifest_payload(writer: "RollingDvrWriter") -> dict[str, Any]:
+    """Build manifest telemetry dict from cached writer state (no disk I/O)."""
+    seg_s = max(1, int(writer.config.segment_seconds))
+    first_idx = int(m.group(1)) if (writer._segments and (m := re.search(r"(\d+)", writer._segments[0]))) else 0
+    win_start, win_dur = round(first_idx * seg_s, 3), round(len(writer._segments) * seg_s, 3)
+    return {
+        "dvr_id": writer.config.dvr_id, "active": writer._is_open, "using_fallback": writer.using_fallback,
+        "segment_seconds": seg_s, "segment_count": len(writer._segments),
+        "evicted_count": len(writer._evicted), "deferred_reap_count": len(writer._deferred_reap),
+        "window_start_sec": win_start, "window_end_sec": round(win_start + win_dur, 3),
+        "duration_s": win_dur, "ring_bytes": writer._ring_bytes,
+        "max_storage_mb": float(writer._max_storage_mb),
+        "playlist_url": f"/api/dvr/{writer.config.dvr_id}/hls/index.m3u8", "remux_ok": writer._remux_ok,
+    }
 
 
 @dataclass(frozen=True)
@@ -120,6 +143,9 @@ class RollingDvrWriter:
         self._segments: list[str] = []
         self._playlist_text = self._last_disk_playlist = ""
         self._ring_bytes, self._remux_ok, self._is_open = 0, False, False
+        self.needs_finalize = False
+        self._manifest_cache: dict[str, Any] | None = None
+        self._manifest_mono: float | None = None
         self._max_storage_mb = float(config.max_storage_mb)
         self._proc: subprocess.Popen[bytes] | None = None
         self._stderr_thread: threading.Thread | None = None
@@ -187,8 +213,9 @@ class RollingDvrWriter:
                 self._enforce_cap_and_sync(endlist=False)
             hit_frames = self.max_frames is not None and self.frames_written >= self.max_frames
             hit_dur = self.max_duration_s is not None and (now_m - self._start_mono) >= self.max_duration_s
-        if hit_frames or hit_dur:
-            self.release()
+            if hit_frames or hit_dur:
+                self._is_open = False
+                self.needs_finalize = True
         return True
 
     def _enforce_cap_and_sync(self, endlist: bool = False) -> None:
@@ -220,6 +247,8 @@ class RollingDvrWriter:
         if text:
             self._playlist_text, self._segments = text, segs
             self._last_disk_playlist = write_playlist_atomic(pub_m3u8, text, self._last_disk_playlist)
+        self._manifest_mono = time.monotonic()
+        self._manifest_cache = _build_manifest_payload(self)
 
     def update_max_storage_mb(self, max_storage_mb: float) -> float:
         """Thread-safely update the rolling ring byte cap at runtime."""
@@ -230,6 +259,7 @@ class RollingDvrWriter:
             self._max_storage_mb = val
             if self._is_open and not self.using_fallback:
                 self._enforce_cap_and_sync(endlist=False)
+            self._manifest_cache = _build_manifest_payload(self)
             return self._max_storage_mb
 
     def release(self) -> None:
@@ -238,10 +268,14 @@ class RollingDvrWriter:
                 self._fallback_writer.release()
                 self.frames_written = self._fallback_writer.frames_written
                 self._is_open = False
+                self.needs_finalize = False
+                self._manifest_cache = _build_manifest_payload(self)
                 return
             if not self._is_open and self._proc is None:
+                self.needs_finalize = False
                 return
             self._is_open = False
+            self.needs_finalize = False
             proc, self._proc = self._proc, None
             stderr_thread, self._stderr_thread = self._stderr_thread, None
         _stop_ffmpeg_process(proc, stderr_thread)
@@ -256,6 +290,7 @@ class RollingDvrWriter:
             remux_ok = remux_hls_to_mp4(ffmpeg_bin, playlist_path, output_path)
             with self._lock:
                 self._remux_ok = remux_ok
+                self._manifest_cache = _build_manifest_payload(self)
 
     def get_playlist_text(self) -> str:
         with self._lock:
@@ -264,19 +299,13 @@ class RollingDvrWriter:
 
     def dvr_manifest(self) -> dict[str, Any]:
         with self._lock:
-            self._enforce_cap_and_sync(endlist=not self._is_open)
-            seg_s = max(1, int(self.config.segment_seconds))
-            first_idx = int(m.group(1)) if (self._segments and (m := re.search(r"(\d+)", self._segments[0]))) else 0
-            win_start, win_dur = round(first_idx * seg_s, 3), round(len(self._segments) * seg_s, 3)
-            return {
-                "dvr_id": self.config.dvr_id, "active": self._is_open, "using_fallback": self.using_fallback,
-                "segment_seconds": seg_s, "segment_count": len(self._segments),
-                "evicted_count": len(self._evicted), "deferred_reap_count": len(self._deferred_reap),
-                "window_start_sec": win_start, "window_end_sec": round(win_start + win_dur, 3),
-                "duration_s": win_dur, "ring_bytes": self._ring_bytes,
-                "max_storage_mb": float(self._max_storage_mb),
-                "playlist_url": f"/api/dvr/{self.config.dvr_id}/hls/index.m3u8", "remux_ok": self._remux_ok,
-            }
+            now_m = time.monotonic()
+            if self._manifest_cache is None or self._manifest_mono is None or (now_m - self._manifest_mono) >= 0.25:
+                self._enforce_cap_and_sync(endlist=not self._is_open)
+                if self._manifest_cache is None:
+                    self._manifest_mono = now_m
+                    self._manifest_cache = _build_manifest_payload(self)
+            return dict(self._manifest_cache)
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -292,7 +321,7 @@ class RollingDvrWriter:
                 "size_bytes": size_bytes, "is_open": self._is_open,
                 "max_frames": self.max_frames, "max_duration_s": self.max_duration_s,
                 "dvr_id": self.config.dvr_id, "dvr_playlist_url": f"/api/dvr/{self.config.dvr_id}/hls/index.m3u8",
-                "dvr_fallback": False,
+                "dvr_fallback": False, "remux_ok": self._remux_ok,
             }
 
     def __enter__(self) -> "RollingDvrWriter":
