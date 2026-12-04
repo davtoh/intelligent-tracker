@@ -69,10 +69,10 @@
 
 ## Milestone 3: Sign-Off, Docs & Review Gate Handoff
 
-- [ ] **docs/architecture/CURRENT_ARCHITECTURE.md** & **changelog**: Document BEV/overlay trails contract (`OBS-125`) and decoupled `annotated` vs `record_layers` live recording metadata contract (`OBS-126`), and record milestone via `diagnose.py changelog add`.
-- [ ] **Verifier (Milestone 3)**:
-  - [ ] `diagnose.py probe run reversible_review_and_minimap_probe`
-  - [ ] `diagnose.py probe run video_studio_contract_probe`
-  - [ ] `diagnose.py surface --verify --strict`
-  - [ ] Full suite: `MPLBACKEND=Agg python -m unittest discover tests`
-  - [ ] Fast Mini-CI: `python scripts/mini_ci.py --fast`
+- [x] **docs/architecture/CURRENT_ARCHITECTURE.md** & **changelog**: Document BEV/overlay trails contract (`OBS-125`) and decoupled `annotated` vs `record_layers` live recording metadata contract (`OBS-126`), and record milestone via `diagnose.py changelog add`.
+- [x] **Verifier (Milestone 3)**:
+  - [x] `diagnose.py probe run reversible_review_and_minimap_probe`
+  - [x] `diagnose.py probe run video_studio_contract_probe`
+  - [x] `diagnose.py surface --verify --strict`
+  - [x] Full suite: `MPLBACKEND=Agg python -m unittest discover tests`
+  - [x] Fast Mini-CI: `python scripts/mini_ci.py --fast`

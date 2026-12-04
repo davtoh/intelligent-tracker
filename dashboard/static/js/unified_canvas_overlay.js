@@ -76,11 +76,8 @@
     const bgW = (ctx.measureText(text)?.width || text.length * 6) + (pad * 2) + avatarInset;
     ctx.fillStyle = palette?.labelBg || 'rgba(8, 145, 178, 0.92)';
     ctx.fillRect(x, y, bgW, 18);
-    if (hasAvatar) {
-      window.OverlayAvatarCache?.drawCircularAvatar?.(ctx, avatarImg, x + 10, y + 9, 7, palette?.text || '#ffffff');
-    }
-    ctx.fillStyle = palette?.text || '#ffffff';
-    ctx.textBaseline = 'top';
+    if (hasAvatar) window.OverlayAvatarCache?.drawCircularAvatar?.(ctx, avatarImg, x + 10, y + 9, 7, palette?.text || '#ffffff');
+    ctx.fillStyle = palette?.text || '#ffffff'; ctx.textBaseline = 'top';
     ctx.fillText(text, x + pad + avatarInset, y + 2);
   }
 
@@ -115,9 +112,7 @@
       const avatarImg = track.avatar_url ? window.OverlayAvatarCache?.getAvatarImage?.(track.avatar_url) : null;
       const ov = options.labelOverride;
       const text = ov?.text || buildTrackLabel(track, vis, options.labelPrefix);
-      const lx = ov ? ov.x : x;
-      const ly = ov ? ov.y : Math.max(oy, y - 18);
-      drawLabelPill(ctx, text, lx, ly, palette, avatarImg);
+      drawLabelPill(ctx, text, ov ? ov.x : x, ov ? ov.y : Math.max(oy, y - 18), palette, avatarImg);
     }
   }
 
@@ -125,21 +120,16 @@
     if (!ctx || !Array.isArray(track?.trail) || track.trail.length < 2) return;
     const { ox, oy, sx, sy } = unpackTransform(transform);
     ctx.save();
-    ctx.strokeStyle = palette?.stroke || '#06b6d4';
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = palette?.stroke || '#06b6d4'; ctx.lineWidth = 2; ctx.globalAlpha = 0.75;
     if (ctx.lineCap !== undefined) ctx.lineCap = 'round';
     if (ctx.lineJoin !== undefined) ctx.lineJoin = 'round';
     ctx.beginPath();
     let started = false;
-    for (let i = 0; i < track.trail.length; i += 1) {
-      const pt = track.trail[i];
+    for (const pt of track.trail) {
       if (!Array.isArray(pt) || pt.length < 2) continue;
-      const px = ox + Number(pt[0]) * sx;
-      const py = oy + Number(pt[1]) * sy;
+      const px = ox + Number(pt[0]) * sx, py = oy + Number(pt[1]) * sy;
       if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
-      if (!started) { ctx.moveTo(px, py); started = true; }
-      else ctx.lineTo(px, py);
+      if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
     }
     if (started) ctx.stroke();
     ctx.restore();
@@ -156,9 +146,7 @@
     const x2 = x1 + (vx * sx * 0.4), y2 = y1 + (vy * sy * 0.4);
     const angle = Math.atan2(y2 - y1, x2 - x1);
     ctx.save();
-    ctx.strokeStyle = palette.stroke || '#f59e0b';
-    ctx.fillStyle = palette.stroke || '#f59e0b';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = palette.stroke || '#f59e0b'; ctx.fillStyle = palette.stroke || '#f59e0b'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x2, y2);
     ctx.lineTo(x2 - 7 * Math.cos(angle - 0.5), y2 - 7 * Math.sin(angle - 0.5));
@@ -197,8 +185,7 @@
     const nx = -dy / len, ny = dx / len;
     return {
       x: midX + nx * offset, y: midY + ny * offset, midX, midY, nx, ny, len,
-      inTip: [midX + nx * offset, midY + ny * offset],
-      outTip: [midX - nx * offset, midY - ny * offset],
+      inTip: [midX + nx * offset, midY + ny * offset], outTip: [midX - nx * offset, midY - ny * offset],
     };
   }
 
@@ -277,9 +264,7 @@
       scene.tracks.forEach((track, idx) => {
         const isHovered = hoveredId != null && (track.id ?? track.track_id) === hoveredId;
         if (vis.trails) drawTrackTrail(ctx, track, transform, palette);
-        if (vis.bboxes || vis.track_ids || vis.dwell_timers) {
-          drawTrackBox(ctx, track, transform, { visibility: vis, palette, labelPrefix: scene.labelPrefix || '', isHovered, labelOverride: decluttered?.get?.(idx) || null });
-        }
+        if (vis.bboxes || vis.track_ids || vis.dwell_timers) drawTrackBox(ctx, track, transform, { visibility: vis, palette, labelPrefix: scene.labelPrefix || '', isHovered, labelOverride: decluttered?.get?.(idx) || null });
         if (vis.velocity) drawVelocityVector(ctx, track, transform, palette);
       });
     }
@@ -287,8 +272,7 @@
   }
 
   window.UnifiedCanvasOverlay = {
-    PALETTES, DEFAULT_VISIBILITY, computeContainBox, computeCoverBox, syncCanvasDpr,
-    resolveScaleFactors, computeTripwireFlipHandle, drawTrackBox, drawTrackTrail, drawVelocityVector, drawZones,
-    drawTripwires, drawHeatmapLayer, renderScene,
+    PALETTES, DEFAULT_VISIBILITY, computeContainBox, computeCoverBox, syncCanvasDpr, resolveScaleFactors,
+    computeTripwireFlipHandle, drawTrackBox, drawTrackTrail, drawVelocityVector, drawZones, drawTripwires, drawHeatmapLayer, renderScene,
   };
 })();

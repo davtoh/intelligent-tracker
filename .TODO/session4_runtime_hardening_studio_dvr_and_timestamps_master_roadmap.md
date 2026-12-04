@@ -28,12 +28,12 @@
 
 ---
 
-## Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording Metadata *(Active)*
-- [ ] **Goal**:
-  - **BEV Trails (`OBS-125`)**: Maintain bounded per-track trajectory points in `#live` BEV PiP (`bev_minimap.js` / telemetry history) matching `#studio` `#bev-minimap-canvas`, and add a `Trails` toggle to `OverlayControlBar` / `UnifiedCanvasOverlay` / `#videos` `OverlayLayerToolbar`.
-  - **Decoupled Burned vs. Canvas-Layer Recording (`OBS-126`)**: Decouple `#rec-annotated-toggle` (burned frames) from canvas-layer metadata capture (`frame_detections`, `zones`, `tripwires`, `entities`, `alerts`) so operators can record clean unburned video while retaining full interactive `#videos` Occurrence Indexing Reports & overlay layers (or burned-only, or both).
-- [ ] **Target Scope**: `dashboard/static/js/bev_minimap.js`, `dashboard/static/js/overlay_control_bar.js`, `dashboard/static/js/unified_canvas_overlay.js`, `dashboard/static/js/overlay_layer_toolbar.js`, `dashboard/services/stream_telemetry.py`, `dashboard/services/stream_recording.py`, `dashboard/services/stream_worker.py`, `dashboard/static/js/camera_recording.js`, `dashboard/templates/partials/camera_recording_bar.html`.
-- [ ] **Verifier**: `diagnose.py tests tests/test_step3_session4_trails_and_layers.py` + `diagnose.py probe run reversible_review_and_minimap_probe` + `diagnose.py probe run video_studio_contract_probe` + `diagnose.py surface --verify --strict`.
+## Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording Metadata
+- [x] **Goal**:
+  - [x] **BEV Trails (`OBS-125`)**: Maintain bounded per-track trajectory points in `#live` BEV PiP (`bev_minimap.js` / telemetry history) matching `#studio` `#bev-minimap-canvas`, and add a `Trails` toggle to `OverlayControlBar` / `UnifiedCanvasOverlay` / `#videos` `OverlayLayerToolbar`.
+  - [x] **Decoupled Burned vs. Canvas-Layer Recording (`OBS-126`)**: Decouple `#rec-annotated-toggle` (burned frames) from canvas-layer metadata capture (`frame_detections`, `zones`, `tripwires`, `entities`, `alerts`) so operators can record clean unburned video while retaining full interactive `#videos` Occurrence Indexing Reports & overlay layers (or burned-only, or both).
+- [x] **Target Scope**: `dashboard/static/js/bev_minimap.js`, `dashboard/static/js/overlay_control_bar.js`, `dashboard/static/js/unified_canvas_overlay.js`, `dashboard/static/js/overlay_layer_toolbar.js`, `dashboard/services/stream_telemetry.py`, `dashboard/services/stream_recording.py`, `dashboard/services/stream_worker.py`, `dashboard/static/js/camera_recording.js`, `dashboard/templates/partials/camera_recording_bar.html`.
+- [x] **Verifier**: `diagnose.py tests tests/test_step3_session4_trails_and_layers.py` + `diagnose.py probe run reversible_review_and_minimap_probe` + `diagnose.py probe run video_studio_contract_probe` + `diagnose.py surface --verify --strict`.
 
 ---
 

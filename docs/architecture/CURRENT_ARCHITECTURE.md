@@ -347,7 +347,7 @@ The dashboard implements the app side of the `system-diagnostics` **Debug Observ
 
 ### Scheduled Product Ideas, Deferred Backlog & DevTools HUD Separation
 - **Step 2 (`OBS-127`, Completed)**: Real-time wall-clock timestamps as ground truth (`started_at`/`base_epoch`/`epoch_source` on `video_runs` and `live_capture`, local clock display across `#live` HUD, DVR slider, `#videos` scrubber/library/reports, and `#timeline` UTC-to-local parity).
-- **Step 3 (`OBS-125`, `OBS-126`)**: `#live` BEV PiP trails + `OverlayControlBar` trails toggle, plus decoupled Burned HUD vs Canvas-Layer Metadata recording toggles with `zones`/`tripwires`/`entities`/`alerts` persisted on `live_capture` runs for `#videos`.
+- **Step 3 (`OBS-125`, `OBS-126`, Completed)**: `#live` BEV PiP trails + `OverlayControlBar`/`OverlayLayerToolbar` trails toggle, plus decoupled Burned HUD vs Canvas-Layer Metadata recording toggles with `zones`/`tripwires`/`entities`/`alerts` persisted on `live_capture` runs for `#videos`.
 - **Deferred Product Backlog**: `OBS-100`, `OBS-104`, `OBS-108`, `OBS-115`–`116`, `OBS-118`–`119`, `OBS-121`–`122`, `OBS-128`–`130`, `OBS-133`.
 - **DevTools HUD (`system-diagnostics`)**: `OBS-101`–`103`, `OBS-109`, `OBS-111`–`112`, `OBS-131`–`132` tracked separately in `Related plan: debug_hud_session4_usability_backlog`.
 
@@ -359,3 +359,13 @@ The dashboard implements the app side of the `system-diagnostics` **Debug Observ
 - **Browser-Local Wall-Clock Display (`2fb7cbd`)**:
   - `dashboard/static/js/wall_clock_format.js` (`window.WallClock`, loaded in `dashboard/static/partials/scripts_traceability.html`) normalizes Unix epochs (seconds/ms) and SQLite UTC strings into browser-local clock/datetime strings while rejecting relative media offsets (`<= 1e8`).
   - Wired across `#live` (`canvas_hud_overlay.js`, `live_player.js`, `live_dvr_scrubber.js`), `#videos` (`dvr_library_bridge.js`, `scrubber_library_bridge.js`, `scrubber_playback_state.js`, `scrubber_overlay.js`, `video_library.js`, `video_batch_reports.js`), and `#timeline` (`gallery_timeline.js`) for consistent local wall-clock parity with `#alerts` and `#journey`.
+
+### Step 3 Completed Contracts (`step_3_session4_trails_and_layers`, `OBS-125`, `OBS-126`)
+- **Backend Telemetry Trails & Decoupled Canvas-Layer Recording (`b7efe76`)**:
+  - `dashboard/schemas_recording.py` (extracted & re-exported in `dashboard/schemas.py`) defines `CameraRecordStartRequest` and `CameraRecordStatusResponse` with `annotated: bool = True` and `record_layers: bool = True`; `OverlayUpdateRequest` adds `trails: Optional[bool] = None` with `StreamManager._default_overlays()` defaulting `"trails": False`.
+  - `dashboard/services/live_recording_metadata.py` (`create_live_stats`, `capture_step_snapshot`, `build_live_capture_report`) captures CFR-aligned tracks (with bounded pixel `trail`), `zones`, `tripwires`, entity occurrences, `zone_metrics`, `tripwire_counts`, `alerts`, and `recording_layers` flags.
+  - `dashboard/services/stream_recording.py` exposes `needs_annotated_frames` and gates metadata buffering and `live_capture` `video_runs` persistence on `record_layers`; `dashboard/services/stream_worker.py` skips `_encode_annotated_frame()` when neither live viewers nor `needs_annotated_frames` require burned overlays; `dashboard/services/stream_telemetry.py` emits `<= 30` `[cx, cy]` points per track from `Track.history`.
+- **Frontend BEV Minimap Trails, Overlay Controls & Recording Bar (`ad5cc84`)**:
+  - `dashboard/static/js/bev_minimap.js` maintains bounded per-camera/per-track ground trail history (max 60 points, 15s TTL, `clearTrails(cameraId)`) and strokes ground trajectory polylines before entity dots when `opts.showTrails !== false`.
+  - `dashboard/static/js/overlay_control_bar.js`, `dashboard/static/js/overlay_layer_toolbar.js`, and `dashboard/static/js/interactive_canvas.js` expose the `trails` toggle (`LIVE_TOGGLES`, `SCRUBBER_FEATURE_TOGGLES`, `OverlayLayerToolbar`); `dashboard/static/js/unified_canvas_overlay.js` renders pixel-space `drawTrackTrail()` when `vis.trails` is enabled; `dashboard/static/js/scrubber_overlay_renderer.js` synthesizes rolling trail windows from preceding layer frames on `#videos`.
+  - `dashboard/templates/partials/camera_recording_bar.html` and `dashboard/static/js/camera_recording.js` decouple `#rec-annotated-toggle` (`"Burned HUD in MP4"`) from `#rec-layers-toggle` (`"Record Canvas Layers"`), forwarding `record_layers` in `readRecordingOptions()`.

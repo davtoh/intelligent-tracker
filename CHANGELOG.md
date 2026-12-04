@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026-12-04] feat: Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording (OBS-125, OBS-126)
+- **Type**: feat
+- **Summary**: Implemented bounded BEV minimap trails and Trails overlay toggles across #live and #videos, and decoupled burned-in MP4 overlays (annotated) from interactive canvas-layer metadata capture (record_layers) on live_capture runs.
+- **Files** (17):
+  - `dashboard/schemas_recording.py`
+  - `dashboard/schemas.py`
+  - `dashboard/services/live_recording_metadata.py`
+  - `dashboard/services/stream_recording.py`
+  - `dashboard/services/stream_worker.py`
+  - `dashboard/services/stream_telemetry.py`
+  - `dashboard/stream_manager.py`
+  - `dashboard/routers/camera_recording.py`
+  - ... (+9 more)
+
 ## [2026-12-04] feat: Step 2: Real-time wall-clock timestamps ground truth (OBS-127)
 - **Type**: feat
 - **Summary**: Persisted started_at, base_epoch, and epoch_source on video_runs with live_capture -> filename -> processing epoch resolution, and added window.WallClock browser-local formatting across #live HUD/DVR, #videos scrubber/library/reports, and #timeline.
@@ -125,18 +139,3 @@
   - `.diagnostics/probes/alerts_store_probe.py`
   - `tests/test_step2_alerts_governance_frontend.py`
 - **Verification**: audit PASS, surface 0 mismatches, alerts_store_probe PASS, mini_ci --fast (1264 tests + Sphinx) PASS
-
-## [2026-11-27] fixed: Step 1 P0 runtime tracking, Re-ID parity, studio overlays & timeline reset
-- **Type**: fixed
-- **Summary**: Added track_id support to MultiCameraHandoffCoordinator.record_zone_exit, aligned CANONICAL_REID_DIM to 2560D, added SortTracker bounded centroid fallback and stream telemetry ghost filtering, enforced 1-to-1 per-frame entity uniqueness in GalleryMatcher, isolated CameraAIConfig preset chips, switched #studio live streams to ?annotated=false with ScrubberOverlay.getCurrentTracks(), normalized float Unix epoch sightings bounds, and added #timeline active window chip and Reset button.
-- **Files** (25):
-  - `.diagnostics/probes/deep_link_navigation_probe.py`
-  - `.diagnostics/probes/effective_config_probe.py`
-  - `.diagnostics/probes/replay_pipeline_probe.py`
-  - `.diagnostics/probes/sightings_provenance_probe.py`
-  - `dashboard/services/stream_telemetry.py`
-  - `dashboard/static/js/active_source_context.js`
-  - `dashboard/static/js/camera_ai_config.js`
-  - `dashboard/static/js/gallery_timeline.js`
-  - ... (+17 more)
-- **Verification**: 67 unit tests + 5 probes + surface --verify --strict PASS
