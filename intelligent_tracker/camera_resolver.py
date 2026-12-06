@@ -22,6 +22,33 @@ logger = logging.getLogger("intelligent_tracker.camera_resolver")
 WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 
 
+def _match_device_by_name(
+    infos: List[Dict[str, Any]],
+    target_idx: int,
+    device_name: Optional[str],
+) -> Optional[Tuple[int, Dict[str, Any]]]:
+    """Match a registered hardware camera by friendly name and log index drift."""
+    if not device_name:
+        return None
+    clean_target = device_name.strip().lower()
+    for info in infos:
+        name = str(info.get("name", ""))
+        if clean_target in name.lower():
+            cur_idx = int(info["index"])
+            if cur_idx != target_idx:
+                logger.info("Hardware device '%s' shifted from index #%d to index #%d", device_name, target_idx, cur_idx)
+            return cur_idx, {
+                "resolved_by": "device_name_match",
+                "device_index": cur_idx,
+                "device_name": name,
+                "device_path": info.get("device_path", ""),
+                "is_virtual": bool(info.get("is_virtual", False)),
+                "original_index": target_idx,
+                "status": "ok",
+            }
+    return None
+
+
 class CameraPathResolver:
     """
     Environment-agnostic camera source and storage path resolver.
@@ -166,23 +193,9 @@ class CameraPathResolver:
     ) -> Tuple[Union[str, int], Dict[str, Any]]:
         """Resolve a numeric camera index with friendly-name drift remapping and registry metadata."""
         infos = CameraDeviceHandler.get_device_infos()
-        if device_name:
-            clean_target = device_name.strip().lower()
-            for info in infos:
-                name = str(info.get("name", ""))
-                if clean_target in name.lower():
-                    cur_idx = int(info["index"])
-                    if cur_idx != target_idx:
-                        logger.info("Hardware device '%s' shifted from index #%d to index #%d", device_name, target_idx, cur_idx)
-                    return cur_idx, {
-                        "resolved_by": "device_name_match",
-                        "device_index": cur_idx,
-                        "device_name": name,
-                        "device_path": info.get("device_path", ""),
-                        "is_virtual": bool(info.get("is_virtual", False)),
-                        "original_index": target_idx,
-                        "status": "ok",
-                    }
+        name_match = _match_device_by_name(infos, target_idx, device_name)
+        if name_match is not None:
+            return name_match
         by_idx = {int(d["index"]): d for d in infos}
         matched = by_idx.get(target_idx)
         in_registry = (matched is not None) if infos else None

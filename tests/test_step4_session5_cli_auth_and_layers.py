@@ -110,13 +110,8 @@ class _StubPool:
 class TestCliAuthAndNoLayersParity(unittest.TestCase):
     """End-to-end RBAC enforcement and `--no-layers` tests for `intelligent-tracker-ctl`."""
 
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self._db = TrackerDB(db_path=os.path.join(self._tmp.name, "cli_auth.db"))
-        self.addCleanup(self._db.close)
-        self._db.add_entity("Alice", category="staff")
-
+    def _configure_auth_env(self) -> None:
+        """Install isolated RBAC environment variables and auth/config singletons."""
         self._cfg_svc = admin_cfg_mod.AdminConfigService(
             settings_path=Path(self._tmp.name) / "app_settings.yaml",
             dvr_service=DvrService(),
@@ -142,6 +137,14 @@ class TestCliAuthAndNoLayersParity(unittest.TestCase):
         orig_auth = auth_svc_mod._default_auth_service
         auth_svc_mod._default_auth_service = auth_svc_mod.AuthService()
         self.addCleanup(setattr, auth_svc_mod, "_default_auth_service", orig_auth)
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._db = TrackerDB(db_path=os.path.join(self._tmp.name, "cli_auth.db"))
+        self.addCleanup(self._db.close)
+        self._db.add_entity("Alice", category="staff")
+        self._configure_auth_env()
 
         self._stream = _StubStream("cam_01")
         self._pool = _StubPool(self._stream)

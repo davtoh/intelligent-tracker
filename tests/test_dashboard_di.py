@@ -42,6 +42,26 @@ def _count_class_methods(path: Path, class_name: str) -> int:
     raise AssertionError(f"Class {class_name} not found in {path}")
 
 
+def _setup_di_override_client(case: unittest.TestCase, db_path: str) -> tuple[TestClient, int, MagicMock]:
+    """Configure an isolated TrackerDB + mock CameraPool via FastAPI dependency_overrides."""
+    clear_app_state(app)
+    db = TrackerDB(db_path)
+    case.addCleanup(db.close)
+    eid = db.add_entity("Override Target", category="person")
+    db.add_sighting(entity_id=eid, track_id=3, source="cam_di_override", zone_id="entry")
+
+    fake_pool = MagicMock(spec=CameraPool)
+    fake_pool.streams = {}
+    fake_pool.list_cameras.return_value = [{"id": "cam_di_override", "name": "DI Cam"}]
+    fake_pool.confidence_engine = None
+    fake_pool.event_fts_index = None
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_camera_pool] = lambda: fake_pool
+    case.addCleanup(lambda: app.dependency_overrides.clear())
+    return TestClient(app), eid, fake_pool
+
+
 class TestDashboardDIAndCameraPoolSplit(unittest.TestCase):
     """Verify FastAPI app.state DI, dependency_overrides, and CameraPool split invariants."""
 
@@ -232,23 +252,7 @@ class TestDashboardDIAndCameraPoolSplit(unittest.TestCase):
 
     def test_dependency_overrides_analytics_events_learned_review_tagging(self) -> None:
         """app.dependency_overrides works across analytics, events_admin, learned_classes, review, and tagging."""
-        clear_app_state(app)
-        db = TrackerDB(self.db_path)
-        self.addCleanup(db.close)
-        eid = db.add_entity("Override Target", category="person")
-        db.add_sighting(entity_id=eid, track_id=3, source="cam_di_override", zone_id="entry")
-
-        fake_pool = MagicMock(spec=CameraPool)
-        fake_pool.streams = {}
-        fake_pool.list_cameras.return_value = [{"id": "cam_di_override", "name": "DI Cam"}]
-        fake_pool.confidence_engine = None
-        fake_pool.event_fts_index = None
-
-        app.dependency_overrides[get_db] = lambda: db
-        app.dependency_overrides[get_camera_pool] = lambda: fake_pool
-        self.addCleanup(lambda: app.dependency_overrides.clear())
-
-        client = TestClient(app)
+        client, eid, fake_pool = _setup_di_override_client(self, self.db_path)
 
         # analytics: /sightings/sources & DELETE /entities/{id}
         src_resp = client.get("/sightings/sources")

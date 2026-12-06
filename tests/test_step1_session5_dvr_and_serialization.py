@@ -1,7 +1,6 @@
 """Milestone 1 tests: Entity serializer, DVR lock/disk/remux concurrency, sighting dedup, teardown & wipe guard."""
 
 import json
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -51,6 +50,29 @@ def _probe_lock_free(lock: threading.RLock) -> bool:
     t.start()
     t.join(timeout=2.0)
     return result == [True]
+
+
+def _start_stub_inference_worker(case: unittest.TestCase) -> tuple[AsyncInferenceWorker, threading.Event]:
+    """Start an AsyncInferenceWorker backed by a deterministic stub processor."""
+    step_done = threading.Event()
+    calls = [0]
+
+    def _fake_step(frame, timestamp=0.0, max_dim=1280):
+        calls[0] += 1
+        step_done.set()
+        return FrameStepResult(
+            frame=frame,
+            tracks={},
+            analytics={"alerts": [{"type": "zone_breach", "step": calls[0]}]},
+            identifications=[{"entity_id": 7, "entity_name": "Bob", "category": "person", "confidence": 0.91}],
+            timestamp=timestamp,
+            fps=10.0,
+        )
+
+    worker = AsyncInferenceWorker(SimpleNamespace(step=_fake_step))
+    worker.start()
+    case.addCleanup(worker.stop)
+    return worker, step_done
 
 
 class TestEntitySerializerAndDvrConcurrency(unittest.TestCase):
@@ -202,25 +224,7 @@ class TestEntitySerializerAndDvrConcurrency(unittest.TestCase):
         self.assertIsInstance(writer, PipelineVideoWriter)
 
     def test_async_inference_and_live_metadata_deduplicate_cached_sightings_and_alerts(self) -> None:
-        step_done = threading.Event()
-        calls = [0]
-
-        def _fake_step(frame, timestamp=0.0, max_dim=1280):
-            calls[0] += 1
-            step_done.set()
-            return FrameStepResult(
-                frame=frame,
-                tracks={},
-                analytics={"alerts": [{"type": "zone_breach", "step": calls[0]}]},
-                identifications=[{"entity_id": 7, "entity_name": "Bob", "category": "person", "confidence": 0.91}],
-                timestamp=timestamp,
-                fps=10.0,
-            )
-
-        proc = SimpleNamespace(step=_fake_step)
-        worker = AsyncInferenceWorker(proc)
-        worker.start()
-        self.addCleanup(worker.stop)
+        worker, step_done = _start_stub_inference_worker(self)
 
         frame = np.zeros((48, 64, 3), dtype=np.uint8)
         worker.submit(frame, timestamp=1000.0)

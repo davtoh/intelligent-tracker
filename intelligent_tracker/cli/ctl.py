@@ -159,6 +159,22 @@ def cmd_stats(app_url: str, *, auth: CliAuthConfig | None = None) -> None:
     print("=" * 60 + "\n")
 
 
+def _format_history_row(ev: dict[str, Any]) -> list[object]:
+    """Format a single stream lifecycle audit event into a table row."""
+    ts_str = datetime.datetime.fromtimestamp(ev.get("timestamp", time.time())).strftime("%Y-%m-%d %H:%M:%S")
+    details = ev.get("details") or ""
+    if len(details) > 35:
+        details = details[:32] + "..."
+    return [
+        ts_str,
+        ev.get("camera_id", "-"),
+        ev.get("event_type", "-"),
+        f"{ev.get('old_state') or '-'} -> {ev.get('new_state') or '-'}",
+        ev.get("subscriber_count", 0),
+        details,
+    ]
+
+
 def cmd_history(
     app_url: str,
     camera_id: str | None = None,
@@ -180,21 +196,7 @@ def cmd_history(
         print(f"No lifecycle audit events recorded{' for ' + camera_id if camera_id else ''}.")
         return
 
-    rows: list[list[object]] = []
-    for ev in events:
-        ts_str = datetime.datetime.fromtimestamp(ev.get("timestamp", time.time())).strftime("%Y-%m-%d %H:%M:%S")
-        details = ev.get("details") or ""
-        if len(details) > 35:
-            details = details[:32] + "..."
-        rows.append([
-            ts_str,
-            ev.get("camera_id", "-"),
-            ev.get("event_type", "-"),
-            f"{ev.get('old_state') or '-'} -> {ev.get('new_state') or '-'}",
-            ev.get("subscriber_count", 0),
-            details,
-        ])
-
+    rows = [_format_history_row(ev) for ev in events]
     headers = ["TIMESTAMP", "CHANNEL", "EVENT", "TRANSITION", "SUBS", "DETAILS"]
     print("\n" + "=" * 80)
     print("   INTELLIGENT TRACKER — LIFECYCLE AUDIT TRAIL")
