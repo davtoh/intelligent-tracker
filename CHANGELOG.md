@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-06] refactor: Complete dashboard architectural defects, runtime traces, and test catalog cleanup
+- **Type**: refactor
+- **Files** (3):
+  - `.TODO/dashboard_architectural_defects_and_traces_cleanup_plan.md`
+  - `tests/test_dashboard_di.py`
+  - `tests/test_step4_video_run_repo.py`
+
 ## [2026-12-06] refactor: Add Multi-HUB overlays, scoped Process Monitor, and CLI auth parity
 - **Type**: refactor
 - **Files** (11):

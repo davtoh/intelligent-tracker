@@ -40,8 +40,8 @@
 
 ---
 
-## Milestone 3: Test-Suite Catalog Triage & Zero-Defect Strict Gate *(Active)*
-- [ ] **tests/test_step4_video_run_repo.py**: Wrap transaction fixture at L106 with explicit cleanup/rollback (`DEFECT-068`).
-- [ ] **tests/**: Reconcile or dismiss test-double dynamic attribute findings (`DEFECT-002`..`DEFECT-063`) and verify zero active defects under `scan --strict`.
+## Milestone 3: Test-Suite Catalog Triage & Zero-Defect Strict Gate
+- [x] **tests/test_step4_video_run_repo.py**: Wrap transaction fixture at L106 with explicit cleanup/rollback (`DEFECT-068`).
+- [x] **tests/**: Reconcile or dismiss test-double dynamic attribute findings (`DEFECT-002`..`DEFECT-063`) and verify zero active defects under `scan --strict`.
 
 **Verification:** `python -m unittest tests.test_step4_video_run_repo`

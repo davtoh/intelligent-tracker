@@ -46,6 +46,9 @@ class TestDashboardDIAndCameraPoolSplit(unittest.TestCase):
     """Verify FastAPI app.state DI, dependency_overrides, and CameraPool split invariants."""
 
     def setUp(self) -> None:
+        env = patch.dict(os.environ, {"IT_AUTH_MODE": "superuser"}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
         self._tmp_dir = tempfile.TemporaryDirectory(prefix="tracker_di_test_")
         self.addCleanup(self._tmp_dir.cleanup)
         self.config_file = os.path.join(self._tmp_dir.name, "cameras.json")
