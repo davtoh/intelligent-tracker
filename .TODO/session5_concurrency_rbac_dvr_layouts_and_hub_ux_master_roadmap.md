@@ -31,15 +31,15 @@
 
 ---
 
-## Step 3: Video Library Metadata Enrichment, Filters/Grouping/Sort & Event Marker Timeline *(Active)*
-- [ ] **Goal**:
-  - [ ] **Library Metadata, Filters, Grouping & Sort (`OBS-128`)**: Enrich `GET /api/videos` (`dashboard/routers/videos.py` + new `dashboard/services/video_library_metadata.py`) with `camera_id`, `source_type` (`live_capture` vs `uploaded`), `transcode_root`, and `has_analytics`; add compact filter/group/sort controls in `dashboard/static/partials/tabs/videos.html` + new `dashboard/static/js/video_library_filters.js` (leaving `video_library.js` `471L` & `scrubber_library_bridge.js` `349L` unexpanded).
-  - [ ] **Layer-Filtered Event Marker Timeline (`OBS-129`)**: Create `dashboard/static/js/scrubber_timeline_markers.js` (and optional combined run timeline helper) subscribing to `OverlayLayers` & `ScrubberOverlay.getFeatureVisibility()` to render layer-colored detection/crossing/alarm markers along `#scrubber-timeline-slider` with floating `.scrubber-marker-popover` hover bubbles (`WallClock` local time, entity/class, confidence) and 1-click seek.
-- [ ] **Verifier**: `diagnose.py tests tests/test_step3_session5_library_and_markers.py` + `diagnose.py probe run video_studio_contract_probe` + `diagnose.py surface --verify --strict`.
+## Step 3: Video Library Metadata Enrichment, Filters/Grouping/Sort & Event Marker Timeline
+- [x] **Goal**:
+  - [x] **Library Metadata, Filters, Grouping & Sort (`OBS-128`)**: Enrich `GET /api/videos` (`dashboard/routers/videos.py` + new `dashboard/services/video_library_metadata.py`) with `camera_id`, `source_type` (`live_capture` vs `uploaded`), `transcode_root`, and `has_analytics`; add compact filter/group/sort controls in `dashboard/static/partials/tabs/videos.html` + new `dashboard/static/js/video_library_filters.js` (leaving `video_library.js` `471L` & `scrubber_library_bridge.js` `349L` unexpanded).
+  - [x] **Layer-Filtered Event Marker Timeline (`OBS-129`)**: Create `dashboard/static/js/scrubber_timeline_markers.js` (and optional combined run timeline helper) subscribing to `OverlayLayers` & `ScrubberOverlay.getFeatureVisibility()` to render layer-colored detection/crossing/alarm markers along `#scrubber-timeline-slider` with floating `.scrubber-marker-popover` hover bubbles (`WallClock` local time, entity/class, confidence) and 1-click seek.
+- [x] **Verifier**: `diagnose.py tests tests/test_step3_session5_library_and_markers.py` + `diagnose.py probe run video_studio_contract_probe` + `diagnose.py surface --verify --strict`.
 
 ---
 
-## Step 4: Multi-HUB/Custom HUB Registry, Draggable `#live` Overlays, Scoped Process Monitor & CLI Auth Parity *(Deferred to Next Turn / Milestone)*
+## Step 4: Multi-HUB/Custom HUB Registry, Draggable `#live` Overlays, Scoped Process Monitor & CLI Auth Parity *(Active)*
 - [ ] **Goal**:
   - [ ] **Generalized Multi-HUB Registry & Draggable Overlays (`OBS-119`, `OBS-121`, `OBS-122`)**: Generalize `hud_position` into backward-compatible `hubs` (`canvas_hub`, `bev_hub`, `preview_hub`, `custom_*`) with per-HUB layer visibility toggles (`dashboard/schemas.py`, `dashboard/services/stream_media.py`, new `dashboard/static/js/hud_hub_manager.js`), update `#btn-studio-place-hud` -> `"Canvas HUB"` + `"BEV HUB"` / `"Preview HUB"` / `"+ Custom HUB"`, and add a `#live` `"Reposition HUDs"` toggle so dragging BEV PiP / Preview PiP / Canvas HUD never collides with `RoiDrawTagger` and syncs immediately to `#studio`.
   - [ ] **Header Process Monitor Drawer/Modal (`OBS-100`)**: Add `dashboard/services/process_monitor_service.py` + `dashboard/routers/processes.py` + header-accessible Process Monitor Drawer/Modal (`partials/modals/process_monitor_modal.html`, `js/process_monitor.js`), surfacing transcodes (`pid`, `last_progress_at`), batch jobs, DVR rings, and live AI scheduler tiers. Tag `VideoJob.created_by = auth.subject` and allow `Role.VIEW` to spawn/cancel/view only their own user jobs while `Role.ADMIN` sees/manages all core + user processes.

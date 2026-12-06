@@ -80,6 +80,33 @@
           <div class="glass-panel video-library-panel">
             <div class="panel-header">
               <h3>Stored Recordings</h3>
+              <span id="video-library-count" class="video-library-count"></span>
+            </div>
+            <div id="video-library-controls" class="video-library-controls">
+              <input type="search" id="video-filter-search" class="form-control-sm" placeholder="Filter recordings..." aria-label="Filter recordings" />
+              <select id="video-filter-source" class="form-select-sm" aria-label="Filter by source">
+                <option value="all">All Sources</option>
+                <option value="live_capture">Live Recordings</option>
+                <option value="uploaded">Uploaded</option>
+              </select>
+              <select id="video-filter-camera" class="form-select-sm" aria-label="Filter by camera">
+                <option value="all">All Cameras</option>
+              </select>
+              <input type="date" id="video-filter-date" class="form-control-sm" aria-label="Filter by date" title="Filter by recording date" />
+              <select id="video-group-by" class="form-select-sm" aria-label="Group recordings">
+                <option value="transcode_root">Group: Transcode Root</option>
+                <option value="camera">Group: Camera</option>
+                <option value="date">Group: Date</option>
+                <option value="none">Flat List</option>
+              </select>
+              <select id="video-sort-by" class="form-select-sm" aria-label="Sort recordings">
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="name_asc">Name A–Z</option>
+                <option value="size_desc">Largest</option>
+                <option value="duration_desc">Longest</option>
+              </select>
+              <button type="button" id="btn-video-filters-reset" class="btn btn-xs btn-outline" hidden>Reset</button>
             </div>
             <div class="video-recordings-list" id="video-recordings-list">
               <div class="empty-state">Loading video library...</div>
