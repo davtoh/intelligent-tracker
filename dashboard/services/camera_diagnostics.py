@@ -123,6 +123,8 @@ class CameraHealthManager:
             return "Camera hardware index is unavailable or disconnected. Connect the camera and click Retry."
         if error_code == "DEVICE_LOCKED":
             return "Camera hardware is locked by another process. Click 'Release Blocked' or select an available device."
+        if error_code == "PROBE_TIMEOUT":
+            return "Hardware camera probe timed out (DirectShow/MSMF driver lock or high GPU load). Close conflicting camera apps or disable this camera and click Retry."
         if error_code == "RTSP_TIMEOUT":
             return "Network RTSP connection timed out. Verify camera IP, credentials, port 554, and RTSP stream URL."
         if error_code == "NO_FRAMES_DECODED":

@@ -89,29 +89,51 @@ def _resolve_release_target(
     return source
 
 
+def _resolve_probe_target(
+    source: str | int, device_name: Optional[str], active_indices: Optional[set[int]] = None
+) -> tuple[Any, Dict[str, Any]]:
+    """Resolve a diagnostic probe target with bounded hardware timeout."""
+    from intelligent_tracker.camera_probe_guard import is_hardware_camera_source, run_bounded_camera_probe
+    from intelligent_tracker.camera_resolver import CameraPathResolver
+
+    kwargs: Dict[str, Any] = {"device_name": device_name}
+    if active_indices:
+        kwargs["active_indices"] = active_indices
+    if is_hardware_camera_source(source):
+        return run_bounded_camera_probe(
+            CameraPathResolver.resolve_camera_source, source, label=str(device_name or source), **kwargs
+        )
+    return CameraPathResolver.resolve_camera_source(source, **kwargs)
+
+
 def _run_channel_probe(
     source: str | int, device_name: Optional[str], active_indices: Optional[set[int]] = None
 ) -> Dict[str, Any]:
     """Resolve and probe a camera channel synchronously (intended for asyncio.to_thread)."""
-    from intelligent_tracker.camera_resolver import CameraPathResolver
-    kwargs: Dict[str, Any] = {"device_name": device_name}
-    if active_indices:
-        kwargs["active_indices"] = active_indices
-    resolved_source, meta = CameraPathResolver.resolve_camera_source(source, **kwargs)
-    probe_result: Dict[str, Any] = {
-        "original_source": source,
-        "resolved_source": resolved_source,
-        "metadata": meta,
-    }
+    from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
+
+    try:
+        resolved_source, meta = _resolve_probe_target(source, device_name, active_indices)
+    except CameraProbeTimeoutError as exc:
+        return {
+            "original_source": source, "resolved_source": source, "operational": False,
+            "metadata": {"status": "error", "error_code": "PROBE_TIMEOUT", "error": str(exc)},
+        }
+    probe_result: Dict[str, Any] = {"original_source": source, "resolved_source": resolved_source, "metadata": meta}
     if isinstance(resolved_source, int):
-        dev_info = CameraDeviceHandler.probe_device(resolved_source)
-        probe_result["hardware_probe"] = dev_info
-        probe_result["operational"] = bool(dev_info and dev_info.get("valid"))
+        try:
+            dev_info = run_bounded_camera_probe(
+                CameraDeviceHandler.probe_device, resolved_source, label=f"{device_name or source}#{resolved_source}"
+            )
+        except CameraProbeTimeoutError as exc:
+            probe_result["metadata"] = {"status": "error", "error_code": "PROBE_TIMEOUT", "error": str(exc)}
+            probe_result["hardware_probe"], probe_result["operational"] = None, False
+            return probe_result
+        probe_result["hardware_probe"], probe_result["operational"] = dev_info, bool(dev_info and dev_info.get("valid"))
     else:
         from intelligent_tracker.discovery import test_camera_connection
         test_res = test_camera_connection(str(resolved_source))
-        probe_result["network_probe"] = test_res
-        probe_result["operational"] = bool(test_res.get("success"))
+        probe_result["network_probe"], probe_result["operational"] = test_res, bool(test_res.get("success"))
     return probe_result
 
 
