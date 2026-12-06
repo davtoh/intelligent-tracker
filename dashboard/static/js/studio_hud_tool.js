@@ -11,6 +11,17 @@
   const SNAP_THRESHOLD = 0.045;
   let _dragging = false;
   let _previewPos = null;
+  let _activeHubId = 'canvas_hub';
+
+  function setActiveHub(hubId) {
+    _activeHubId = String(hubId || 'canvas_hub');
+    _previewPos = null;
+    return _activeHubId;
+  }
+
+  function getActiveHub() {
+    return _activeHubId;
+  }
 
   function clampNormalized(val) {
     const n = Number(val);
@@ -35,21 +46,27 @@
     return snapToCorner((pt?.x || 0) / w, (pt?.y || 0) / h);
   }
 
-  async function savePosition(cameraId, pos) {
+  async function savePosition(cameraId, pos, hubId) {
     const clean = snapToCorner(pos.x, pos.y);
-    window.CanvasHudOverlay?.setHudPosition?.(cameraId, clean);
-    if (cameraId && typeof fetch === 'function') {
-      try {
-        await fetch(`/api/cameras/${encodeURIComponent(cameraId)}/overlays`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ hud_position: clean }),
-        });
-      } catch (err) {
-        console.warn('Failed to persist hud_position:', err);
+    const targetHub = String(hubId || _activeHubId || 'canvas_hub');
+    if (window.HudHubManager?.saveHubPosition) {
+      await window.HudHubManager.saveHubPosition(cameraId, targetHub, clean);
+    } else {
+      window.CanvasHudOverlay?.setHudPosition?.(cameraId, clean);
+      if (cameraId && typeof fetch === 'function') {
+        try {
+          await fetch(`/api/cameras/${encodeURIComponent(cameraId)}/overlays`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hud_position: clean }),
+          });
+        } catch (err) {
+          console.warn('Failed to persist hud_position:', err);
+        }
       }
     }
-    window.showToast?.('HUD Position Saved', `Placed HUD at (${Math.round(clean.x * 100)}%, ${Math.round(clean.y * 100)}%).`, 'success');
+    const label = window.HudHubManager?.getHub?.(cameraId, targetHub)?.label || 'HUD';
+    window.showToast?.('HUD Position Saved', `Placed ${label} at (${Math.round(clean.x * 100)}%, ${Math.round(clean.y * 100)}%).`, 'success');
     return clean;
   }
 
@@ -65,21 +82,24 @@
     return _previewPos;
   }
 
-  async function onMouseUp(pt, canvas, cameraId) {
+  async function onMouseUp(pt, canvas, cameraId, hubId) {
     if (!_dragging && !_previewPos) return null;
     const finalPos = pt ? pointToNormalized(pt, canvas) : _previewPos;
     _dragging = false;
     _previewPos = finalPos;
-    return savePosition(cameraId, finalPos);
+    return savePosition(cameraId, finalPos, hubId);
   }
 
   function drawPreview(ctx, canvas, cameraId, cursorPt) {
     if (!ctx || !canvas) return;
     const w = canvas.width || 640, h = canvas.height || 480;
+    const hub = window.HudHubManager?.getHub?.(cameraId, _activeHubId);
     const pos = _previewPos
       || (cursorPt ? pointToNormalized(cursorPt, canvas) : null)
+      || (hub ? { x: hub.x, y: hub.y, anchor: hub.anchor } : null)
       || window.CanvasHudOverlay?.getHudPosition?.(cameraId)
       || { x: SNAP_MARGIN, y: SNAP_MARGIN, anchor: 'top-left' };
+    const title = hub?.label || 'Canvas HUD';
 
     const cardW = 180, cardH = 42;
     const px = Math.min(Math.max(4, Math.round(pos.x * w)), Math.max(4, w - cardW - 4));
@@ -96,7 +116,7 @@
     ctx.fillStyle = '#e0f2fe';
     ctx.font = 'bold 11px Inter, sans-serif';
     ctx.textBaseline = 'top';
-    ctx.fillText(`📍 Canvas HUD (${pos.anchor})`, px + 10, py + 8);
+    ctx.fillText(`📍 ${title} (${pos.anchor})`, px + 10, py + 8);
     ctx.fillStyle = '#bae6fd';
     ctx.font = '10px Inter, sans-serif';
     ctx.fillText(`x: ${Math.round(pos.x * 100)}% • y: ${Math.round(pos.y * 100)}%`, px + 10, py + 24);
@@ -104,6 +124,8 @@
   }
 
   window.StudioHudTool = {
+    setActiveHub,
+    getActiveHub,
     clampNormalized,
     snapToCorner,
     pointToNormalized,

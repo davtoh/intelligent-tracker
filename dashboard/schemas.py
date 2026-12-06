@@ -181,6 +181,14 @@ class HudPosition(BaseModel):
     y: float = Field(..., ge=0.0, le=1.0)
     anchor: str = "top-left"
 
+
+from dashboard.schemas_hubs import (  # noqa: E402, F401
+    DEFAULT_HUBS,
+    HubOverlayItem,
+    HubOverlayPatch,
+)
+
+
 class OverlayUpdateRequest(BaseModel):
     bboxes: Optional[bool] = None
     track_ids: Optional[bool] = None
@@ -194,6 +202,7 @@ class OverlayUpdateRequest(BaseModel):
     clutter: Optional[bool] = None
     trails: Optional[bool] = None
     hud_position: Optional[HudPosition] = None
+    hubs: Optional[Dict[str, Optional[HubOverlayPatch]]] = None
 
 
 class JourneyExportRequest(BaseModel):

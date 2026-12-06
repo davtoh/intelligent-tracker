@@ -50,6 +50,8 @@
             </div>
             <!-- Client-Side BEV Minimap PiP -->
             <canvas id="live-bev-pip-canvas" class="live-bev-pip-canvas" width="200" height="200" hidden></canvas>
+            <!-- Draggable HUD Reposition Overlay Layer -->
+            <div id="live-hud-reposition-layer" class="live-hud-reposition-layer" hidden></div>
             <!-- Processing Mode Paused Overlay -->
             <div id="live-paused-overlay" class="live-paused-overlay" hidden>
               <div class="live-paused-card glass-panel">
@@ -97,6 +99,8 @@
             <div class="hud-right">
               <button class="btn btn-sm btn-outline hud-btn" id="btn-live-annotation-mode" data-annotated="false"
                 title="Toggle Interactive Canvas (annotated=false) vs Burned Server Annotations (annotated=true)">🎯 Canvas Boxes</button>
+              <button type="button" class="btn btn-sm btn-outline hud-btn" id="btn-live-reposition-huds" aria-pressed="false"
+                title="Drag and reposition HUD overlays directly on the live feed">✥ Move HUDs</button>
               <button class="btn btn-sm btn-primary hud-btn" id="btn-quick-tag"
                 title="Click-to-Tag detected track directly on feed">
                 🏷️ Click-to-Tag

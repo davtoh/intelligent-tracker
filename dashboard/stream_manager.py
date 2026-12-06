@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 from dashboard.services.base_config_resolver import resolve_base_config_path
 from dashboard.services.stream_subscribers import StreamSubscriberRegistry, StreamSubscriberMixin
 from dashboard.services.frame_overlay import FrameOverlayRenderer
-from dashboard.services.stream_media import StreamMediaMixin
+from dashboard.services.stream_media import StreamMediaMixin, _default_hubs
 from dashboard.services.stream_recording import StreamRecordingController, StreamRecordingMixin
 from dashboard.services.stream_worker import StreamWorker
 from dashboard.services.pipeline_factory import StreamPipelineFactory, load_stream_config
@@ -51,6 +51,7 @@ def _default_overlays() -> Dict[str, Any]:
         "zones": True, "tripwires": True, "heatmap": False, "bev_minimap": False,
         "hud_bar": True, "clutter": True, "trails": False,
         "hud_position": {"x": 0.02, "y": 0.02, "anchor": "top-left"},
+        "hubs": _default_hubs(),
     }
 
 

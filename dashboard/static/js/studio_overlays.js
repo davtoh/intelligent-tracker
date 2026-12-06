@@ -45,11 +45,13 @@
   function syncLiveBevPip(enabled) {
     const pip = document.getElementById('live-bev-pip-canvas');
     if (!pip) return;
+    const camId = resolveLiveTargetCamera();
     const want = enabled === undefined ? Boolean(_getState().overlays?.bev_minimap) : Boolean(enabled);
-    const show = want && !window.LivePlayer?.isBurnedAnnotationMode?.();
+    const hubVisible = window.HudHubManager?.isHubVisible?.(camId, 'bev_hub') !== false;
+    const show = want && hubVisible && !window.LivePlayer?.isBurnedAnnotationMode?.();
     pip.hidden = !show;
     if (!show) return;
-    const camId = resolveLiveTargetCamera();
+    window.HudHubManager?.syncDomHubs?.(camId);
     if (!camId) { window.BEVMinimap?.render(pip, null, [], null, { skipBadge: true }); return; }
     if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true }); return; }
     const state = _getState();
@@ -69,6 +71,7 @@
         const data = await res.json();
         state.overlays = Object.assign(state.overlays || {}, data);
         if (data?.hud_position) window.CanvasHudOverlay?.setHudPosition?.(cameraId, data.hud_position);
+        if (data?.hubs) window.HudHubManager?.setHubs?.(cameraId, data.hubs);
         updateOverlayCheckboxes();
       }
     } catch (err) {

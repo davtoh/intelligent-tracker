@@ -139,6 +139,7 @@
     const getCtxInfo = () => (typeof config.getSourceContext === 'function' ? (config.getSourceContext() || {}) : {});
 
     const onPointerDown = (e) => {
+      if (window.LiveHudReposition?.isActive?.()) return;
       if (e.button != null && e.button !== 0) return;
       state.active = true;
       state.isDragging = false;

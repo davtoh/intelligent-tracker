@@ -23,8 +23,20 @@
                 📐 BEV Quad: All
               </button>
               <button type="button" class="btn btn-sm btn-outline studio-tool-btn" id="btn-studio-place-hud"
-                title="Position Top HUD overlay for Canvas Boxes mode">
-                📍 Place HUD
+                title="Position Canvas HUB overlay for Canvas Boxes mode">
+                📍 Canvas HUB
+              </button>
+              <button type="button" class="btn btn-sm btn-outline studio-tool-btn" id="btn-studio-place-bev-hub"
+                title="Position BEV Minimap PiP HUB overlay">
+                🗺️ BEV HUB
+              </button>
+              <button type="button" class="btn btn-sm btn-outline studio-tool-btn" id="btn-studio-place-preview-hub"
+                title="Position DVR Preview PiP HUB overlay">
+                📺 Preview HUB
+              </button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-studio-add-custom-hub"
+                title="Create a custom Title, Label, or Tag HUB overlay">
+                ＋ Custom HUB
               </button>
               <button class="btn btn-sm btn-outline" id="btn-studio-clear" title="Clear current points and exit mode">
                 ✕ Clear / Reset
@@ -39,6 +51,29 @@
 
           <!-- Shared Studio Overlay Feature Toggles -->
           <div class="studio-overlay-bar" id="studio-overlay-control-bar"></div>
+
+          <!-- Custom HUB Create / Edit Popover -->
+          <div class="studio-custom-hub-popover glass-panel" id="studio-custom-hub-popover" hidden>
+            <input type="hidden" id="studio-custom-hub-id" value="" />
+            <label class="custom-hub-field">Label
+              <input type="text" id="studio-custom-hub-label" class="form-input-sm" maxlength="80" placeholder="e.g. Gate A • Entrance" />
+            </label>
+            <label class="custom-hub-field">Type
+              <select id="studio-custom-hub-type" class="form-select-sm">
+                <option value="title">Title</option>
+                <option value="label" selected>Label</option>
+                <option value="tag">Tag</option>
+              </select>
+            </label>
+            <label class="custom-hub-check">
+              <input type="checkbox" id="studio-custom-hub-visible" checked /> Visible
+            </label>
+            <div class="custom-hub-actions">
+              <button type="button" class="btn btn-xs btn-primary" id="btn-studio-custom-hub-save">Save &amp; Place</button>
+              <button type="button" class="btn btn-xs btn-outline-danger" id="btn-studio-custom-hub-delete" hidden>Delete</button>
+              <button type="button" class="btn btn-xs btn-outline" id="btn-studio-custom-hub-cancel">Cancel</button>
+            </div>
+          </div>
 
           <!-- Studio Status Notification Banner -->
           <div class="studio-status-banner" id="studio-status-banner" style="display: none;">

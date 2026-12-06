@@ -268,7 +268,11 @@
         if (vis.velocity) drawVelocityVector(ctx, track, transform, palette);
       });
     }
-    if (vis.hud_bar && !window.LivePlayer?.isBurnedAnnotationMode?.()) window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
+    if (!window.LivePlayer?.isBurnedAnnotationMode?.()) {
+      const canvasHubOn = window.HudHubManager?.isHubVisible?.(scene.cameraId, 'canvas_hub') !== false;
+      if (vis.hud_bar && canvasHubOn) window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
+      window.HudHubManager?.drawCustomHubs?.(ctx, scene);
+    }
   }
 
   window.UnifiedCanvasOverlay = {
