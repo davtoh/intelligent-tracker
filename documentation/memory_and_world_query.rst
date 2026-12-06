@@ -105,8 +105,8 @@ Scenario Combinations Matrix
      - ``intelligent-tracker ask "Show RSAC violations" --db data/tracker.db --json --limit 10``
    * - Remote Dashboard Query
      - Running Dashboard API
-     - ``--url`` or ``$APP_URL``
-     - ``intelligent-tracker-ctl ask "What is Alice confidence?" --url "$APP_URL"``
+     - ``--url``, ``--token`` / ``--password``
+     - ``intelligent-tracker-ctl ask "What is Alice confidence?" --url "$APP_URL" --token "$IT_AUTH_TOKEN"``
    * - Targeted Filter Query
      - Camera / Zone / Event
      - ``--camera``, ``--zone``, ``--event-type``

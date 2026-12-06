@@ -7,7 +7,12 @@ import sys
 from typing import Any
 import urllib.error
 import urllib.parse
-import urllib.request
+
+from intelligent_tracker.cli.http_client import (
+    CliAuthConfig,
+    CliHttpClient,
+    add_auth_arguments,
+)
 
 
 def add_record_subparser(subparsers: Any) -> None:
@@ -21,8 +26,15 @@ def add_record_subparser(subparsers: Any) -> None:
     rec_p.add_argument("--max-frames", type=int, default=None, help="Auto-stop after N frames")
     rec_p.add_argument("--max-duration", type=float, default=None, help="Auto-stop after N seconds")
     rec_p.add_argument("--raw", action="store_true", help="Record raw frames instead of annotated overlays")
+    rec_p.add_argument(
+        "--no-layers",
+        action="store_true",
+        dest="no_layers",
+        help="Disable sidecar overlay layer recording (record_layers=false)",
+    )
     rec_p.add_argument("--url", dest="sub_url", default=None, help="Override dashboard API URL")
     rec_p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+    add_auth_arguments(rec_p, suppress_default=True)
 
 
 def _resolve_base_url(explicit_url: str | None) -> str:
@@ -38,26 +50,32 @@ def _resolve_base_url(explicit_url: str | None) -> str:
     return candidate.rstrip("/")
 
 
-def _http_record_request(url: str, *, method: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+def _http_record_request(
+    url: str,
+    *,
+    method: str,
+    payload: dict[str, Any] | None = None,
+    auth: CliAuthConfig | None = None,
+) -> dict[str, Any]:
     """Execute HTTP GET/POST request against recording REST endpoint."""
-    headers: dict[str, str] = {}
-    data: bytes | None = None
-    if method != "GET":
-        if payload is not None:
-            data = json.dumps(payload).encode("utf-8")
-            headers["Content-Type"] = "application/json"
-        else:
-            data = b""
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=8.0) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    parsed = urllib.parse.urlsplit(url)
+    base_url = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else url
+    return CliHttpClient(base_url, auth=auth, timeout_s=8.0).request_json(
+        url,
+        method=method,
+        payload=payload,
+        timeout_s=8.0,
+    )
 
 
 def _build_record_request(args: argparse.Namespace) -> tuple[str, str, dict[str, Any] | None]:
     """Build (method, path, optional JSON body) from parsed CLI arguments."""
     cam_id = urllib.parse.quote(str(getattr(args, "camera_opt", None) or args.camera_id), safe="")
     if args.action == "start":
-        body: dict[str, Any] = {"annotated": not bool(getattr(args, "raw", False))}
+        body: dict[str, Any] = {
+            "annotated": not bool(getattr(args, "raw", False)),
+            "record_layers": not bool(getattr(args, "no_layers", False)),
+        }
         for flag, key in (
             ("filename", "filename"),
             ("fps", "fps"),
@@ -82,8 +100,9 @@ def execute_record_args(args: argparse.Namespace, *, fallback_url: str | None = 
         return 2
 
     method, suffix, body = _build_record_request(args)
+    auth = CliAuthConfig.from_args(args)
     try:
-        payload = _http_record_request(f"{base_url}{suffix}", method=method, payload=body)
+        payload = _http_record_request(f"{base_url}{suffix}", method=method, payload=body, auth=auth)
     except (urllib.error.URLError, urllib.error.HTTPError, ValueError, OSError) as exc:
         print(f"[ERROR] Recording request failed: {exc}", file=sys.stderr)
         return 1

@@ -269,14 +269,9 @@
       });
     }
     if (!window.LivePlayer?.isBurnedAnnotationMode?.()) {
-      const canvasHubOn = window.HudHubManager?.isHubVisible?.(scene.cameraId, 'canvas_hub') !== false;
-      if (vis.hud_bar && canvasHubOn) window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
+      if (vis.hud_bar && window.HudHubManager?.isHubVisible?.(scene.cameraId, 'canvas_hub') !== false) window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
       window.HudHubManager?.drawCustomHubs?.(ctx, scene);
     }
   }
-
-  window.UnifiedCanvasOverlay = {
-    PALETTES, DEFAULT_VISIBILITY, computeContainBox, computeCoverBox, syncCanvasDpr, resolveScaleFactors,
-    computeTripwireFlipHandle, drawTrackBox, drawTrackTrail, drawVelocityVector, drawZones, drawTripwires, drawHeatmapLayer, renderScene,
-  };
+  window.UnifiedCanvasOverlay = { PALETTES, DEFAULT_VISIBILITY, computeContainBox, computeCoverBox, syncCanvasDpr, resolveScaleFactors, computeTripwireFlipHandle, drawTrackBox, drawTrackTrail, drawVelocityVector, drawZones, drawTripwires, drawHeatmapLayer, renderScene };
 })();

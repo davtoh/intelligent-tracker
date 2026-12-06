@@ -39,12 +39,12 @@
 
 ---
 
-## Step 4: Multi-HUB/Custom HUB Registry, Draggable `#live` Overlays, Scoped Process Monitor & CLI Auth Parity *(Active)*
-- [ ] **Goal**:
-  - [ ] **Generalized Multi-HUB Registry & Draggable Overlays (`OBS-119`, `OBS-121`, `OBS-122`)**: Generalize `hud_position` into backward-compatible `hubs` (`canvas_hub`, `bev_hub`, `preview_hub`, `custom_*`) with per-HUB layer visibility toggles (`dashboard/schemas.py`, `dashboard/services/stream_media.py`, new `dashboard/static/js/hud_hub_manager.js`), update `#btn-studio-place-hud` -> `"Canvas HUB"` + `"BEV HUB"` / `"Preview HUB"` / `"+ Custom HUB"`, and add a `#live` `"Reposition HUDs"` toggle so dragging BEV PiP / Preview PiP / Canvas HUD never collides with `RoiDrawTagger` and syncs immediately to `#studio`.
-  - [ ] **Header Process Monitor Drawer/Modal (`OBS-100`)**: Add `dashboard/services/process_monitor_service.py` + `dashboard/routers/processes.py` + header-accessible Process Monitor Drawer/Modal (`partials/modals/process_monitor_modal.html`, `js/process_monitor.js`), surfacing transcodes (`pid`, `last_progress_at`), batch jobs, DVR rings, and live AI scheduler tiers. Tag `VideoJob.created_by = auth.subject` and allow `Role.VIEW` to spawn/cancel/view only their own user jobs while `Role.ADMIN` sees/manages all core + user processes.
-  - [ ] **CLI Auth & Layer Parity (`AUD-13`)**: Add cookie/CSRF/bearer token auth flags (`--token`, `--password`, `IT_AUTH_TOKEN`) to `intelligent_tracker/cli/ctl.py`, `ctl_world.py`, `ctl_record.py`, and `ask.py`, plus `--no-layers` on `ctl record start`.
-- [ ] **Verifier**: `diagnose.py tests tests/test_step4_session5_hubs_and_processes.py` + `diagnose.py probe run spa_nine_tab_cdp_probe` + `diagnose.py surface --verify --strict` + `python scripts/mini_ci.py --fast`.
+## Step 4: Multi-HUB/Custom HUB Registry, Draggable `#live` Overlays, Scoped Process Monitor & CLI Auth Parity
+- [x] **Goal**:
+  - [x] **Generalized Multi-HUB Registry & Draggable Overlays (`OBS-119`, `OBS-121`, `OBS-122`)**: Generalize `hud_position` into backward-compatible `hubs` (`canvas_hub`, `bev_hub`, `preview_hub`, `custom_*`) with per-HUB layer visibility toggles (`dashboard/schemas.py`, `dashboard/services/stream_media.py`, new `dashboard/static/js/hud_hub_manager.js`), update `#btn-studio-place-hud` -> `"Canvas HUB"` + `"BEV HUB"` / `"Preview HUB"` / `"+ Custom HUB"`, and add a `#live` `"Reposition HUDs"` toggle so dragging BEV PiP / Preview PiP / Canvas HUD never collides with `RoiDrawTagger` and syncs immediately to `#studio`.
+  - [x] **Header Process Monitor Drawer/Modal (`OBS-100`)**: Add `dashboard/services/process_monitor_service.py` + `dashboard/routers/processes.py` + header-accessible Process Monitor Drawer/Modal (`partials/modals/process_monitor_modal.html`, `js/process_monitor.js`), surfacing transcodes (`pid`, `last_progress_at`), batch jobs, DVR rings, and live AI scheduler tiers. Tag `VideoJob.created_by = auth.subject` and allow `Role.VIEW` to spawn/cancel/view only their own user jobs while `Role.ADMIN` sees/manages all core + user processes.
+  - [x] **CLI Auth & Layer Parity (`AUD-13`)**: Add cookie/CSRF/bearer token auth flags (`--token`, `--password`, `IT_AUTH_TOKEN`) to `intelligent_tracker/cli/ctl.py`, `ctl_world.py`, `ctl_record.py`, and `ask.py`, plus `--no-layers` on `ctl record start`.
+- [x] **Verifier**: `diagnose.py tests tests/test_step4_session5_hubs_and_processes.py` + `diagnose.py probe run spa_nine_tab_cdp_probe` + `diagnose.py surface --verify --strict` + `python scripts/mini_ci.py --fast`.
 
 ---
 

@@ -61,23 +61,23 @@
 
 ---
 
-## Milestone 3: CLI Auth & `--no-layers` Parity (`AUD-13`), Observation Closure, Docs & Final Session 5 Sign-Off *(Active)*
+## Milestone 3: CLI Auth & `--no-layers` Parity (`AUD-13`), Observation Closure, Docs & Final Session 5 Sign-Off
 
-- [ ] **intelligent_tracker/cli/http_client.py**: Create stdlib-only `CliAuthConfig`, `add_auth_arguments` (`--token`/`IT_AUTH_TOKEN`, `--password`/`IT_AUTH_PASSWORD`, `--username`/`IT_AUTH_USERNAME`), and `CliHttpClient` calling `urllib.request.urlopen` directly with Bearer header auth, lazy `POST /api/auth/login` cookie (`it_session`, `it_csrf`) + `X-CSRF-Token` double-submit support, and clear `401`/`403` error hints.
-- [ ] **intelligent_tracker/cli/ctl.py**: Wire global auth arguments and `CliHttpClient` across `ctl.py` (`list`, `stats`, `evict`, `prune`, `history`, `metrics`), `intelligent_tracker/cli/ctl_world.py` (`world`, `models`), `intelligent_tracker/cli/ask.py` (`query_remote_world`), and `intelligent_tracker/cli/ctl_record.py` (`record start|stop|status` plus `--no-layers` sending `record_layers: False`).
-- [ ] **tests/test_step4_session5_cli_auth_and_layers.py**: Add end-to-end `IT_AUTH_MODE=enforce` tests exercising unauthenticated `403` failure, `--password` login + cookie/CSRF mutation flow, `--token`/`IT_AUTH_TOKEN` Hub HMAC bearer flow, and `ctl record start --no-layers` payload parity (`record_layers=False` vs default `True`), while keeping all legacy CLI tests green.
-- [ ] **documentation/deployment.rst**: Update CLI Operator Parity recipes & Scenario Combinations Matrix across `documentation/deployment.rst`, `documentation/vms.rst`, `documentation/memory_and_world_query.rst`, `documentation/enterprise_hub_integration.rst`, and `docs/architecture/CURRENT_ARCHITECTURE.md` (`§13` Step 4 completion summary).
-- [ ] **OBS-100/119/121/122**: Resolve addressed observations via `diagnose.py observations resolve --id <ID> --resolution "..." --commit <sha> --path .` for `OBS-100`, `OBS-119`, `OBS-121`, and `OBS-122`, and verify zero dangling Session 5 observations via `diagnose.py observations list --path .`.
-- [ ] **CHANGELOG.md**: Record milestone completion via `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" changelog add --plan step_4_session5_multi_hub_process_monitor_and_cli_auth --no-commit-hint --title "Add Multi-HUB overlays, scoped Process Monitor, and CLI auth parity"`.
+- [x] **intelligent_tracker/cli/http_client.py**: Create stdlib-only `CliAuthConfig`, `add_auth_arguments` (`--token`/`IT_AUTH_TOKEN`, `--password`/`IT_AUTH_PASSWORD`, `--username`/`IT_AUTH_USERNAME`), and `CliHttpClient` calling `urllib.request.urlopen` directly with Bearer header auth, lazy `POST /api/auth/login` cookie (`it_session`, `it_csrf`) + `X-CSRF-Token` double-submit support, and clear `401`/`403` error hints.
+- [x] **intelligent_tracker/cli/ctl.py**: Wire global auth arguments and `CliHttpClient` across `ctl.py` (`list`, `stats`, `evict`, `prune`, `history`, `metrics`), `intelligent_tracker/cli/ctl_world.py` (`world`, `models`), `intelligent_tracker/cli/ask.py` (`query_remote_world`), and `intelligent_tracker/cli/ctl_record.py` (`record start|stop|status` plus `--no-layers` sending `record_layers: False`).
+- [x] **tests/test_step4_session5_cli_auth_and_layers.py**: Add end-to-end `IT_AUTH_MODE=enforce` tests exercising unauthenticated `403` failure, `--password` login + cookie/CSRF mutation flow, `--token`/`IT_AUTH_TOKEN` Hub HMAC bearer flow, and `ctl record start --no-layers` payload parity (`record_layers=False` vs default `True`), while keeping all legacy CLI tests green.
+- [x] **documentation/deployment.rst**: Update CLI Operator Parity recipes & Scenario Combinations Matrix across `documentation/deployment.rst`, `documentation/vms.rst`, `documentation/memory_and_world_query.rst`, `documentation/enterprise_hub_integration.rst`, and `docs/architecture/CURRENT_ARCHITECTURE.md` (`§13` Step 4 completion summary).
+- [x] **OBS-100/119/121/122**: Resolve addressed observations via `diagnose.py observations resolve --id <ID> --resolution "..." --commit <sha> --path .` for `OBS-100`, `OBS-119`, `OBS-121`, and `OBS-122`, and verify zero dangling Session 5 observations via `diagnose.py observations list --path .`.
+- [x] **CHANGELOG.md**: Record milestone completion via `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" changelog add --plan step_4_session5_multi_hub_process_monitor_and_cli_auth --no-commit-hint --title "Add Multi-HUB overlays, scoped Process Monitor, and CLI auth parity"`.
 
 **Verifier (Final Session 5 Sign-Off)**:
-- `diagnose.py audit --path intelligent_tracker/cli/http_client.py intelligent_tracker/cli/ctl.py intelligent_tracker/cli/ctl_world.py intelligent_tracker/cli/ctl_record.py intelligent_tracker/cli/ask.py --max-lines 350 --max-fn-lines 40`
-- `diagnose.py tests tests/test_step4_session5_cli_auth_and_layers.py tests/test_ctl_record.py tests/test_cli_operator_parity.py tests/test_cli_ask.py tests/test_entrypoints.py`
-- `diagnose.py scan --path intelligent_tracker dashboard scripts tests`
-- `diagnose.py probe run spa_nine_tab_cdp_probe`
-- `diagnose.py surface --verify --strict`
-- `python scripts/mini_ci.py --fast`
-- `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
+- [x] `diagnose.py audit --path intelligent_tracker/cli/http_client.py intelligent_tracker/cli/ctl.py intelligent_tracker/cli/ctl_world.py intelligent_tracker/cli/ctl_record.py intelligent_tracker/cli/ask.py --max-lines 350 --max-fn-lines 40`
+- [x] `diagnose.py tests tests/test_step4_session5_cli_auth_and_layers.py tests/test_ctl_record.py tests/test_cli_operator_parity.py tests/test_cli_ask.py tests/test_entrypoints.py`
+- [x] `diagnose.py scan --path intelligent_tracker dashboard scripts tests`
+- [x] `diagnose.py probe run spa_nine_tab_cdp_probe`
+- [x] `diagnose.py surface --verify --strict`
+- [x] `python scripts/mini_ci.py --fast`
+- [x] `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
 
 ---
 

@@ -48,9 +48,9 @@ def _require_active_job_manager():
     return require_active_job_manager(get_video_job_manager)
 
 
-def _resolve_request_auth(request: Request) -> AuthContext:
+def _resolve_request_auth(request: Optional[Request]) -> AuthContext:
     """Resolve middleware-attached AuthContext with direct-call superuser fallback."""
-    ctx = getattr(request.state, "auth", None)
+    ctx = getattr(getattr(request, "state", None), "auth", None)
     if ctx is not None:
         return ctx
     return AuthContext(
@@ -67,12 +67,12 @@ def _require_job_access(job, auth: AuthContext, action: str = "access") -> None:
 @router.post("/api/videos/{filename}/transcode")
 async def transcode_video(
     filename: str,
-    request: Request,
     target_resolution: Optional[str] = "1080p",
     async_mode: bool = Query(True),
     force: bool = Query(False),
     pool=Depends(get_camera_pool),
     sm=Depends(get_stream_manager),
+    request: Request = None,  # type: ignore[assignment]
 ):
     """Transcodes a video recording (e.g. HEVC/H.265 or AVI) to web-optimized H.264 MP4."""
     auth = _resolve_request_auth(request)
@@ -143,7 +143,6 @@ async def cancel_video_job(job_id: str, request: Request):
 @router.post("/api/videos/{filename}/analyze")
 async def analyze_video(
     filename: str,
-    request: Request,
     sample_rate: int = Query(1, ge=1),
     detector: Optional[str] = Query(None, description="Detector model name (e.g. yolov8, mock)"),
     confidence: Optional[float] = Query(None, ge=0.01, le=1.0, description="Detection confidence threshold"),
@@ -152,6 +151,7 @@ async def analyze_video(
     async_mode: Optional[bool] = Query(None, description="Run analysis asynchronously in background"),
     scenario_camera_id: Optional[str] = Query(None, description="Optional scenario camera ID for spatial zones/tripwires"),
     req: Optional[VideoAnalyzeRequest] = None,
+    request: Request = None,  # type: ignore[assignment]
 ):
     """Run offline occurrence indexer and entity analytics on a video recording."""
     auth = _resolve_request_auth(request)
