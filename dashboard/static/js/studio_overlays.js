@@ -118,9 +118,9 @@
         });
       });
     }
-    document.getElementById('active-camera-select')?.addEventListener('change', (e) => {
-      if (e.target?.value) loadCameraOverlays(e.target.value);
-    });
+    document.getElementById('active-camera-select')?.addEventListener('change', (e) => { if (e.target?.value) loadCameraOverlays(e.target.value); });
+    document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { const v = e.target?.value; if (v && !v.startsWith('video:') && e.target.selectedOptions?.[0]?.parentElement?.label !== 'Recorded Videos') loadCameraOverlays(v); });
+    const initialCam = resolveLiveTargetCamera(); if (initialCam) loadCameraOverlays(initialCam);
   }
 
   function bindDelegatedScenarioActions() {

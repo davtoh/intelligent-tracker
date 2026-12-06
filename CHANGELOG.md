@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026-12-06] fixed: Session 5 Step 1 Milestone 3: DVR [hidden], getPairedH264(), Retry UX, Scan Defects & Full Sign-Off
+- **Type**: fixed
+- **Summary**: Fixed #live-stream-img[hidden] and interactive canvas DVR gating, unwrapped getPairedH264() across navigation/scrubber/jobs, fixed CameraDiagnosticsUI retry reattach & saveCamera() busy/degraded UX, preserved .stream-status-badge, hydrated StudioOverlays, resolved all tactical scan defects, fixed StreamRecordingController _starting/snapshot races, and verified 1478/1478 tests + dvr_concurrency_and_rbac_probe + spa_nine_tab_cdp_probe + Sphinx -W.
+- **Files** (23):
+  - `dashboard/routers/streaming.py`
+  - `dashboard/services/stream_recording.py`
+  - `dashboard/static/camera_manager.js`
+  - `dashboard/static/css/live_dvr.css`
+  - `dashboard/static/js/app_navigation.js`
+  - `dashboard/static/js/camera_diagnostics_ui.js`
+  - `dashboard/static/js/dvr_library_bridge.js`
+  - `dashboard/static/js/dvr_mse_player.js`
+  - ... (+15 more)
+
 ## [2026-12-04] feat: Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording (OBS-125, OBS-126)
 - **Type**: feat
 - **Summary**: Implemented bounded BEV minimap trails and Trails overlay toggles across #live and #videos, and decoupled burned-in MP4 overlays (annotated) from interactive canvas-layer metadata capture (record_layers) on live_capture runs.
@@ -125,17 +139,3 @@
   - `dashboard/static/js/studio_shape_editor.js`
   - `dashboard/static/studio.js`
   - ... (+3 more)
-
-## [2026-11-28] feat: Step 2 M3: Alerts Dwell Window UI, Min-Severity Policy & Promotion Rules CRUD
-- **Type**: feat
-- **Summary**: Added #alerts-filter-min-severity, collapsible #alerts-rules-panel + alert_rules.js controller, ev.summary dwell-window rendering (OBS-033), canonical deduplicated zone facets, hardened alerts_store_probe, Node VM frontend tests, and restored CameraPool <=10 methods budget.
-- **Files** (8):
-  - `dashboard/static/partials/tabs/alerts.html`
-  - `dashboard/static/js/alerts_view.js`
-  - `dashboard/static/js/alerts_admin.js`
-  - `dashboard/static/js/alert_rules.js`
-  - `dashboard/static/index.html`
-  - `dashboard/camera_pool.py`
-  - `.diagnostics/probes/alerts_store_probe.py`
-  - `tests/test_step2_alerts_governance_frontend.py`
-- **Verification**: audit PASS, surface 0 mismatches, alerts_store_probe PASS, mini_ci --fast (1264 tests + Sphinx) PASS

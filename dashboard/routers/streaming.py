@@ -139,19 +139,27 @@ async def _run_ws_receiver(websocket: WebSocket, mgr, role: Role = Role.VIEW) ->
         pass
 
 
+async def _authorize_ws_connection(websocket: WebSocket):
+    """Validate origin/token and RBAC view access; close socket and return None on deny."""
+    allowed, reason = authorize_websocket(websocket)
+    if not allowed:
+        await websocket.close(code=1008, reason=reason)
+        return None
+    auth_ctx = authenticate_websocket_ctx(websocket)
+    if not is_websocket_view_allowed(auth_ctx):
+        await websocket.close(code=1008, reason="Authentication required")
+        return None
+    return auth_ctx
+
+
 @router.websocket("/ws/{camera_id}")
 async def websocket_telemetry_endpoint(websocket: WebSocket, camera_id: str):
     """
     WebSocket endpoint pushing real-time tracking, occupancy, and sighting telemetry.
     Supports client commands (e.g. toggle heatmap, ping).
     """
-    allowed, reason = authorize_websocket(websocket)
-    if not allowed:
-        await websocket.close(code=1008, reason=reason)
-        return
-    auth_ctx = authenticate_websocket_ctx(websocket)
-    if not is_websocket_view_allowed(auth_ctx):
-        await websocket.close(code=1008, reason="Authentication required")
+    auth_ctx = await _authorize_ws_connection(websocket)
+    if auth_ctx is None:
         return
     await websocket.accept()
     mgr = get_active_stream_manager(camera_id, conn=websocket)

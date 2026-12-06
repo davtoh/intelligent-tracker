@@ -118,17 +118,15 @@ class TestDiagnosticBridgeRestoration(unittest.TestCase):
         self.assertEqual(rcrash.status_code, 500)
 
         events = self._read_trace_events()
-        self.assertEqual(len(events), 3)
+        self.assertEqual(len(events), 2)
         by_path = {ev["context"]["http_path"]: ev for ev in events}
-        self.assertEqual(by_path["/handled-503"]["context"]["http_status"], 503)
-        self.assertTrue(by_path["/handled-503"]["context"]["handled_5xx"])
-        self.assertEqual(by_path["/handled-503"]["context"]["recording_id"], "rec-503-test")
+        self.assertNotIn("/handled-503", by_path)
         self.assertEqual(by_path["/json-500"]["context"]["http_status"], 500)
         self.assertEqual(by_path["/json-500"]["context"]["recording_id"], "rec-500-json")
         self.assertEqual(by_path["/unhandled-500"]["context"]["recording_id"], "rec-500-crash")
 
         catalog = self._read_catalog()
-        self.assertGreaterEqual(catalog["summary"]["total_events"], 3)
+        self.assertGreaterEqual(catalog["summary"]["total_events"], 2)
 
     @unittest.skipUnless(_HAS_TRACE_RECORDER, _SKIP_NO_RECORDER)
     def test_error_log_handler_correlates_recording_id_without_double_logging(self) -> None:

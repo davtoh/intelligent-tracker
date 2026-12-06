@@ -171,18 +171,18 @@ class TestStep4ScenarioEditsAndReeval(unittest.TestCase):
         replay_provider = MagicMock()
         fake_pool = SimpleNamespace(_lock=self.db._lock, streams={"cam_01": SimpleNamespace(_cached_replay_provider=replay_provider)})
 
+        from dashboard.dependencies import get_camera_pool, get_db, get_scenario_mgr
+
         app = FastAPI()
         app.include_router(video_jobs_router.router)
+        app.dependency_overrides[get_db] = lambda: self.db
+        app.dependency_overrides[get_scenario_mgr] = lambda: self.sm
+        app.dependency_overrides[get_camera_pool] = lambda: fake_pool
         client = TestClient(app)
-        with (
-            patch("dashboard.routers.video_jobs.get_db", return_value=self.db),
-            patch("dashboard.routers.video_jobs.get_scenario_mgr", return_value=self.sm),
-            patch("dashboard.routers.video_jobs.get_camera_pool", return_value=fake_pool),
-        ):
-            resp = client.post(
-                "/api/videos/re-evaluate-scenarios",
-                json={"video_filename": "clip.mp4", "run_id": saved["run_id"], "scenario_camera_id": "cam_01"},
-            )
+        resp = client.post(
+            "/api/videos/re-evaluate-scenarios",
+            json={"video_filename": "clip.mp4", "run_id": saved["run_id"], "scenario_camera_id": "cam_01"},
+        )
         self.assertEqual(resp.status_code, 200)
         rep = resp.json()["report"]
         self.assertEqual(rep["zone_metrics"]["restricted_z"]["total_entries"], 1)

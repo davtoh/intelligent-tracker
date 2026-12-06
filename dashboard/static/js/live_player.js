@@ -110,7 +110,7 @@
     const badge = document.getElementById('live-stream-status-badge');
     const badgeText = document.getElementById('live-stream-status-text');
     if (!badge || !badgeText) return;
-    badge.className = `status-pill ${status}`;
+    badge.className = `stream-status-badge status-pill ${status}`;
     const labels = { online: 'LIVE', paused: 'PAUSED', offline: 'OFFLINE', reconnecting: 'RECONNECTING...' };
     if (labels[status]) badgeText.textContent = labels[status];
   }

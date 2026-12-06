@@ -125,10 +125,10 @@ class StreamRecordingController:
         with self._lock:
             if (self._writer is not None and self._writer.is_open) or self._starting:
                 raise RuntimeError(f"Camera '{self.camera_id}' is already recording")
-            self._starting = True
             target_dir = output_dir if (output_dir and not self._explicit_output_dir) else self.output_dir
             safe_name = sanitize_recording_filename(self.camera_id, filename)
             out_path = os.path.join(target_dir, safe_name)
+            self._starting = True
         try:
             os.makedirs(target_dir, exist_ok=True)
             writer, dvr_id = create_recording_writer(
@@ -207,6 +207,8 @@ class StreamRecordingController:
         stats = dict(self._live_stats)
         self._recorded_frames, self._live_stats = [], {}
         writer, self._writer = self._writer, None
+        if writer is not None and hasattr(writer, "snapshot"):
+            meta.update(writer.snapshot())
         final_mode = curr_mode or meta.get("processing_mode")
         is_capture_only = final_mode == "capture_only" or meta.get("processing_mode") == "capture_only"
         meta.update({"status": status, "is_recording": False, "stopped_at": time.time(), "processing_mode": final_mode})

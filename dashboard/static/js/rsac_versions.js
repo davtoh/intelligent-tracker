@@ -32,7 +32,7 @@
       ? `<span style="font-size: 11px; color: #06b6d4;">Sim: ${(v.similarity_to_anchor * 100).toFixed(1)}%</span>`
       : '';
     const thumbHtml = v.crop_url
-      ? `<img class="version-thumb" src="${escapeHtml(v.crop_url)}" onerror="this.style.display='none'" alt="v${v.version}" style="width:36px;height:36px;object-fit:cover;border-radius:4px;" />`
+      ? `<img class="version-thumb" src="${escapeHtml(v.crop_url)}" onerror="this.onerror=null;this.src='/static/avatar-placeholder.svg';" alt="v${v.version}" style="width:36px;height:36px;object-fit:cover;border-radius:4px;" />`
       : '';
     const reasonText = v.notes || v.update_reason || v.source || 'Visual Descriptor Snapshot';
     return `

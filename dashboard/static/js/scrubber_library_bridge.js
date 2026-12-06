@@ -213,15 +213,13 @@
   let pendingSeek = null;
   let boundPlayerForSeek = null;
 
+  const resolvePairedFilename = (fn) => { const p = window.VideoLibrary?.getPairedH264?.(fn); return typeof p === 'string' ? p : (p?.convertedFilename || null); };
   function hasPendingSeek(filename) {
     if (!pendingSeek) return false;
     if (!filename) return true;
-    return pendingSeek.filename === filename || window.VideoLibrary?.getPairedH264?.(pendingSeek.filename) === filename;
+    return pendingSeek.filename === filename || resolvePairedFilename(pendingSeek.filename) === filename;
   }
-
-  function clearPendingSeek() {
-    pendingSeek = null;
-  }
+  function clearPendingSeek() { pendingSeek = null; }
 
   function isVideoMetadataReady(videoPlayer) {
     if (!videoPlayer) return false;
@@ -236,7 +234,7 @@
       ? Math.max(0, Math.min(dur, Number(offsetSec) || 0))
       : Math.max(0, Number(offsetSec) || 0);
     try { videoPlayer.pause?.(); } catch (_e) { /* ignore pause errors */ }
-    const btnPlayPause = typeof document !== 'undefined' ? document.getElementById?.('btn-play-pause') : null;
+    const btnPlayPause = typeof document !== 'undefined' ? document.getElementById?.('scrubber-btn-play') : null;
     if (btnPlayPause) btnPlayPause.textContent = '▶ Play';
     videoPlayer.currentTime = target;
     updateTimeline?.(true);
@@ -266,7 +264,7 @@
   function applyPendingSeek(videoPlayer, getCurrentFilename, updateTimeline) {
     if (!pendingSeek || !videoPlayer) return false;
     const current = getCurrentFilename?.();
-    const paired = window.VideoLibrary?.getPairedH264?.(pendingSeek.filename);
+    const paired = resolvePairedFilename(pendingSeek.filename);
     if (current && pendingSeek.filename !== current && paired !== current) return false;
     if (!isVideoMetadataReady(videoPlayer)) return false;
     const req = pendingSeek;
@@ -293,7 +291,7 @@
 
   function handleSeekRequest(e, context = {}) {
     const rawFn = e?.detail?.filename;
-    const fn = window.VideoLibrary?.getPairedH264?.(rawFn) || rawFn;
+    const fn = resolvePairedFilename(rawFn) || rawFn;
     const offsetSec = Math.max(0, Number(e?.detail?.offsetSec) || 0);
     const runId = e?.detail?.runId || '';
     if (!fn) return false;

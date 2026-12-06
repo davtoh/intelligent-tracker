@@ -7,22 +7,22 @@
 
 ---
 
-## Step 1: P0/P1 Runtime, DVR Concurrency, RBAC/DI, Frontend Regressions & Non-Blocking Hardware Watcher (Active)
-- [ ] **Child Plan**: `.TODO/step_1_session5_p0_p1_bugs_rbac_and_hardware_watcher.md` (`--parent session5_concurrency_rbac_dvr_layouts_and_hub_ux_master_roadmap --milestone 1`).
-- [ ] **Goal**: Fix `GET /entities/{id}` `np.ndarray` HTTP 500 (`AUD-01`), DVR lock/disk/remux concurrency (`AUD-02`, `AUD-04`, `AUD-05`, `AUD-12`), `live_capture` 6x–30x sighting/alert inflation (`AUD-03`), full non-`/api/` & WS `toggle_heatmap` RBAC (`AUD-06`), router DI bypasses (`AUD-07`), residual `OBS-097`–`099`/`105`/`TRC-019` recovery & async camera routes (`AUD-08`), `#live-stream-img[hidden]` DVR flex clipping (`AUD-09`), `getPairedH264()` object contract (`AUD-10`), `7` `scan` defects + DOM micro-bugs (`AUD-11`), `350L` budget trims (`_event_formatters.py`, `video_jobs.py`), and non-blocking OS-moniker `hardware_watcher.py` (`OBS-133`).
-- [ ] **Verifier**:
-  - [ ] `diagnose.py audit --path intelligent_tracker dashboard --max-lines 350 --max-fn-lines 40` (zero regressions on touched files; `_event_formatters.py` & `video_jobs.py` under `350L`)
-  - [ ] `diagnose.py tests tests/test_step1_session5_dvr_and_serialization.py tests/test_step1_session5_rbac_di_and_watcher.py tests/test_step1_session5_frontend_contracts.py`
-  - [ ] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
-  - [ ] `diagnose.py probe run spa_nine_tab_cdp_probe`
-  - [ ] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active tactical defects)
-  - [ ] `diagnose.py surface --verify --strict`
-  - [ ] `MPLBACKEND=Agg python -m unittest discover tests` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
-- [ ] **Review Gate**: Fresh reviewer verifies diff, zero expansion of near-cap files (`cameras.py` `348L`, `studio.js` `349L`, `scrubber_library_bridge.js` `349L`, `app.js` `339L`, `live_player.js` `339L`, `video_library.js` `471L`, `studio_overlays.js` `246L`), and all tests/probes before marking Step 1 complete and resolving `OBS-097`/`098`/`099`/`105` & `OBS-133`.
+## Step 1: P0/P1 Runtime, DVR Concurrency, RBAC/DI, Frontend Regressions & Non-Blocking Hardware Watcher
+- [x] **Child Plan**: `.TODO/step_1_session5_p0_p1_bugs_rbac_and_hardware_watcher.md` (`--parent session5_concurrency_rbac_dvr_layouts_and_hub_ux_master_roadmap --milestone 1`).
+- [x] **Goal**: Fix `GET /entities/{id}` `np.ndarray` HTTP 500 (`AUD-01`), DVR lock/disk/remux concurrency (`AUD-02`, `AUD-04`, `AUD-05`, `AUD-12`), `live_capture` 6x–30x sighting/alert inflation (`AUD-03`), full non-`/api/` & WS `toggle_heatmap` RBAC (`AUD-06`), router DI bypasses (`AUD-07`), residual `OBS-097`–`099`/`105`/`TRC-019` recovery & async camera routes (`AUD-08`), `#live-stream-img[hidden]` DVR flex clipping (`AUD-09`), `getPairedH264()` object contract (`AUD-10`), `7` `scan` defects + DOM micro-bugs (`AUD-11`), `350L` budget trims (`_event_formatters.py`, `video_jobs.py`), and non-blocking OS-moniker `hardware_watcher.py` (`OBS-133`).
+- [x] **Verifier**:
+  - [x] `diagnose.py audit --path intelligent_tracker dashboard --max-lines 350 --max-fn-lines 40` (zero regressions on touched files; `_event_formatters.py` & `video_jobs.py` under `350L`)
+  - [x] `diagnose.py tests tests/test_step1_session5_dvr_and_serialization.py tests/test_step1_session5_rbac_di_and_watcher.py tests/test_step1_session5_frontend_contracts.py`
+  - [x] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
+  - [x] `diagnose.py probe run spa_nine_tab_cdp_probe`
+  - [x] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active tactical defects)
+  - [x] `diagnose.py surface --verify --strict`
+  - [x] `MPLBACKEND=Agg python -m unittest discover tests` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
+- [x] **Review Gate**: Fresh reviewer verifies diff, zero expansion of near-cap files (`cameras.py` `348L`, `studio.js` `349L`, `scrubber_library_bridge.js` `349L`, `app.js` `339L`, `live_player.js` `339L`, `video_library.js` `471L`, `studio_overlays.js` `246L`), and all tests/probes before marking Step 1 complete and resolving `OBS-097`/`098`/`099`/`105` & `OBS-133`.
 
 ---
 
-## Step 2: Live DVR PiP/Split/Fullscreen Layouts, Recording HUD, Pause/Studio Jump & Quick UX *(Deferred to Next Turn / Milestone)*
+## Step 2: Live DVR PiP/Split/Fullscreen Layouts, Recording HUD, Pause/Studio Jump & Quick UX *(Active)*
 - [ ] **Goal**:
   - [ ] **Live DVR Layout Switcher (`OBS-115`, `OBS-116`, `OBS-118`)**: Create `dashboard/static/js/live_dvr_layout.js` + extend `dashboard/static/css/live_dvr.css` to default DVR timeshift to **PiP** (DVR main + toggleable Live corner preview) with a compact mode switcher (`Single` | `PiP` | `Side-by-Side`, working cleanly inside `#live-video-card` Fullscreen) and a `"Canvas • RECORDING"` HUD on `#live-dvr-video` when side-by-side (auto-hidden in small PiP).
   - [ ] **DVR Scrubber Controls (`OBS-130`)**: Add `#btn-live-dvr-pause` and `#btn-live-dvr-open-studio` (`CameraRecording.openInVideoStudio(dvr.filename)`) to `#live-dvr-scrubber-bar` (`dashboard/static/partials/tabs/live.html`, `live_dvr_scrubber.js`).

@@ -176,7 +176,8 @@
 
   function navigateToJobVideo(filename, runId = '') {
     if (!filename) return false;
-    const targetFn = window.VideoLibrary?.getPairedH264?.(filename) || filename;
+    const paired = window.VideoLibrary?.getPairedH264?.(filename);
+    const targetFn = (typeof paired === 'string' ? paired : paired?.convertedFilename) || filename;
     if (typeof window.App?.navigate === 'function') {
       const ref = { kind: 'video', videoFilename: targetFn };
       if (runId) ref.runId = String(runId);

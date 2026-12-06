@@ -48,7 +48,7 @@
           showToast(`${label} failed: ${data.detail || 'Error'}`, 'warning');
         }
       } catch (e) {
-        showToast(`Network error: ${e.message}`, 'danger');
+        showToast(`Network error: ${e.message}`, 'error');
       } finally {
         btn.disabled = false;
         btn.textContent = idleLabel;
@@ -100,11 +100,19 @@
     );
   }
 
-  function refreshRecoveredLiveCamera(camId) {
+  async function refreshRecoveredLiveCamera(camId) {
     if (!camId) return;
+    await window.CameraManager?.refreshCameras?.();
     const activeSelect = document.getElementById('active-camera-select');
-    if (activeSelect && activeSelect.value === camId && typeof window.switchCamera === 'function') {
-      window.switchCamera(camId);
+    const isActive = !activeSelect || !activeSelect.value || activeSelect.value === camId;
+    if (isActive) {
+      if (typeof window.App?.switchCamera === 'function') window.App.switchCamera(camId);
+      else if (typeof window.switchCamera === 'function') window.switchCamera(camId);
+      const liveImg = document.getElementById('live-stream-img');
+      if (typeof window.LivePlayer?.attachLiveStream === 'function') {
+        if (window.LivePlayer.attachLiveStream.length <= 2) window.LivePlayer.attachLiveStream(camId, true);
+        else window.LivePlayer.attachLiveStream(liveImg, camId, true);
+      }
     }
     checkActiveCameraHealth();
   }
@@ -130,7 +138,7 @@
       }
       return data;
     } catch (e) {
-      showToast(`Network error: ${e.message}`, 'danger');
+      showToast(`Network error: ${e.message}`, 'error');
       return null;
     } finally {
       if (btn) {
@@ -271,6 +279,7 @@
     closeDiagnosticModal: closeDiagnosticModal,
     checkActiveCameraHealth: checkActiveCameraHealth,
     retryCameraConnection: retryCameraConnection,
+    refreshRecoveredLiveCamera: refreshRecoveredLiveCamera,
   };
 
   document.addEventListener('DOMContentLoaded', init);

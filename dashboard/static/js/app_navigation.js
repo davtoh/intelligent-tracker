@@ -163,7 +163,8 @@
   async function applyVideosRoute(videoFn, sourceRef) {
     await window.VideoScrubber?.loadVideosList?.({ skipAutoLoad: Boolean(videoFn) });
     if (!videoFn) return true;
-    const playableFn = window.VideoLibrary?.getPairedH264?.(videoFn) || videoFn;
+    const paired = window.VideoLibrary?.getPairedH264?.(videoFn);
+    const playableFn = (typeof paired === 'string' ? paired : paired?.convertedFilename) || videoFn;
     const check = await validateSourceAvailability({ kind: 'video', videoFilename: playableFn });
     const player = document.getElementById('scrubber-video-player');
     if (check && !check.avail.available) {

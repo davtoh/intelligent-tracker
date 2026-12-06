@@ -56,7 +56,7 @@
           videoEl.__dvrDurationSec = dur;
         }
         if (typeof videoEl.dispatchEvent === 'function') {
-          try { videoEl.dispatchEvent(typeof Event === 'function' ? new Event('durationchange') : { type: 'durationchange' }); } catch (_) {}
+          try { videoEl.dispatchEvent(typeof Event === 'function' ? new Event('durationchange') : { type: 'durationchange' }); } catch (err) { console.debug('[DvrLibraryBridge] durationchange dispatch skipped:', err); }
         }
         if (typeof options.onPlaylistUpdate === 'function') options.onPlaylistUpdate(parsed);
       },

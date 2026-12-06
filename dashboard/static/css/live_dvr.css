@@ -8,7 +8,8 @@
   background: #050810;
 }
 
-.live-dvr-video[hidden] {
+.live-dvr-video[hidden],
+#live-stream-img[hidden] {
   display: none;
 }
 
