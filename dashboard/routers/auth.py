@@ -11,6 +11,7 @@ from dashboard.services.auth_service import (
     Role,
     SESSION_COOKIE_NAME,
     get_auth_service,
+    normalize_role_value,
     verify_hub_token,
 )
 
@@ -114,4 +115,9 @@ async def auth_hub_exchange(
         raise HTTPException(status_code=401, detail="Invalid or expired Enterprise Hub token")
     role = Role(verified["role"])
     csrf_token = _issue_session_cookies(response, verified["sub"], role, request)
-    return {"status": "ok", "role": role.value, "subject": verified["sub"], "csrf_token": csrf_token}
+    return {
+        "status": "ok",
+        "role": normalize_role_value(role),
+        "subject": verified["sub"],
+        "csrf_token": csrf_token,
+    }

@@ -31,16 +31,16 @@
 
 ---
 
-## Milestone 2: Cross-Module Contracts & Active Runtime Traces (`TRC-*`) *(Active)*
-- [ ] **dashboard/routers/auth.py** & **dashboard/services/auth_service.py**: Normalize `Role` enum/string `.value` handling at L117 and L211 (`DEFECT-064`, `DEFECT-065`).
-- [ ] **dashboard/services/dvr_service.py** & **dashboard/services/recording_dvr_bridge.py**: Expose explicit `dvr_dir` property on `RollingDvrWriter` and `using_fallback` property on `PipelineVideoWriter` (`DEFECT-066`, `DEFECT-067`).
-- [ ] **dashboard/routers/analytics.py** & **dashboard/services/stream_telemetry.py**: Fix `TRC-021` (`GET /api/entities/{id}/ground-truth` `jsonable_encoder` `TypeError`) and `TRC-014` (`NoneType.is_calibrated` guard at `stream_telemetry.py:121`), then resolve verified `TRC-*` entries (`TRC-011`, `TRC-014`, `TRC-016`, `TRC-019`..`TRC-023`).
+## Milestone 2: Cross-Module Contracts & Active Runtime Traces (`TRC-*`)
+- [x] **dashboard/routers/auth.py** & **dashboard/services/auth_service.py**: Normalize `Role` enum/string `.value` handling at L117 and L211 (`DEFECT-064`, `DEFECT-065`).
+- [x] **dashboard/services/dvr_service.py** & **dashboard/services/recording_dvr_bridge.py**: Expose explicit `dvr_dir` property on `RollingDvrWriter` and `using_fallback` property on `PipelineVideoWriter` (`DEFECT-066`, `DEFECT-067`).
+- [x] **dashboard/routers/analytics.py** & **dashboard/services/stream_telemetry.py**: Fix `TRC-021` (`GET /api/entities/{id}/ground-truth` `jsonable_encoder` `TypeError`) and `TRC-014` (`NoneType.is_calibrated` guard at `stream_telemetry.py:121`), then resolve verified `TRC-*` entries (`TRC-011`, `TRC-014`, `TRC-016`, `TRC-019`..`TRC-023`).
 
 **Verification:** `python -m unittest discover -s tests -p "test_*auth*.py"`
 
 ---
 
-## Milestone 3: Test-Suite Catalog Triage & Zero-Defect Strict Gate *(Deferred to Next Turn / Milestone)*
+## Milestone 3: Test-Suite Catalog Triage & Zero-Defect Strict Gate *(Active)*
 - [ ] **tests/test_step4_video_run_repo.py**: Wrap transaction fixture at L106 with explicit cleanup/rollback (`DEFECT-068`).
 - [ ] **tests/**: Reconcile or dismiss test-double dynamic attribute findings (`DEFECT-002`..`DEFECT-063`) and verify zero active defects under `scan --strict`.
 

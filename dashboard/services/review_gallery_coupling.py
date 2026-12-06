@@ -248,7 +248,31 @@ def _serialize_negative_exemplar(neg: dict[str, Any]) -> dict[str, Any]:
         dim = len(emb)
     else:
         dim = int(neg.get("dim") or 0)
-    out = {k: v for k, v in neg.items() if k != "embedding"}
+    out = {
+        k: v
+        for k, v in neg.items()
+        if k not in ("embedding", "feature_vector") and not (hasattr(v, "shape") and hasattr(v, "dtype"))
+    }
+    out["dim"] = dim
+    return out
+
+
+def _serialize_descriptor_version(ver: dict[str, Any]) -> dict[str, Any]:
+    """Serialize a descriptor version row without raw numpy arrays (TRC-021)."""
+    emb = ver.get("embedding")
+    if emb is None:
+        emb = ver.get("feature_vector")
+    if isinstance(emb, np.ndarray):
+        dim = int(emb.size)
+    elif isinstance(emb, (list, tuple)):
+        dim = len(emb)
+    else:
+        dim = int(ver.get("dim") or 0)
+    out = {
+        k: v
+        for k, v in ver.items()
+        if k not in ("embedding", "feature_vector") and not (hasattr(v, "shape") and hasattr(v, "dtype"))
+    }
     out["dim"] = dim
     return out
 
@@ -260,7 +284,8 @@ def get_entity_ground_truth_summary(db: Any, entity_id: int) -> dict[str, Any] |
         return None
     sigs = db.get_signatures(entity_id=entity_id)
     anchors = [_serialize_anchor_signature(s) for s in sigs if s.get("is_anchor")]
-    versions = db.get_descriptor_versions(entity_id) if hasattr(db, "get_descriptor_versions") else []
+    raw_versions = db.get_descriptor_versions(entity_id) if hasattr(db, "get_descriptor_versions") else []
+    versions = [_serialize_descriptor_version(dict(v)) for v in raw_versions]
     raw_negatives = db.get_negative_exemplars(entity_id=entity_id) if hasattr(db, "get_negative_exemplars") else []
     negatives = [_serialize_negative_exemplar(n) for n in raw_negatives]
     all_decisions = db.list_review_decisions(include_undone=True, limit=200) if hasattr(db, "list_review_decisions") else []

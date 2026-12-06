@@ -109,6 +109,36 @@ def _build_manifest_payload(writer: "RollingDvrWriter") -> dict[str, Any]:
     }
 
 
+def _open_dvr_backend(writer: "RollingDvrWriter") -> None:
+    """Launch FFmpeg CMAF/fMP4 ring backend or fall back to PipelineVideoWriter."""
+    if writer._ffmpeg_bin:
+        try:
+            writer.dvr_dir.mkdir(parents=True, exist_ok=True)
+            cmd = build_ffmpeg_hls_cmd(writer._ffmpeg_bin, writer.config)
+            writer._proc = subprocess.Popen(
+                cmd, cwd=str(writer.dvr_dir),
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            writer._stderr_thread = threading.Thread(
+                target=_drain_pipe,
+                args=(writer._proc.stderr,),
+                name=f"dvr-stderr-{writer.config.dvr_id}",
+                daemon=True,
+            )
+            writer._stderr_thread.start()
+            writer._is_open = True
+            return
+        except OSError as exc:
+            logger.warning("RollingDvrWriter falling back to PipelineVideoWriter: %s", exc)
+    writer.using_fallback = True
+    writer._fallback_writer = PipelineVideoWriter(
+        writer.output_path, fps=writer.fps, resolution=(writer.width, writer.height),
+        max_frames=writer.max_frames, max_duration_s=writer.max_duration_s,
+    )
+    writer.codec = writer._fallback_writer.codec
+    writer._is_open = writer._fallback_writer.is_open
+
+
 @dataclass(frozen=True)
 class DvrRingConfig:
     """Configuration for a Rolling CMAF/fMP4 DVR ring buffer."""
@@ -130,7 +160,8 @@ class RollingDvrWriter:
 
     def __init__(self, config: DvrRingConfig) -> None:
         self.config = config
-        self.output_path, self.dvr_dir = Path(config.output_path), Path(config.dvr_dir)
+        self.output_path = Path(config.output_path)
+        self._dvr_dir = Path(config.dvr_dir)
         self.fps = max(1.0, float(config.fps))
         self.width, self.height = max(16, int(config.resolution[0])), max(16, int(config.resolution[1]))
         self.max_frames, self.max_duration_s = config.max_frames, config.max_duration_s
@@ -154,35 +185,12 @@ class RollingDvrWriter:
         self._ffmpeg_bin = (
             shutil.which("ffmpeg") if config.ffmpeg_bin is None else (config.ffmpeg_bin or None)
         )
-        self._open_backend()
+        _open_dvr_backend(self)
 
-    def _open_backend(self) -> None:
-        if self._ffmpeg_bin:
-            try:
-                self.dvr_dir.mkdir(parents=True, exist_ok=True)
-                cmd = build_ffmpeg_hls_cmd(self._ffmpeg_bin, self.config)
-                self._proc = subprocess.Popen(
-                    cmd, cwd=str(self.dvr_dir),
-                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                )
-                self._stderr_thread = threading.Thread(
-                    target=_drain_pipe,
-                    args=(self._proc.stderr,),
-                    name=f"dvr-stderr-{self.config.dvr_id}",
-                    daemon=True,
-                )
-                self._stderr_thread.start()
-                self._is_open = True
-                return
-            except OSError as exc:
-                logger.warning("RollingDvrWriter falling back to PipelineVideoWriter: %s", exc)
-        self.using_fallback = True
-        self._fallback_writer = PipelineVideoWriter(
-            self.output_path, fps=self.fps, resolution=(self.width, self.height),
-            max_frames=self.max_frames, max_duration_s=self.max_duration_s,
-        )
-        self.codec = self._fallback_writer.codec
-        self._is_open = self._fallback_writer.is_open
+    @property
+    def dvr_dir(self) -> Path:
+        """Directory holding the rolling CMAF/fMP4 HLS ring buffer."""
+        return self._dvr_dir
 
     @property
     def is_open(self) -> bool:
