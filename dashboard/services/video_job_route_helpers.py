@@ -1,5 +1,6 @@
 """Transcode and job-manager route helpers extracted from dashboard/routers/video_jobs.py."""
 
+import inspect
 import logging
 import os
 import subprocess
@@ -21,15 +22,43 @@ def require_active_job_manager(job_mgr_getter: Callable[[], Any]) -> Any:
     return job_mgr
 
 
+def _invoke_transcode_async(
+    transcode_service: Any, kwargs: dict[str, Any], proc_holder: dict[str, Any], on_start: Callable[[int], None],
+) -> None:
+    """Invoke transcode_to_h264_async while tolerating narrower legacy mock signatures."""
+    fn = transcode_service.transcode_to_h264_async
+    try:
+        params = inspect.signature(fn).parameters
+        accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if accepts_var_kw or "proc_holder" in params:
+            kwargs["proc_holder"] = proc_holder
+        if accepts_var_kw or "on_process_start" in params:
+            kwargs["on_process_start"] = on_start
+    except (TypeError, ValueError):
+        pass
+    fn(**kwargs)
+
+
 def submit_async_transcode(
     job_mgr: Any, safe_name: str, path: str, output_path: str, output_filename: str,
-    target_resolution: Optional[str], *, transcode_service: Any,
+    target_resolution: Optional[str], *, transcode_service: Any, created_by: str = "system",
 ) -> JSONResponse:
     """Queue an asynchronous H.264 transcode job and return a 202 response."""
-    def _runner(_job, stop_event, progress_cb):
-        transcode_service.transcode_to_h264_async(
-            input_path=path, output_path=output_path, target_resolution=target_resolution,
-            progress_callback=progress_cb, stop_event=stop_event,
+    def _runner(job, stop_event, progress_cb):
+        proc_holder: dict[str, Any] = {}
+
+        def _on_start(pid: int) -> None:
+            if hasattr(job_mgr, "set_job_pid"):
+                job_mgr.set_job_pid(job.job_id, pid)
+
+        _invoke_transcode_async(
+            transcode_service,
+            {
+                "input_path": path, "output_path": output_path, "target_resolution": target_resolution,
+                "progress_callback": progress_cb, "stop_event": stop_event,
+            },
+            proc_holder,
+            _on_start,
         )
         st = os.stat(output_path)
         return {
@@ -39,7 +68,7 @@ def submit_async_transcode(
 
     job = job_mgr.submit_job(
         job_type="transcode", filename=safe_name, runner_fn=_runner,
-        initial_metrics={"output_filename": output_filename},
+        initial_metrics={"output_filename": output_filename}, created_by=created_by,
     )
     return JSONResponse(status_code=202, content={
         "status": "accepted", "job_id": job.job_id, "job": job.to_dict(),

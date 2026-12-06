@@ -7,12 +7,13 @@ import logging
 import os
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from dashboard.dependencies import VIDEOS_DIR, get_camera_pool, get_db, get_scenario_mgr, get_stream_manager
 from dashboard.schemas import VideoAnalyzeRequest
 from dashboard.schemas_scenarios import VideoReevalRequest
+from dashboard.services.auth_service import AuthContext, Role
 from dashboard.services.progressive_stream_store import build_job_stream_response
 from dashboard.services.video_analytics_service import (
     parse_analyze_options,
@@ -47,9 +48,26 @@ def _require_active_job_manager():
     return require_active_job_manager(get_video_job_manager)
 
 
+def _resolve_request_auth(request: Request) -> AuthContext:
+    """Resolve middleware-attached AuthContext with direct-call superuser fallback."""
+    ctx = getattr(request.state, "auth", None)
+    if ctx is not None:
+        return ctx
+    return AuthContext(
+        role=Role.ADMIN, subject="system", auth_method="superuser", auth_mode="superuser", authenticated=True,
+    )
+
+
+def _require_job_access(job, auth: AuthContext, action: str = "access") -> None:
+    """Enforce ADMIN-or-owner authorization on a VideoJob."""
+    if auth.role != Role.ADMIN and getattr(job, "created_by", "system") != auth.subject:
+        raise HTTPException(status_code=403, detail=f"Forbidden: cannot {action} another user's job")
+
+
 @router.post("/api/videos/{filename}/transcode")
 async def transcode_video(
     filename: str,
+    request: Request,
     target_resolution: Optional[str] = "1080p",
     async_mode: bool = Query(True),
     force: bool = Query(False),
@@ -57,6 +75,9 @@ async def transcode_video(
     sm=Depends(get_stream_manager),
 ):
     """Transcodes a video recording (e.g. HEVC/H.265 or AVI) to web-optimized H.264 MP4."""
+    auth = _resolve_request_auth(request)
+    if force and auth.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Admin privileges required to force re-transcode")
     safe_name = os.path.basename(filename)
     path = os.path.join(VIDEOS_DIR, safe_name)
     if not os.path.exists(path):
@@ -71,7 +92,7 @@ async def transcode_video(
         try:
             return submit_async_transcode(
                 job_mgr, safe_name, path, output_path, output_filename, target_resolution,
-                transcode_service=VideoTranscodeService,
+                transcode_service=VideoTranscodeService, created_by=auth.subject,
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -82,32 +103,39 @@ async def transcode_video(
 
 
 @router.get("/api/videos/jobs/{job_id}")
-async def get_video_job(job_id: str):
+async def get_video_job(job_id: str, request: Request):
     """Query status and progress of an asynchronous video processing job."""
+    auth = _resolve_request_auth(request)
     job_mgr = get_video_job_manager()
     job = job_mgr.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    _require_job_access(job, auth, "view")
     return job.to_dict()
 
 
 @router.get("/api/videos/jobs")
 async def list_video_jobs(
+    request: Request,
     filename: Optional[str] = Query(None),
     active_only: bool = Query(False),
 ):
     """List recent and active video processing jobs."""
+    auth = _resolve_request_auth(request)
     job_mgr = get_video_job_manager()
-    return [j.to_dict() for j in job_mgr.list_jobs(filename=filename, active_only=active_only)]
+    owner_filter = None if auth.role == Role.ADMIN else auth.subject
+    return [j.to_dict() for j in job_mgr.list_jobs(filename=filename, active_only=active_only, created_by=owner_filter)]
 
 
 @router.post("/api/videos/jobs/{job_id}/cancel")
-async def cancel_video_job(job_id: str):
+async def cancel_video_job(job_id: str, request: Request):
     """Request early cancellation of a running or pending video job."""
+    auth = _resolve_request_auth(request)
     job_mgr = get_video_job_manager()
     job = job_mgr.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    _require_job_access(job, auth, "cancel")
     job_mgr.cancel_job(job_id, wait_timeout=2.0)
     return {"status": "cancelling", "job_id": job_id}
 
@@ -115,6 +143,7 @@ async def cancel_video_job(job_id: str):
 @router.post("/api/videos/{filename}/analyze")
 async def analyze_video(
     filename: str,
+    request: Request,
     sample_rate: int = Query(1, ge=1),
     detector: Optional[str] = Query(None, description="Detector model name (e.g. yolov8, mock)"),
     confidence: Optional[float] = Query(None, ge=0.01, le=1.0, description="Detection confidence threshold"),
@@ -125,34 +154,26 @@ async def analyze_video(
     req: Optional[VideoAnalyzeRequest] = None,
 ):
     """Run offline occurrence indexer and entity analytics on a video recording."""
+    auth = _resolve_request_auth(request)
     safe_name = os.path.basename(filename)
     path = os.path.join(VIDEOS_DIR, safe_name)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="Video file not found")
-
     opts = parse_analyze_options(sample_rate, detector, confidence, classes, async_mode, req, scenario_camera_id, tracked_categories)
+    opts["created_by"] = auth.subject
     job_mgr = _require_active_job_manager()
     active_job = job_mgr.get_active_job_for_file(safe_name)
     if active_job is not None:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "conflict",
-                "message": f"A {active_job.job_type} job is already active for video '{safe_name}'.",
-                "active_job": active_job.to_dict(),
-            },
-        )
-
+        return JSONResponse(status_code=409, content={
+            "error": "conflict", "active_job": active_job.to_dict(),
+            "message": f"A {active_job.job_type} job is already active for video '{safe_name}'.",
+        })
     if opts["is_async"]:
         try:
             job = submit_async_analytics_job(job_mgr, safe_name, path, opts)
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        return JSONResponse(
-            status_code=202,
-            content={"status": "accepted", "job_id": job.job_id, "job": job.to_dict()},
-        )
-
+        return JSONResponse(status_code=202, content={"status": "accepted", "job_id": job.job_id, "job": job.to_dict()})
     report = await asyncio.to_thread(run_sync_analytics, safe_name, path, opts)
     return {"status": "success", "report": report}
 
@@ -187,13 +208,16 @@ async def clear_video_report_runs(filename: str):
 async def stream_video_job_detections(
     filename: str,
     job_id: str,
+    request: Request,
     since: int = Query(0, ge=0),
 ):
     """Retrieve progressive frame detections while an analytics job is running."""
+    auth = _resolve_request_auth(request)
     safe_name = os.path.basename(filename)
     job = get_video_job_manager().get_job(job_id)
     if not job or not is_same_recording_alias(safe_name, job.filename):
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found for '{safe_name}'")
+    _require_job_access(job, auth, "view")
     return build_job_stream_response(job, safe_name, since=since)
 
 

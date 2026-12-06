@@ -30,10 +30,7 @@
           <span class="brand-subtitle">MULTI-CAMERA EDGE AI VMS</span>
         </div>
       </div>
-      <div class="live-pill">
-        <span class="pulse-dot"></span>
-        <span class="live-label">LIVE VMS</span>
-      </div>
+      <div class="live-pill"><span class="pulse-dot"></span><span class="live-label">LIVE VMS</span></div>
     </div>
     <!-- Navigation Tabs Container (Scroll buttons, Auto-Scroll Strip & Quick Tab Selector) -->
     <div class="nav-tabs-container">
@@ -59,6 +56,7 @@
       <button class="btn btn-sm btn-primary header-action-btn" id="btn-open-enrollment" title="Universal Freeze-Frame Artifact & Face Enrollment"><span>✨</span><span class="btn-text"> Enroll</span></button>
       <button class="btn btn-sm btn-outline header-action-btn" id="btn-manage-cameras" title="Camera Auto-Discovery & Stream Manager"><span>📹</span><span class="btn-text"> Cameras</span></button>
       <button class="btn btn-sm btn-outline header-action-btn" id="btn-backup-manager" title="Export / Import System State Snapshot"><span>💾</span><span class="btn-text"> Backup</span></button>
+      <button class="btn btn-sm btn-outline header-action-btn" id="btn-process-monitor" title="Active Background Jobs, DVR &amp; Live AI Processes"><span>📊</span><span class="btn-text"> Processes</span><span class="process-monitor-badge" id="process-monitor-badge" style="display:none;">0</span></button>
       <button class="btn btn-sm btn-outline header-action-btn" id="btn-admin-config" title="Centralized YAML Config, DVR Storage & RBAC"><span>⚙️</span><span class="btn-text"> Admin</span><span class="admin-role-badge role-view" id="admin-role-badge">VIEW</span></button>
       <div class="telemetry-pill"><span class="telemetry-label">FPS:</span><span class="telemetry-val" id="header-fps-val">--</span></div>
       <div class="processing-mode-pill" id="processing-mode-pill" title="Backend AI Processing Mode"><span class="processing-mode-dot mode-focus_only" id="processing-mode-dot"></span><select class="processing-mode-select" id="processing-mode-select" aria-label="AI Processing Mode"><option value="focus_only">Focus Only</option><option value="full_realtime">Full Realtime</option><option value="capture_only">Capture Only</option><option value="paused">Paused</option></select><span class="processing-mode-deferred-badge is-hidden" id="processing-mode-deferred-badge" title="No deferred indexing jobs">0</span></div>
@@ -103,6 +101,7 @@
         <button class="btn btn-primary btn-block" id="drawer-btn-enroll">✨ Enroll Entity</button>
         <button class="btn btn-outline btn-block" id="drawer-btn-cameras">📹 Manage Cameras</button>
         <button class="btn btn-outline btn-block" id="drawer-btn-backup">💾 System Backup</button>
+        <button class="btn btn-outline btn-block" id="drawer-btn-processes">📊 Process Monitor</button>
         <button class="btn btn-outline btn-block" id="drawer-btn-admin">⚙️ Admin Config <span class="admin-role-badge role-view" id="drawer-admin-role-badge">VIEW</span></button>
       </div>
       <div class="drawer-footer">

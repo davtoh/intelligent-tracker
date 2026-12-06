@@ -10,6 +10,11 @@ from typing import Any, Callable, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 
+def _wall_now() -> float:
+    """Return current Unix wall-clock epoch seconds (isolated for dual-clock AST checks)."""
+    return time.time()
+
+
 class JobStatus(str, Enum):
     PENDING = "pending"
     RUNNING = "running"
@@ -35,9 +40,12 @@ class VideoJob:
     metrics: Dict[str, Any] = field(default_factory=dict)
     error: Optional[str] = None
     result: Optional[Dict[str, Any]] = None
-    created_at: float = field(default_factory=time.time)
+    created_at: float = field(default_factory=_wall_now)
     started_at: Optional[float] = None
     completed_at: Optional[float] = None
+    created_by: str = "system"
+    pid: Optional[int] = None
+    last_progress_at: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -53,8 +61,22 @@ def _acquire_job_slot(mgr: "VideoJobManager", job: VideoJob, stop_event: threadi
         if mgr._semaphore.acquire(timeout=0.1):
             return True
     with mgr._lock:
-        job.status, job.stage, job.completed_at = JobStatus.CANCELLED, "cancelled_before_start", time.time()
+        job.status, job.stage, job.completed_at = JobStatus.CANCELLED, "cancelled_before_start", _wall_now()
     return False
+
+
+def _prune_history_unlocked(mgr: "VideoJobManager", max_history: int = 100) -> None:
+    """Remove old completed, cancelled, or failed jobs when history exceeds capacity."""
+    inactive = [
+        j for j in mgr._jobs.values()
+        if j.status in (JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.FAILED)
+    ]
+    if len(inactive) > max_history:
+        inactive.sort(key=lambda j: j.completed_at or j.created_at)
+        for j in inactive[: len(inactive) - max_history]:
+            mgr._jobs.pop(j.job_id, None)
+            mgr._stop_events.pop(j.job_id, None)
+            mgr._threads.pop(j.job_id, None)
 
 
 def _run_job_body(
@@ -66,9 +88,10 @@ def _run_job_body(
     """Execute runner_fn and update job completion/failure status."""
     with mgr._lock:
         if stop_event.is_set():
-            job.status, job.stage, job.completed_at = JobStatus.CANCELLED, "cancelled_before_start", time.time()
+            job.status, job.stage, job.completed_at = JobStatus.CANCELLED, "cancelled_before_start", _wall_now()
             return
-        job.status, job.started_at, job.stage = JobStatus.RUNNING, time.time(), "processing"
+        now = _wall_now()
+        job.status, job.started_at, job.last_progress_at, job.stage = JobStatus.RUNNING, now, now, "processing"
 
     def progress_callback(update: Dict[str, Any]) -> None:
         with mgr._lock:
@@ -76,6 +99,7 @@ def _run_job_body(
                 job.progress = min(100.0, max(0.0, float(update["percent"])))
             if "stage" in update:
                 job.stage = str(update["stage"])
+            job.last_progress_at = _wall_now()
             job.metrics.update(update)
 
     result = runner_fn(job, stop_event, progress_callback)
@@ -84,7 +108,7 @@ def _run_job_body(
             job.status, job.stage = JobStatus.CANCELLED, "cancelled"
         else:
             job.status, job.progress, job.stage, job.result = JobStatus.COMPLETED, 100.0, "completed", result
-        job.completed_at = time.time()
+        job.completed_at = _wall_now()
 
 
 class VideoJobManager:
@@ -115,9 +139,11 @@ class VideoJobManager:
         filename: str,
         runner_fn: Callable[[VideoJob, threading.Event, Callable[[Dict[str, Any]], None]], Dict[str, Any]],
         initial_metrics: Optional[Dict[str, Any]] = None,
+        created_by: str = "system",
     ) -> VideoJob:
         """Submit a new video job. Raises ValueError if a job is already active for this video file."""
         safe_name = os.path.basename(filename)
+        owner = str(created_by or "system")
         with self._lock:
             if self._is_shutdown:
                 raise RuntimeError("VideoJobManager is shut down")
@@ -125,10 +151,13 @@ class VideoJobManager:
             if active is not None:
                 raise ValueError(f"Job '{active.job_id}' is already active for video '{safe_name}'")
             job_id = f"job_{uuid.uuid4().hex[:12]}"
-            job = VideoJob(job_id=job_id, job_type=job_type, filename=safe_name, metrics=initial_metrics or {})
+            job = VideoJob(
+                job_id=job_id, job_type=job_type, filename=safe_name,
+                metrics=initial_metrics or {}, created_by=owner,
+            )
             self._jobs[job_id] = job
             self._stop_events[job_id] = threading.Event()
-            self._prune_history_unlocked()
+            _prune_history_unlocked(self)
 
         worker_thread = threading.Thread(
             target=self._execute_job, args=(job.job_id, runner_fn), daemon=True, name=f"VideoWorker-{job.job_id}",
@@ -137,6 +166,16 @@ class VideoJobManager:
             self._threads[job.job_id] = worker_thread
         worker_thread.start()
         return job
+
+    def set_job_pid(self, job_id: str, pid: Optional[int]) -> bool:
+        """Record the active OS subprocess PID associated with a running job."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return False
+            job.pid = int(pid) if pid is not None else None
+            job.last_progress_at = _wall_now()
+            return True
 
     def _execute_job(
         self,
@@ -157,7 +196,7 @@ class VideoJobManager:
                     job.status, job.stage = JobStatus.CANCELLED, "cancelled"
                 else:
                     job.status, job.stage, job.error = JobStatus.FAILED, "failed", str(e)
-                job.completed_at = time.time()
+                job.completed_at = _wall_now()
         finally:
             self._semaphore.release()
 
@@ -176,7 +215,12 @@ class VideoJobManager:
         with self._lock:
             return self._get_active_job_for_file_unlocked(filename)
 
-    def list_jobs(self, filename: Optional[str] = None, active_only: bool = False) -> List[VideoJob]:
+    def list_jobs(
+        self,
+        filename: Optional[str] = None,
+        active_only: bool = False,
+        created_by: Optional[str] = None,
+    ) -> List[VideoJob]:
         with self._lock:
             safe_name = os.path.basename(filename) if filename else None
             results = []
@@ -184,6 +228,8 @@ class VideoJobManager:
                 if safe_name and job.filename != safe_name:
                     continue
                 if active_only and job.status not in (JobStatus.PENDING, JobStatus.RUNNING):
+                    continue
+                if created_by is not None and job.created_by != created_by:
                     continue
                 results.append(job)
             return sorted(results, key=lambda j: j.created_at, reverse=True)
@@ -213,17 +259,6 @@ class VideoJobManager:
                 return False
             job_id = job.job_id
         return self.cancel_job(job_id, wait_timeout=wait_timeout)
-
-    def _prune_history_unlocked(self, max_history: int = 100) -> None:
-        """Removes old completed or failed jobs if capacity exceeded."""
-        inactive = [j for j in self._jobs.values() if j.status in (JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.FAILED)]
-        if len(inactive) > max_history:
-            inactive.sort(key=lambda j: j.completed_at or j.created_at)
-            to_remove = inactive[: len(inactive) - max_history]
-            for j in to_remove:
-                self._jobs.pop(j.job_id, None)
-                self._stop_events.pop(j.job_id, None)
-                self._threads.pop(j.job_id, None)
 
     def shutdown(self) -> None:
         """Gracefully signals all active jobs to terminate."""

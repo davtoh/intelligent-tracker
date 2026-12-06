@@ -67,8 +67,7 @@ from dashboard.routers import (
     events_admin_router,
     gallery_health_router,
     learned_classes_router,
-    multiview_router,
-    processing_mode_router,
+    multiview_router, processes_router, processing_mode_router,
     review_router,
     rsac_router,
     scenarios_router,
@@ -271,7 +270,7 @@ def create_app() -> FastAPI:
         auth_router, admin_config_router, system_router, cameras_router, camera_diagnostics_router,
         camera_recording_router, categories_router, categories_and_collision_router, dvr_router,
         events_admin_router, alert_rules_router, gallery_health_router, learned_classes_router,
-        processing_mode_router, multiview_router,
+        processing_mode_router, processes_router, multiview_router,
         streaming_router, scenarios_router, review_router, rsac_router, analytics_router,
         tagging_router, videos_router, topology_router, world_router,
     ):

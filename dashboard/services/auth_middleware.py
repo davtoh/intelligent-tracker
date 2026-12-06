@@ -2,6 +2,7 @@
 
 from http.cookies import SimpleCookie
 import json
+import re
 from typing import Any
 
 from dashboard.services.admin_config_service import get_admin_config_service
@@ -49,6 +50,13 @@ ADMIN_GET_EXACT_PATHS = frozenset({
 
 ADMIN_GET_PREFIXES = ("/api/admin/",)
 
+# Self-scoped user job POST paths permitted for Role.VIEW (ownership enforced in router/service).
+VIEW_SELF_JOB_POST_PATTERNS = (
+    re.compile(r"^/api/videos/[^/]+/(?:transcode|analyze)$"),
+    re.compile(r"^/api/videos/jobs/[^/]+/cancel$"),
+    re.compile(r"^/api/processes/jobs/[^/]+/cancel$"),
+)
+
 
 def _decode_headers(scope: dict[str, Any]) -> dict[str, str]:
     headers: dict[str, str] = {}
@@ -84,6 +92,13 @@ def _is_admin_get_path(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in ADMIN_GET_PREFIXES)
 
 
+def _is_view_allowed_job_mutation(method: str, path: str) -> bool:
+    """Return True for self-scoped job POST paths where Role.VIEW ownership is enforced downstream."""
+    if method != "POST":
+        return False
+    return any(pattern.match(path) for pattern in VIEW_SELF_JOB_POST_PATTERNS)
+
+
 async def _send_json_error(send: Any, status_code: int, payload: dict[str, Any]) -> None:
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     await send({
@@ -114,11 +129,14 @@ def _evaluate_policy(
         return 401, {"detail": ctx.auth_error, "role": ctx.role.value}
     if method in MUTATING_METHODS:
         if ctx.role != Role.ADMIN:
-            return 403, {
-                "detail": "Admin privileges required for mutating operation",
-                "role": ctx.role.value,
-                "auth_mode": ctx.auth_mode,
-            }
+            if not _is_view_allowed_job_mutation(method, path):
+                return 403, {
+                    "detail": "Admin privileges required for mutating operation",
+                    "role": ctx.role.value,
+                    "auth_mode": ctx.auth_mode,
+                }
+            if bool(auth_cfg.get("require_login_for_view", False)) and not ctx.authenticated:
+                return 401, {"detail": "Authentication required for view access"}
         if ctx.auth_method == "session" and not auth_svc.verify_csrf(
             cookies.get(CSRF_COOKIE_NAME), headers.get(CSRF_HEADER_NAME)
         ):

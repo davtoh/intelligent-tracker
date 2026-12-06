@@ -29,6 +29,7 @@ from dashboard.routers.events_admin import router as events_admin_router
 from dashboard.routers.gallery_health import router as gallery_health_router
 from dashboard.routers.learned_classes import router as learned_classes_router
 from dashboard.routers.multiview import router as multiview_router
+from dashboard.routers.processes import router as processes_router
 from dashboard.routers.processing_mode import router as processing_mode_router
 from dashboard.routers.review import router as review_router
 from dashboard.routers.rsac import router as rsac_router
@@ -55,6 +56,7 @@ __all__ = [
     "gallery_health_router",
     "learned_classes_router",
     "multiview_router",
+    "processes_router",
     "processing_mode_router",
     "review_router",
     "rsac_router",
