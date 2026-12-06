@@ -16,10 +16,10 @@
 
 ---
 
-## Phase 2: Harden Load-Flaky Tests *(Active)*
+## Phase 2: Harden Load-Flaky Tests
 
-- [ ] **tests/test_analytics_scheduler.py**: Harden `test_motion_gate_speed_and_first_trigger()` against CPU contention under full-suite runs (observed `6.7058ms` vs `5.0ms` threshold).
-- [ ] **tests/test_cross_platform_pipeline_hardening.py**: Harden `test_stream_worker_survives_transient_exceptions_and_recovers()` against full-suite timing/singleton contention (observed `'error' != 'online'`; passes in isolation).
+- [x] **tests/test_analytics_scheduler.py**: Harden `test_motion_gate_speed_and_first_trigger()` against CPU contention under full-suite runs (observed `6.7058ms` vs `5.0ms` threshold).
+- [x] **tests/test_cross_platform_pipeline_hardening.py**: Harden `test_stream_worker_survives_transient_exceptions_and_recovers()` against full-suite timing/singleton contention (observed `'error' != 'online'`; passes in isolation).
 
 ---
 
