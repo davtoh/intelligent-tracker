@@ -37,12 +37,17 @@
 
           <!-- Single Camera Focused Container (1x1 mode) -->
           <div class="video-container" id="video-wrapper">
-            <!-- MJPEG Video Stream (un-burned; overlays rendered client-side on #interactive-canvas) -->
-            <img id="live-stream-img" alt="Live Camera Stream" />
-            <!-- Rolling CMAF/fMP4 DVR Timeshift Player (shown when scrubbing past frames) -->
-            <video id="live-dvr-video" class="live-dvr-video" playsinline muted hidden></video>
-            <!-- Transparent Overlay Canvas for Interactive Click-to-Tag -->
-            <canvas id="interactive-canvas"></canvas>
+            <div class="live-dvr-pane live-dvr-pane-live" id="live-stream-pane">
+              <!-- MJPEG Video Stream (un-burned; overlays rendered client-side on #interactive-canvas) -->
+              <img id="live-stream-img" alt="Live Camera Stream" />
+              <!-- Transparent Overlay Canvas for Interactive Click-to-Tag -->
+              <canvas id="interactive-canvas"></canvas>
+            </div>
+            <div class="live-dvr-pane live-dvr-pane-dvr" id="live-dvr-pane" hidden>
+              <!-- Rolling CMAF/fMP4 DVR Timeshift Player (shown when scrubbing past frames) -->
+              <video id="live-dvr-video" class="live-dvr-video" playsinline muted hidden></video>
+              <div id="live-dvr-hud-badge" class="live-dvr-hud-badge" hidden>Canvas • RECORDING</div>
+            </div>
             <!-- Client-Side BEV Minimap PiP -->
             <canvas id="live-bev-pip-canvas" class="live-bev-pip-canvas" width="200" height="200" hidden></canvas>
             <!-- Processing Mode Paused Overlay -->
@@ -109,8 +114,17 @@
           <!-- Unified Live Video Seek & Rolling DVR Timeshift Scrubber (OBS-062, OBS-063) -->
           <div id="live-dvr-scrubber-bar" class="live-dvr-scrubber-bar glass-panel" hidden>
             <span id="live-dvr-mode-badge" class="live-dvr-badge is-video">VIDEO SEEK</span>
+            <button type="button" id="btn-live-dvr-pause" class="btn btn-xs btn-outline live-dvr-ctrl-btn" hidden aria-pressed="false" title="Pause / resume DVR playback">⏸ Pause</button>
             <input type="range" id="live-dvr-slider" class="live-dvr-slider" min="0" max="100" step="0.1" value="100" aria-label="Live timeline scrubber" />
             <span id="live-dvr-time-label" class="live-dvr-time-label">00:00 / 00:00</span>
+            <div id="live-dvr-layout-switcher" class="live-dvr-layout-switcher" hidden role="group" aria-label="DVR viewport layout">
+              <button type="button" class="btn btn-xs btn-outline live-dvr-mode-btn" data-dvr-mode="single" title="Single DVR viewport">Single</button>
+              <button type="button" class="btn btn-xs btn-outline live-dvr-mode-btn active" data-dvr-mode="pip" title="Picture-in-Picture (DVR + Live preview)">PiP</button>
+              <button type="button" class="btn btn-xs btn-outline live-dvr-mode-btn" data-dvr-mode="split" title="Side-by-Side Live and Recording">Split</button>
+              <button type="button" id="btn-live-dvr-swap" class="btn btn-xs btn-outline live-dvr-ctrl-btn" title="Swap Live and Recording viewports">⇄ Swap</button>
+              <button type="button" id="btn-live-dvr-preview-toggle" class="btn btn-xs btn-outline live-dvr-ctrl-btn" aria-pressed="true" title="Show or hide corner PiP preview">👁 Preview</button>
+            </div>
+            <button type="button" id="btn-live-dvr-open-studio" class="btn btn-xs btn-outline live-dvr-ctrl-btn" hidden title="Open active recording in Video Studio while recording continues">🎬 Studio</button>
             <button type="button" id="btn-live-dvr-jump-live" class="btn btn-xs btn-outline live-dvr-jump-btn is-at-live" hidden title="Return to live edge">● LIVE</button>
           </div>
 

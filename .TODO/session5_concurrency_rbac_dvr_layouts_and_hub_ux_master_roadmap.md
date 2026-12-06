@@ -22,16 +22,16 @@
 
 ---
 
-## Step 2: Live DVR PiP/Split/Fullscreen Layouts, Recording HUD, Pause/Studio Jump & Quick UX *(Active)*
-- [ ] **Goal**:
-  - [ ] **Live DVR Layout Switcher (`OBS-115`, `OBS-116`, `OBS-118`)**: Create `dashboard/static/js/live_dvr_layout.js` + extend `dashboard/static/css/live_dvr.css` to default DVR timeshift to **PiP** (DVR main + toggleable Live corner preview) with a compact mode switcher (`Single` | `PiP` | `Side-by-Side`, working cleanly inside `#live-video-card` Fullscreen) and a `"Canvas • RECORDING"` HUD on `#live-dvr-video` when side-by-side (auto-hidden in small PiP).
-  - [ ] **DVR Scrubber Controls (`OBS-130`)**: Add `#btn-live-dvr-pause` and `#btn-live-dvr-open-studio` (`CameraRecording.openInVideoStudio(dvr.filename)`) to `#live-dvr-scrubber-bar` (`dashboard/static/partials/tabs/live.html`, `live_dvr_scrubber.js`).
-  - [ ] **Studio & Live Quick UX (`OBS-108`, `OBS-104`)**: Click active draw tool button again or press `ESC` (outside modals) to cancel Studio drawing mode (`studio_shape_editor.js` / helper); add quick-edit camera pencil action inside `#video-stream-title` truncation popover (`text_truncation_manager.js` / `live_title_quick_edit.js` calling `CameraManager.editCamera()`).
-- [ ] **Verifier**: `diagnose.py tests tests/test_step2_session5_live_dvr_layouts.py` + `diagnose.py probe run spa_nine_tab_cdp_probe` + `diagnose.py surface --verify --strict`.
+## Step 2: Live DVR PiP/Split/Fullscreen Layouts, Recording HUD, Pause/Studio Jump & Quick UX
+- [x] **Goal**:
+  - [x] **Live DVR Layout Switcher (`OBS-115`, `OBS-116`, `OBS-118`)**: Create `dashboard/static/js/live_dvr_layout.js` + extend `dashboard/static/css/live_dvr.css` to default DVR timeshift to **PiP** (DVR main + toggleable Live corner preview) with a compact mode switcher (`Single` | `PiP` | `Side-by-Side`, working cleanly inside `#live-video-card` Fullscreen) and a `"Canvas • RECORDING"` HUD on `#live-dvr-video` when side-by-side (auto-hidden in small PiP).
+  - [x] **DVR Scrubber Controls (`OBS-130`)**: Add `#btn-live-dvr-pause` and `#btn-live-dvr-open-studio` (`CameraRecording.openInVideoStudio(dvr.filename)`) to `#live-dvr-scrubber-bar` (`dashboard/static/partials/tabs/live.html`, `live_dvr_scrubber.js`).
+  - [x] **Studio & Live Quick UX (`OBS-108`, `OBS-104`)**: Click active draw tool button again or press `ESC` (outside modals) to cancel Studio drawing mode (`studio_shape_editor.js` / helper); add quick-edit camera pencil action inside `#video-stream-title` truncation popover (`text_truncation_manager.js` / `live_title_quick_edit.js` calling `CameraManager.editCamera()`).
+- [x] **Verifier**: `diagnose.py tests tests/test_step2_session5_live_dvr_layouts.py` + `diagnose.py probe run spa_nine_tab_cdp_probe` + `diagnose.py surface --verify --strict`.
 
 ---
 
-## Step 3: Video Library Metadata Enrichment, Filters/Grouping/Sort & Event Marker Timeline *(Deferred to Next Turn / Milestone)*
+## Step 3: Video Library Metadata Enrichment, Filters/Grouping/Sort & Event Marker Timeline *(Active)*
 - [ ] **Goal**:
   - [ ] **Library Metadata, Filters, Grouping & Sort (`OBS-128`)**: Enrich `GET /api/videos` (`dashboard/routers/videos.py` + new `dashboard/services/video_library_metadata.py`) with `camera_id`, `source_type` (`live_capture` vs `uploaded`), `transcode_root`, and `has_analytics`; add compact filter/group/sort controls in `dashboard/static/partials/tabs/videos.html` + new `dashboard/static/js/video_library_filters.js` (leaving `video_library.js` `471L` & `scrubber_library_bridge.js` `349L` unexpanded).
   - [ ] **Layer-Filtered Event Marker Timeline (`OBS-129`)**: Create `dashboard/static/js/scrubber_timeline_markers.js` (and optional combined run timeline helper) subscribing to `OverlayLayers` & `ScrubberOverlay.getFeatureVisibility()` to render layer-colored detection/crossing/alarm markers along `#scrubber-timeline-slider` with floating `.scrubber-marker-popover` hover bubbles (`WallClock` local time, entity/class, confidence) and 1-click seek.

@@ -115,6 +115,31 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--cyan);
+  margin-right: auto;
+}
+
+.truncate-popover-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.truncate-popover-edit-btn:hover {
+  background: #38bdf8;
+  color: #0f172a;
+}
+
+.truncate-popover-edit-btn[hidden] {
+  display: none;
 }
 
 .truncate-popover-copy-btn {

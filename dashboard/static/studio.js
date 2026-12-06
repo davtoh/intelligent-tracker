@@ -278,10 +278,10 @@
   }
 
   function bindStudioUI() {
-    document.getElementById('btn-mode-draw-zone')?.addEventListener('click', () => setStudioMode('draw_zone'));
-    document.getElementById('btn-mode-draw-tripwire')?.addEventListener('click', () => setStudioMode('draw_tripwire'));
-    document.getElementById('btn-mode-homography')?.addEventListener('click', () => setStudioMode('calibrate_homography'));
-    document.getElementById('btn-studio-place-hud')?.addEventListener('click', () => setStudioMode('place_hud'));
+    document.getElementById('btn-mode-draw-zone')?.addEventListener('click', () => setStudioMode(studioState.mode === 'draw_zone' ? 'idle' : 'draw_zone'));
+    document.getElementById('btn-mode-draw-tripwire')?.addEventListener('click', () => setStudioMode(studioState.mode === 'draw_tripwire' ? 'idle' : 'draw_tripwire'));
+    document.getElementById('btn-mode-homography')?.addEventListener('click', () => setStudioMode(studioState.mode === 'calibrate_homography' ? 'idle' : 'calibrate_homography'));
+    document.getElementById('btn-studio-place-hud')?.addEventListener('click', () => setStudioMode(studioState.mode === 'place_hud' ? 'idle' : 'place_hud'));
     document.getElementById('btn-studio-bev-quad-toggle')?.addEventListener('click', () => {
       setBevQuadMode(BEV_QUAD_MODES[(BEV_QUAD_MODES.indexOf(studioState.bevQuadMode) + 1) % BEV_QUAD_MODES.length]);
     });
