@@ -118,7 +118,7 @@ class CameraProbeGuard:
         def _worker() -> None:
             try:
                 outcome["value"] = fn(*args, **kwargs)
-            except BaseException as exc:  # noqa: BLE001
+            except Exception as exc:
                 outcome["error"] = exc
             finally:
                 done.set()

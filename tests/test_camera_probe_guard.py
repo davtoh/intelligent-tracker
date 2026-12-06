@@ -4,7 +4,7 @@
 
 import threading
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.services.camera_source_bootstrap import bootstrap_camera_stream, probe_source_readiness
@@ -90,14 +90,17 @@ class TestCameraProbeGuard(unittest.TestCase):
         coordinator = MagicMock()
         coordinator.streams = {}
         coordinator.world_graph = None
-        mgr = bootstrap_camera_stream(
-            coordinator,
-            "usb_timeout_test",
-            {"name": "USB Camera 2", "source": "real", "enabled": True},
-            start=False,
-            resolver=resolver,
-        )
+        with patch("dashboard.services.camera_source_bootstrap.capture_runtime_exception") as mock_cap:
+            mgr = bootstrap_camera_stream(
+                coordinator,
+                "usb_timeout_test",
+                {"name": "USB Camera 2", "source": "real", "enabled": True},
+                start=False,
+                resolver=resolver,
+            )
         self.assertIsNone(mgr)
+        mock_cap.assert_called_once()
+        self.assertIsInstance(mock_cap.call_args.args[0], CameraProbeTimeoutError)
         report = CameraHealthManager().get_health("usb_timeout_test")
         self.assertEqual(report.status, "error")
         self.assertEqual(report.error_code, "PROBE_TIMEOUT")

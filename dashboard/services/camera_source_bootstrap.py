@@ -139,6 +139,10 @@ def _record_probe_error(
             enabled=enabled, extra={"status": "offline", "error_code": err_code},
         ))
     if err_code == "PROBE_TIMEOUT":
+        capture_runtime_exception(
+            CameraProbeTimeoutError(err_msg),
+            context={"camera_id": camera_id, "source": str(raw_source), "error_code": err_code},
+        )
         logger.error("Camera stream [%s] '%s' probe timed out — marked offline: %s", camera_id, name, err_msg)
     else:
         logger.warning("Camera stream [%s] '%s' registered offline (%s): %s", camera_id, name, err_code, raw_source)
