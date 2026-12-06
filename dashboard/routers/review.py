@@ -134,12 +134,12 @@ async def bulk_dismiss_review_queue(
     req: BulkDismissRequest | None = Body(default=None),
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Bulk-dismiss review queue candidates with negative-exemplar & confidence coupling."""
     from dashboard.services.review_gallery_coupling import bulk_dismiss_with_coupling
 
     payload = req or BulkDismissRequest()
-    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         bulk_dismiss_with_coupling,
         db, al_mgr,
@@ -172,9 +172,9 @@ async def undo_review_decision_endpoint(
     req: ReviewUndoRequest | None = Body(default=None),
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Undo a specific ``review_decisions`` record by ID."""
-    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         undo_review_decision, db, decision_id=decision_id,
         confidence_engine=_resolve_confidence_engine(al_mgr, pool),
@@ -188,12 +188,11 @@ async def undo_review_decision_endpoint(
 @router.post("/api/review/report-wrong")
 async def report_wrong_sighting_endpoint(
     req: ReportWrongSightingRequest,
-    request: Request,
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Flag a false-positive sighting from ``#timeline`` into the review queue."""
-    pool = get_camera_pool(request)
     return await asyncio.to_thread(
         report_wrong_sighting,
         db,
@@ -231,9 +230,9 @@ async def confirm_review_item(
     req: ReviewConfirmRequest | None = Body(default=None),
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Confirm a review item, record audit decision, reload galleries, and sync runs."""
-    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="confirm", item_id=item_id,
         request=request, reload_galleries=reload_all_galleries, pool=pool,
@@ -251,9 +250,9 @@ async def reassign_review_item(
     request: Request,
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Reassign a review item to another entity and sync matching ``video_runs``."""
-    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="reassign", item_id=item_id,
         request=request, reload_galleries=reload_all_galleries, pool=pool,
@@ -271,12 +270,12 @@ async def enroll_new_review_item(
     request: Request,
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Enroll a review item as a new entity and sync matching ``video_runs``."""
     cat = await asyncio.to_thread(
         lambda: ensure_known_category(resolve_rsac_for_request(request, db=db), req.category)
     )
-    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="enroll_new", item_id=item_id,
         request=request, reload_galleries=reload_all_galleries, pool=pool,
@@ -294,9 +293,9 @@ async def dismiss_review_item(
     req: ReviewDismissRequest | None = Body(default=None),
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Dismiss a review item, record audit decision, and return sync metadata."""
-    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         execute_review_action_with_audit, db, al_mgr, action="dismiss", item_id=item_id,
         request=request, reload_galleries=reload_all_galleries, pool=pool,
@@ -314,9 +313,9 @@ async def undo_review_item(
     req: ReviewUndoRequest | None = Body(default=None),
     al_mgr: ActiveLearningManager = Depends(get_active_learning_mgr),
     db: TrackerDB = Depends(get_db),
+    pool: Any = Depends(get_camera_pool),
 ) -> dict[str, Any]:
     """Undo the latest active decision for a review queue item."""
-    pool = get_camera_pool(request)
     res = await asyncio.to_thread(
         undo_review_decision, db, review_id=item_id,
         confidence_engine=_resolve_confidence_engine(al_mgr, pool),

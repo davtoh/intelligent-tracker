@@ -3,7 +3,7 @@
 import asyncio
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -39,9 +39,11 @@ class ClearEventsRequest(BaseModel):
 
 
 @router.get("/api/events/facets")
-async def get_events_facets_route(request: Request, db: TrackerDB = Depends(get_db)):
+async def get_events_facets_route(
+    db: TrackerDB = Depends(get_db),
+    pool=Depends(get_camera_pool),
+):
     """Return distinct filter facets for the #alerts tab."""
-    pool = get_camera_pool(conn=request)
     return await asyncio.to_thread(get_event_facets, db, pool)
 
 

@@ -240,12 +240,12 @@ async def delete_entity(
     entity_id: int,
     request: Request,
     db: TrackerDB = Depends(get_db),
+    pool=Depends(get_camera_pool),
 ):
     """Remove entity and its signatures from the gallery."""
     if db is None:
         raise HTTPException(status_code=503, detail="Database unavailable")
     mgr = get_active_stream_manager(conn=request)
-    pool = get_camera_pool(conn=request)
     return await asyncio.to_thread(_delete_entity_sync, db, mgr, entity_id, pool)
 
 
@@ -288,12 +288,14 @@ async def query_sightings(
 
 
 @router.get("/sightings/sources")
-async def list_sighting_sources(request: Request, db: TrackerDB = Depends(get_db)):
+async def list_sighting_sources(
+    db: TrackerDB = Depends(get_db),
+    pool=Depends(get_camera_pool),
+):
     """List distinct sighting sources merged with known cameras and videos."""
-    from dashboard.dependencies import VIDEOS_DIR, get_camera_pool
+    from dashboard.dependencies import VIDEOS_DIR
     from dashboard.services.analytics_query_service import list_all_sighting_sources
 
-    pool = get_camera_pool(conn=request)
     return await asyncio.to_thread(list_all_sighting_sources, db, pool=pool, videos_dir=VIDEOS_DIR)
 
 
