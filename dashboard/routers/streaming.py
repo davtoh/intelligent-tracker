@@ -19,6 +19,11 @@ from dashboard.dependencies import (
     get_shutdown_event,
     is_shutting_down,
 )
+from dashboard.services.auth_middleware import (
+    authenticate_websocket_ctx,
+    is_websocket_view_allowed,
+)
+from dashboard.services.auth_service import Role
 from dashboard.services.security_config import authorize_websocket
 
 logger = logging.getLogger("intelligent_tracker.dashboard.routers.streaming")
@@ -112,13 +117,20 @@ async def _run_ws_sender(websocket: WebSocket, queue: asyncio.Queue) -> None:
         pass
 
 
-async def _run_ws_receiver(websocket: WebSocket, mgr) -> None:
+async def _run_ws_receiver(websocket: WebSocket, mgr, role: Role = Role.VIEW) -> None:
     """Handle incoming client commands (e.g. heatmap toggles, pings)."""
     try:
         while True:
             msg = await websocket.receive_json()
             action = msg.get("action")
             if action == "toggle_heatmap":
+                if role != Role.ADMIN:
+                    await websocket.send_json({
+                        "type": "error",
+                        "detail": "Admin privileges required",
+                        "action": action,
+                    })
+                    continue
                 res = mgr.toggle_heatmap()
                 await websocket.send_json({"type": "heatmap_state", "enabled": res})
             elif action == "ping":
@@ -137,6 +149,10 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, camera_id: str):
     if not allowed:
         await websocket.close(code=1008, reason=reason)
         return
+    auth_ctx = authenticate_websocket_ctx(websocket)
+    if not is_websocket_view_allowed(auth_ctx):
+        await websocket.close(code=1008, reason="Authentication required")
+        return
     await websocket.accept()
     mgr = get_active_stream_manager(camera_id, conn=websocket)
     if not mgr:
@@ -154,7 +170,7 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, camera_id: str):
     mgr.register_ws_subscriber(sync_listener)
 
     sender = asyncio.create_task(_run_ws_sender(websocket, queue))
-    receiver = asyncio.create_task(_run_ws_receiver(websocket, mgr))
+    receiver = asyncio.create_task(_run_ws_receiver(websocket, mgr, auth_ctx.role))
     shutdown_evt = get_shutdown_event()
     shutdown_task = asyncio.create_task(shutdown_evt.wait())
 

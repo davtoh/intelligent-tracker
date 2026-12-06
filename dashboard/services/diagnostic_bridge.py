@@ -237,7 +237,8 @@ class DiagnosticTraceMiddleware:
             ctx = self._build_context(scope, recording_id, status_code=500)
             self._record_failure(exc, ctx, is_ws=False)
             raise
-        if response_status >= 500:
+        # 503 is the handled "stream/camera offline" contract, not a crash (AUD-12).
+        if response_status >= 500 and response_status != 503:
             ctx = self._build_context(scope, recording_id, status_code=response_status, handled_5xx=True)
             err = RuntimeError(f"HTTP {response_status} response on {ctx['http_method']} {ctx['http_path']}")
             capture_runtime_exception(err, context=ctx, workspace_root=self.workspace_root)

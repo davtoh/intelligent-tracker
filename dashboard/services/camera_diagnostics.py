@@ -189,6 +189,18 @@ def _pool_stream_matches(
     return False
 
 
+def _telemetry_resolution(tel: Dict[str, Any]) -> tuple[int, int]:
+    """Read ``source_resolution`` (``WxH`` string or pair) before width/height fallbacks (OBS-098)."""
+    src = tel.get("source_resolution")
+    if isinstance(src, str):
+        w_s, _, h_s = src.lower().partition("x")
+        if w_s.strip().isdigit() and h_s.strip().isdigit():
+            return int(w_s), int(h_s)
+    elif isinstance(src, (list, tuple)) and len(src) == 2 and all(isinstance(v, (int, float)) for v in src):
+        return int(src[0]), int(src[1])
+    return int(tel.get("width") or 640), int(tel.get("height") or 480)
+
+
 def _find_active_pool_snapshot(
     pool: Any, target_source: Union[str, int], *,
     requested_source: Optional[Union[str, int]] = None, device_name: Optional[str] = None,
@@ -216,7 +228,7 @@ def _find_active_pool_snapshot(
         if not jpeg_bytes:
             return {"success": False, "in_use": True, "error_code": "DEVICE_IN_USE", "error": f"Camera is already in use by channel '{cam_id}' (initializing or hibernating)", "source": str(target_source), "resolved_source": str(target_source), "active_stream_id": cam_id, "device_name": resolved_dev}
         tel = stream_mgr.get_latest_telemetry()
-        w, h = tel.get("width") or 640, tel.get("height") or 480
+        w, h = _telemetry_resolution(tel)
         return {"success": True, "in_use": True, "source": str(target_source), "resolution": f"{w}x{h}", "width": w, "height": h, "fps": round(float(tel.get("fps") or 30.0), 1), "backend": "Active StreamManager", "device_name": resolved_dev, "snapshot_base64": base64.b64encode(jpeg_bytes).decode("ascii"), "resolved_source": str(target_source), "active_stream_id": cam_id, "note": f"Camera is already streaming live in channel '{cam_id}'"}
     return None
 

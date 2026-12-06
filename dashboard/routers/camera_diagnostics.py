@@ -90,11 +90,14 @@ def _resolve_release_target(
 
 
 def _run_channel_probe(
-    source: str | int, device_name: Optional[str]
+    source: str | int, device_name: Optional[str], active_indices: Optional[set[int]] = None
 ) -> Dict[str, Any]:
     """Resolve and probe a camera channel synchronously (intended for asyncio.to_thread)."""
     from intelligent_tracker.camera_resolver import CameraPathResolver
-    resolved_source, meta = CameraPathResolver.resolve_camera_source(source, device_name=device_name)
+    kwargs: Dict[str, Any] = {"device_name": device_name}
+    if active_indices:
+        kwargs["active_indices"] = active_indices
+    resolved_source, meta = CameraPathResolver.resolve_camera_source(source, **kwargs)
     probe_result: Dict[str, Any] = {
         "original_source": source,
         "resolved_source": resolved_source,
@@ -161,7 +164,8 @@ async def probe_camera_channel(
     raw_source = cfg.get("source")
     source: str | int = raw_source if isinstance(raw_source, (str, int)) else ""
     device_name = cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
-    probe_result = await asyncio.to_thread(_run_channel_probe, source, device_name)
+    active_indices = pool.get_active_usb_indices() if hasattr(pool, "get_active_usb_indices") else None
+    probe_result = await asyncio.to_thread(_run_channel_probe, source, device_name, active_indices)
 
     response: Dict[str, Any] = {"status": "success", "camera_id": camera_id, "probe": probe_result}
     if probe_result.get("operational"):

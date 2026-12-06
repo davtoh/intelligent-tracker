@@ -237,17 +237,22 @@ async def export_video_report_run(filename: str, run_id: str):
 
 
 @router.post("/api/videos/re-evaluate-scenarios")
-async def reevaluate_video_scenarios_route(req: VideoReevalRequest):
+async def reevaluate_video_scenarios_route(
+    req: VideoReevalRequest,
+    db=Depends(get_db),
+    scenario_mgr=Depends(get_scenario_mgr),
+    pool=Depends(get_camera_pool),
+):
     """Re-evaluate indexed video detections against current ScenarioManager & RSAC rules (0-GPU)."""
     try:
         return await asyncio.to_thread(
             reevaluate_video_run_scenarios,
-            get_db(),
+            db,
             req.video_filename,
             run_id=req.run_id,
             scenario_camera_id=req.scenario_camera_id,
-            scenario_mgr=get_scenario_mgr(),
-            pool=get_camera_pool(),
+            scenario_mgr=scenario_mgr,
+            pool=pool,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

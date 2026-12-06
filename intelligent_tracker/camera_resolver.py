@@ -154,7 +154,7 @@ class CameraPathResolver:
                 "device_name": chosen["name"], "device_path": chosen.get("device_path", ""),
                 "is_virtual": False, "status": "ok",
             }
-        logger.error("No physical camera found; refusing virtual camera fallback for 'real'")
+        logger.warning("No physical camera found; refusing virtual camera fallback for 'real'")
         return "", {
             "resolved_by": "no_physical_camera", "status": "error",
             "error": "No physical hardware camera available", "error_code": "NO_PHYSICAL_CAMERA_AVAILABLE",
@@ -189,6 +189,9 @@ class CameraPathResolver:
         resolved_name = str(matched["name"]) if matched else f"USB Camera {target_idx}"
         dev_path = str(matched.get("device_path", "")) if matched else ""
         is_virt = bool(matched["is_virtual"]) if matched else CameraDeviceHandler.is_virtual_device(resolved_name, dev_path)
+        if is_virt:
+            # Numeric indices (e.g. "0") may land on a virtual camera after re-enumeration; warn, never silently reindex.
+            logger.warning("Numeric camera index #%d resolves to virtual device '%s'", target_idx, resolved_name)
         return target_idx, {
             "resolved_by": "numeric_index",
             "device_index": target_idx,

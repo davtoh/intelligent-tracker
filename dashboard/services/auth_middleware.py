@@ -23,11 +23,28 @@ EXEMPT_EXACT_PATHS = frozenset({
     "/api/auth/hub-exchange",
 })
 
-EXEMPT_PREFIXES = ("/static/", "/crops/")
+EXEMPT_PREFIXES = ("/static/",)
+
+# Non-/api/ data & media routes gated by ``require_login_for_view`` (AUD-06).
+VIEW_PROTECTED_PREFIXES = (
+    "/api/",
+    "/stream/",
+    "/videos/",
+    "/cameras",
+    "/entities",
+    "/events",
+    "/sightings",
+    "/analytics/",
+    "/zones",
+    "/status",
+    "/crops/",
+)
 
 ADMIN_GET_EXACT_PATHS = frozenset({
     "/api/admin/config",
     "/api/backup/export",
+    "/api/system/debug/summary",
+    "/api/cameras/diagnostics/traces/recent",
 })
 
 ADMIN_GET_PREFIXES = ("/api/admin/",)
@@ -55,6 +72,10 @@ def _is_exempt_path(path: str) -> bool:
     if path in EXEMPT_EXACT_PATHS:
         return True
     return any(path.startswith(prefix) for prefix in EXEMPT_PREFIXES)
+
+
+def _is_view_protected_path(path: str) -> bool:
+    return any(path.startswith(prefix) for prefix in VIEW_PROTECTED_PREFIXES)
 
 
 def _is_admin_get_path(path: str) -> bool:
@@ -109,9 +130,29 @@ def _evaluate_policy(
             "role": ctx.role.value,
             "auth_mode": ctx.auth_mode,
         }
-    if bool(auth_cfg.get("require_login_for_view", False)) and path.startswith("/api/") and not ctx.authenticated:
+    if bool(auth_cfg.get("require_login_for_view", False)) and _is_view_protected_path(path) and not ctx.authenticated:
         return 401, {"detail": "Authentication required for view access"}
     return None
+
+
+def authenticate_websocket_ctx(websocket: Any) -> Any:
+    """Resolve the RBAC identity of a WebSocket handshake (headers + cookies)."""
+    headers = {str(k).lower(): str(v) for k, v in websocket.headers.items()}
+    cookies = _parse_cookies(headers.get("cookie", ""))
+    auth_cfg = get_admin_config_service().get_settings().get("auth", {})
+    return get_auth_service().authenticate_request(
+        headers,
+        cookies,
+        hub_delegation_enabled=bool(auth_cfg.get("hub_delegation_enabled", True)),
+    )
+
+
+def is_websocket_view_allowed(ctx: Any) -> bool:
+    """Return False when login is required for view and the WS caller is unauthenticated."""
+    auth_cfg = get_admin_config_service().get_settings().get("auth", {})
+    if ctx.auth_error:
+        return False
+    return not (bool(auth_cfg.get("require_login_for_view", False)) and not ctx.authenticated)
 
 
 class RbacAuthMiddleware:
