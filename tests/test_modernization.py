@@ -31,8 +31,8 @@ class TestCodebaseModernization(unittest.TestCase):
             if not target_dir.exists():
                 continue
             for p in target_dir.rglob("*.py"):
-                # Ignore cache, build, and virtualenv directories
-                parts = p.parts
+                # Ignore cache, build, and virtualenv directories relative to repo root
+                parts = p.relative_to(ROOT_DIR).parts
                 if any(x in parts for x in (".venv", "venv", "__pycache__", ".git", "_build")):
                     continue
                 files.append(p)
@@ -56,7 +56,7 @@ class TestCodebaseModernization(unittest.TestCase):
         self.assertEqual(
             violations,
             [],
-            f"Found forbidden `__future__` imports in codebase:\n" + "\n".join(violations),
+            "Found forbidden `__future__` imports in codebase:\n" + "\n".join(violations),
         )
 
     def test_zero_legacy_shims(self):
@@ -85,7 +85,7 @@ class TestCodebaseModernization(unittest.TestCase):
         self.assertEqual(
             violations,
             [],
-            f"Found forbidden legacy compatibility imports:\n" + "\n".join(violations),
+            "Found forbidden legacy compatibility imports:\n" + "\n".join(violations),
         )
 
 

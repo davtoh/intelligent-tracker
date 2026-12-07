@@ -15,13 +15,13 @@
 
 ---
 
-## Phase 2: Isolate Clean-Worktree Test Failures (`RA-STILL-FAILING-6e4e7d`) *(Active)*
+## Phase 2: Isolate Clean-Worktree Test Failures (`RA-STILL-FAILING-6e4e7d`)
 
-- [ ] **tests/**: Reproduce the 2 detached-worktree test failures (present at both `01a1e57d3c` and `3fb32bb1dc`, while main workspace passes `1536/1536 OK`) in a clean temporary worktree, identify the untracked/gitignored dependency, and isolate those 2 tests with `tempfile.TemporaryDirectory()` / mocked fixtures so clean clones and CI worktrees pass 100%.
+- [x] **tests/**: Reproduce the 2 detached-worktree test failures (present at both `01a1e57d3c` and `3fb32bb1dc`, while main workspace passes `1536/1536 OK`) in a clean temporary worktree, identify the untracked/gitignored dependency, and isolate those 2 tests with `tempfile.TemporaryDirectory()` / mocked fixtures so clean clones and CI worktrees pass 100%.
 
 ---
 
-## Phase 3: Sync Documentation & Architecture Contracts (`SWEEP-02`–`SWEEP-06`) *(Deferred to Next Turn / Milestone)*
+## Phase 3: Sync Documentation & Architecture Contracts (`SWEEP-02`–`SWEEP-06`) *(Active)*
 
 - [ ] **documentation/enterprise_hub_integration.rst**: Replace nonexistent `configs/admin.yaml` on line 148 with `configs/app_settings.yaml` to match `dashboard/services/admin_config_service.py:15` (`SWEEP-02`).
 - [ ] **docs/architecture/CURRENT_ARCHITECTURE.md**: Update snapshot header (`Branch`, `HEAD`, line counts for `_event_formatters.py` `269L` and `video_jobs.py` `285L`), clear resolved `BUG-10`..`BUG-30` entries from §5, and add completed Session 5 Step 2 & Step 3 modules to §13 (`SWEEP-03`).
