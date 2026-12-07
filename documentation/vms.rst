@@ -142,9 +142,10 @@ Operator CLI Parity (``intelligent-tracker-ctl record``):
 
 .. code-block:: bash
 
-   intelligent-tracker-ctl --url "$APP_URL" record start cam_01 --fps 20 --max-duration 30
+   intelligent-tracker-ctl --url "$APP_URL" --token "$IT_AUTH_TOKEN" record start cam_01 --fps 20 --max-duration 30
+   intelligent-tracker-ctl --url "$APP_URL" --password "$IT_AUTH_PASSWORD" record start cam_01 --no-layers --raw
    intelligent-tracker-ctl --url "$APP_URL" record status cam_01 --json
-   intelligent-tracker-ctl --url "$APP_URL" record stop cam_01
+   intelligent-tracker-ctl --url "$APP_URL" --token "$IT_AUTH_TOKEN" record stop cam_01
 
 Video Studio & Scrubber Endpoints
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

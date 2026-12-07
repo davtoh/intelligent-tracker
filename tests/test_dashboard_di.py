@@ -42,10 +42,33 @@ def _count_class_methods(path: Path, class_name: str) -> int:
     raise AssertionError(f"Class {class_name} not found in {path}")
 
 
+def _setup_di_override_client(case: unittest.TestCase, db_path: str) -> tuple[TestClient, int, MagicMock]:
+    """Configure an isolated TrackerDB + mock CameraPool via FastAPI dependency_overrides."""
+    clear_app_state(app)
+    db = TrackerDB(db_path)
+    case.addCleanup(db.close)
+    eid = db.add_entity("Override Target", category="person")
+    db.add_sighting(entity_id=eid, track_id=3, source="cam_di_override", zone_id="entry")
+
+    fake_pool = MagicMock(spec=CameraPool)
+    fake_pool.streams = {}
+    fake_pool.list_cameras.return_value = [{"id": "cam_di_override", "name": "DI Cam"}]
+    fake_pool.confidence_engine = None
+    fake_pool.event_fts_index = None
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_camera_pool] = lambda: fake_pool
+    case.addCleanup(lambda: app.dependency_overrides.clear())
+    return TestClient(app), eid, fake_pool
+
+
 class TestDashboardDIAndCameraPoolSplit(unittest.TestCase):
     """Verify FastAPI app.state DI, dependency_overrides, and CameraPool split invariants."""
 
     def setUp(self) -> None:
+        env = patch.dict(os.environ, {"IT_AUTH_MODE": "superuser"}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
         self._tmp_dir = tempfile.TemporaryDirectory(prefix="tracker_di_test_")
         self.addCleanup(self._tmp_dir.cleanup)
         self.config_file = os.path.join(self._tmp_dir.name, "cameras.json")
@@ -205,6 +228,94 @@ class TestDashboardDIAndCameraPoolSplit(unittest.TestCase):
         self.assertEqual(configs["cam_01"]["source"], "0")
         self.assertEqual(configs["cam_01"]["type"], "usb")
         self.assertEqual(configs["cam_01"]["detector"], "yolov8")
+
+    def test_routers_zero_bare_di_lookups_ast(self) -> None:
+        """Milestone 1 routers must inject DI via Depends(...), never bare get_db/get_camera_pool calls."""
+        banned = {"get_db", "get_camera_pool", "get_scenario_mgr"}
+        for rel in (
+            "dashboard/routers/analytics.py",
+            "dashboard/routers/events_admin.py",
+            "dashboard/routers/learned_classes.py",
+            "dashboard/routers/multiview.py",
+            "dashboard/routers/review.py",
+            "dashboard/routers/tagging.py",
+        ):
+            path = REPO_ROOT / rel
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    for stmt in node.body:
+                        for sub in ast.walk(stmt):
+                            if isinstance(sub, ast.Call):
+                                fn = getattr(sub.func, "id", None) or getattr(sub.func, "attr", None)
+                                self.assertNotIn(fn, banned, f"Bare {fn}() call in {rel}:{node.name}")
+
+    def test_dependency_overrides_analytics_events_learned_review_tagging(self) -> None:
+        """app.dependency_overrides works across analytics, events_admin, learned_classes, review, and tagging."""
+        client, eid, fake_pool = _setup_di_override_client(self, self.db_path)
+
+        # analytics: /sightings/sources & DELETE /entities/{id}
+        src_resp = client.get("/sightings/sources")
+        self.assertEqual(src_resp.status_code, 200)
+        self.assertIn("cam_di_override", [item["source"] for item in src_resp.json()])
+
+        del_resp = client.delete(f"/entities/{eid}")
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertTrue(del_resp.json()["deleted"])
+        fake_pool.reload_all_galleries.assert_called()
+
+        # events_admin: /api/events/facets
+        facets_resp = client.get("/api/events/facets")
+        self.assertEqual(facets_resp.status_code, 200)
+        self.assertIn("cameras", facets_resp.json())
+
+        # learned_classes: GET + POST /api/classes/learned
+        lc_create = client.post("/api/classes/learned", json={"name": "DI Forklift"})
+        self.assertEqual(lc_create.status_code, 201)
+        lc_list = client.get("/api/classes/learned")
+        self.assertEqual(lc_list.status_code, 200)
+        self.assertTrue(any(c["name"] == "DI Forklift" for c in lc_list.json()))
+
+        # review: POST /api/review/bulk-dismiss & /api/review/report-wrong
+        bd_resp = client.post("/api/review/bulk-dismiss", json={"item_ids": []})
+        self.assertEqual(bd_resp.status_code, 200)
+        rw_resp = client.post("/api/review/report-wrong", json={"camera_id": "cam_di_override", "notes": "di"})
+        self.assertEqual(rw_resp.status_code, 200)
+
+        # tagging: GET /api/tag/negatives
+        neg_resp = client.get("/api/tag/negatives")
+        self.assertEqual(neg_resp.status_code, 200)
+        self.assertEqual(neg_resp.json()["status"], "success")
+
+    def test_dependency_overrides_multiview_websocket(self) -> None:
+        """/ws/multiview resolves pool and stream_manager via FastAPI dependency_overrides."""
+        clear_app_state(app)
+        fake_pool = MagicMock(spec=CameraPool)
+        fake_pool.streams = {}
+        fake_sm = MagicMock()
+        captured: dict = {}
+
+        class _StubSession:
+            def __init__(self, ws, *, pool, limits, shutdown_event, stream_manager):
+                captured["pool"] = pool
+                captured["stream_manager"] = stream_manager
+                self._ws = ws
+
+            async def run(self) -> None:
+                await self._ws.accept()
+                await self._ws.close()
+
+        app.dependency_overrides[get_camera_pool] = lambda: fake_pool
+        app.dependency_overrides[get_stream_manager] = lambda: fake_sm
+        self.addCleanup(lambda: app.dependency_overrides.clear())
+
+        with patch("dashboard.routers.multiview.MultiviewSession", _StubSession):
+            client = TestClient(app)
+            with client.websocket_connect("/ws/multiview"):
+                pass
+
+        self.assertIs(captured.get("pool"), fake_pool)
+        self.assertIs(captured.get("stream_manager"), fake_sm)
 
 
 if __name__ == "__main__":

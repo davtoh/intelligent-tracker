@@ -5,21 +5,26 @@
 import asyncio
 import logging
 import os
-import subprocess
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from dashboard.dependencies import VIDEOS_DIR, get_camera_pool, get_db, get_scenario_mgr, get_stream_manager
 from dashboard.schemas import VideoAnalyzeRequest
 from dashboard.schemas_scenarios import VideoReevalRequest
+from dashboard.services.auth_service import AuthContext, Role
 from dashboard.services.progressive_stream_store import build_job_stream_response
-from dashboard.services.recording_transcode_helper import find_active_recording_for_file
 from dashboard.services.video_analytics_service import (
     parse_analyze_options,
     run_sync_analytics,
     submit_async_analytics_job,
+)
+from dashboard.services.video_job_route_helpers import (
+    require_active_job_manager,
+    run_sync_transcode,
+    submit_async_transcode,
+    transcode_conflict_or_cached,
 )
 from dashboard.services.video_jobs_service import get_video_job_manager
 from dashboard.services.video_report_store import (
@@ -40,111 +45,23 @@ router = APIRouter(tags=["Video Jobs & Analytics"])
 
 def _require_active_job_manager():
     """Return active VideoJobManager or raise HTTP 503 if shut down."""
-    job_mgr = get_video_job_manager()
-    if getattr(job_mgr, "is_shutdown", False) or getattr(job_mgr, "_is_shutdown", False):
-        raise HTTPException(status_code=503, detail="Video job manager is shut down")
-    return job_mgr
+    return require_active_job_manager(get_video_job_manager)
 
 
-def _submit_async_transcode(
-    job_mgr, safe_name: str, path: str, output_path: str, output_filename: str, target_resolution: Optional[str]
-) -> JSONResponse:
-    """Queue an asynchronous H.264 transcode job and return a 202 response."""
-    def _runner(_job, stop_event, progress_cb):
-        VideoTranscodeService.transcode_to_h264_async(
-            input_path=path,
-            output_path=output_path,
-            target_resolution=target_resolution,
-            progress_callback=progress_cb,
-            stop_event=stop_event,
-        )
-        st = os.stat(output_path)
-        return {
-            "original_filename": safe_name,
-            "output_filename": output_filename,
-            "video_url": f"/videos/{output_filename}",
-            "size_mb": round(st.st_size / (1024 * 1024), 2),
-        }
-
-    job = job_mgr.submit_job(
-        job_type="transcode",
-        filename=safe_name,
-        runner_fn=_runner,
-        initial_metrics={"output_filename": output_filename},
-    )
-    return JSONResponse(
-        status_code=202,
-        content={
-            "status": "accepted",
-            "job_id": job.job_id,
-            "job": job.to_dict(),
-            "output_filename": output_filename,
-            "video_url": f"/videos/{output_filename}",
-        },
+def _resolve_request_auth(request: Optional[Request]) -> AuthContext:
+    """Resolve middleware-attached AuthContext with direct-call superuser fallback."""
+    ctx = getattr(getattr(request, "state", None), "auth", None)
+    if ctx is not None:
+        return ctx
+    return AuthContext(
+        role=Role.ADMIN, subject="system", auth_method="superuser", auth_mode="superuser", authenticated=True,
     )
 
 
-def _run_sync_transcode(
-    safe_name: str, path: str, output_path: str, output_filename: str, target_resolution: Optional[str]
-) -> dict:
-    """Execute a synchronous H.264 transcode and return completion metadata."""
-    try:
-        VideoTranscodeService.transcode_to_h264(
-            input_path=path,
-            output_path=output_path,
-            target_resolution=target_resolution,
-            timeout=300.0,
-        )
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="Transcoding timed out on large file.")
-    except Exception as e:
-        logger.error("Transcode failed for %s: %s", safe_name, e)
-        raise HTTPException(status_code=500, detail=str(e))
-    stat = os.stat(output_path)
-    return {
-        "status": "success",
-        "original_filename": safe_name,
-        "output_filename": output_filename,
-        "video_url": f"/videos/{output_filename}",
-        "size_mb": round(stat.st_size / (1024 * 1024), 2),
-    }
-
-
-def _transcode_conflict_or_cached(
-    job_mgr, safe_name: str, output_filename: str, output_path: str, force: bool, pool=None, sm=None
-) -> Optional[JSONResponse]:
-    """Return 409 conflict or 200 cached response if transcode does not need to run."""
-    active_rec = find_active_recording_for_file(safe_name, pool, sm)
-    if active_rec is not None:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "conflict",
-                "message": f"Video '{safe_name}' is actively recording on camera '{active_rec['camera_id']}'.",
-                "active_recording": active_rec,
-            },
-        )
-    active_job = job_mgr.get_active_job_for_file(safe_name)
-    if active_job is not None:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "conflict",
-                "message": f"A {active_job.job_type} job is already active for video '{safe_name}'.",
-                "active_job": active_job.to_dict(),
-            },
-        )
-    if not force and os.path.isfile(output_path) and os.path.getsize(output_path) > 0:
-        stat = os.stat(output_path)
-        return JSONResponse(
-            status_code=200,
-            content={
-                "status": "success", "already_exists": True, "original_filename": safe_name,
-                "output_filename": output_filename, "video_url": f"/videos/{output_filename}",
-                "size_bytes": stat.st_size, "size_mb": round(stat.st_size / (1024 * 1024), 2),
-            },
-        )
-    return None
+def _require_job_access(job, auth: AuthContext, action: str = "access") -> None:
+    """Enforce ADMIN-or-owner authorization on a VideoJob."""
+    if auth.role != Role.ADMIN and getattr(job, "created_by", "system") != auth.subject:
+        raise HTTPException(status_code=403, detail=f"Forbidden: cannot {action} another user's job")
 
 
 @router.post("/api/videos/{filename}/transcode")
@@ -155,8 +72,12 @@ async def transcode_video(
     force: bool = Query(False),
     pool=Depends(get_camera_pool),
     sm=Depends(get_stream_manager),
+    request: Request = None,  # type: ignore[assignment]
 ):
     """Transcodes a video recording (e.g. HEVC/H.265 or AVI) to web-optimized H.264 MP4."""
+    auth = _resolve_request_auth(request)
+    if force and auth.role != Role.ADMIN:
+        raise HTTPException(status_code=403, detail="Admin privileges required to force re-transcode")
     safe_name = os.path.basename(filename)
     path = os.path.join(VIDEOS_DIR, safe_name)
     if not os.path.exists(path):
@@ -164,44 +85,57 @@ async def transcode_video(
     pair = VideoTranscodeService.get_h264_pair_info(path)
     output_filename, output_path = pair["output_filename"], pair["output_path"]
     job_mgr = _require_active_job_manager()
-    early_resp = _transcode_conflict_or_cached(job_mgr, safe_name, output_filename, output_path, force, pool, sm)
+    early_resp = transcode_conflict_or_cached(job_mgr, safe_name, output_filename, output_path, force, pool, sm)
     if early_resp is not None:
         return early_resp
     if async_mode:
         try:
-            return _submit_async_transcode(job_mgr, safe_name, path, output_path, output_filename, target_resolution)
+            return submit_async_transcode(
+                job_mgr, safe_name, path, output_path, output_filename, target_resolution,
+                transcode_service=VideoTranscodeService, created_by=auth.subject,
+            )
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return await asyncio.to_thread(_run_sync_transcode, safe_name, path, output_path, output_filename, target_resolution)
+    return await asyncio.to_thread(
+        run_sync_transcode, safe_name, path, output_path, output_filename, target_resolution,
+        transcode_service=VideoTranscodeService,
+    )
 
 
 @router.get("/api/videos/jobs/{job_id}")
-async def get_video_job(job_id: str):
+async def get_video_job(job_id: str, request: Request):
     """Query status and progress of an asynchronous video processing job."""
+    auth = _resolve_request_auth(request)
     job_mgr = get_video_job_manager()
     job = job_mgr.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    _require_job_access(job, auth, "view")
     return job.to_dict()
 
 
 @router.get("/api/videos/jobs")
 async def list_video_jobs(
+    request: Request,
     filename: Optional[str] = Query(None),
     active_only: bool = Query(False),
 ):
     """List recent and active video processing jobs."""
+    auth = _resolve_request_auth(request)
     job_mgr = get_video_job_manager()
-    return [j.to_dict() for j in job_mgr.list_jobs(filename=filename, active_only=active_only)]
+    owner_filter = None if auth.role == Role.ADMIN else auth.subject
+    return [j.to_dict() for j in job_mgr.list_jobs(filename=filename, active_only=active_only, created_by=owner_filter)]
 
 
 @router.post("/api/videos/jobs/{job_id}/cancel")
-async def cancel_video_job(job_id: str):
+async def cancel_video_job(job_id: str, request: Request):
     """Request early cancellation of a running or pending video job."""
+    auth = _resolve_request_auth(request)
     job_mgr = get_video_job_manager()
     job = job_mgr.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    _require_job_access(job, auth, "cancel")
     job_mgr.cancel_job(job_id, wait_timeout=2.0)
     return {"status": "cancelling", "job_id": job_id}
 
@@ -217,36 +151,29 @@ async def analyze_video(
     async_mode: Optional[bool] = Query(None, description="Run analysis asynchronously in background"),
     scenario_camera_id: Optional[str] = Query(None, description="Optional scenario camera ID for spatial zones/tripwires"),
     req: Optional[VideoAnalyzeRequest] = None,
+    request: Request = None,  # type: ignore[assignment]
 ):
     """Run offline occurrence indexer and entity analytics on a video recording."""
+    auth = _resolve_request_auth(request)
     safe_name = os.path.basename(filename)
     path = os.path.join(VIDEOS_DIR, safe_name)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="Video file not found")
-
     opts = parse_analyze_options(sample_rate, detector, confidence, classes, async_mode, req, scenario_camera_id, tracked_categories)
+    opts["created_by"] = auth.subject
     job_mgr = _require_active_job_manager()
     active_job = job_mgr.get_active_job_for_file(safe_name)
     if active_job is not None:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "conflict",
-                "message": f"A {active_job.job_type} job is already active for video '{safe_name}'.",
-                "active_job": active_job.to_dict(),
-            },
-        )
-
+        return JSONResponse(status_code=409, content={
+            "error": "conflict", "active_job": active_job.to_dict(),
+            "message": f"A {active_job.job_type} job is already active for video '{safe_name}'.",
+        })
     if opts["is_async"]:
         try:
             job = submit_async_analytics_job(job_mgr, safe_name, path, opts)
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        return JSONResponse(
-            status_code=202,
-            content={"status": "accepted", "job_id": job.job_id, "job": job.to_dict()},
-        )
-
+        return JSONResponse(status_code=202, content={"status": "accepted", "job_id": job.job_id, "job": job.to_dict()})
     report = await asyncio.to_thread(run_sync_analytics, safe_name, path, opts)
     return {"status": "success", "report": report}
 
@@ -281,13 +208,16 @@ async def clear_video_report_runs(filename: str):
 async def stream_video_job_detections(
     filename: str,
     job_id: str,
+    request: Request,
     since: int = Query(0, ge=0),
 ):
     """Retrieve progressive frame detections while an analytics job is running."""
+    auth = _resolve_request_auth(request)
     safe_name = os.path.basename(filename)
     job = get_video_job_manager().get_job(job_id)
     if not job or not is_same_recording_alias(safe_name, job.filename):
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found for '{safe_name}'")
+    _require_job_access(job, auth, "view")
     return build_job_stream_response(job, safe_name, since=since)
 
 
@@ -331,17 +261,22 @@ async def export_video_report_run(filename: str, run_id: str):
 
 
 @router.post("/api/videos/re-evaluate-scenarios")
-async def reevaluate_video_scenarios_route(req: VideoReevalRequest):
+async def reevaluate_video_scenarios_route(
+    req: VideoReevalRequest,
+    db=Depends(get_db),
+    scenario_mgr=Depends(get_scenario_mgr),
+    pool=Depends(get_camera_pool),
+):
     """Re-evaluate indexed video detections against current ScenarioManager & RSAC rules (0-GPU)."""
     try:
         return await asyncio.to_thread(
             reevaluate_video_run_scenarios,
-            get_db(),
+            db,
             req.video_filename,
             run_id=req.run_id,
             scenario_camera_id=req.scenario_camera_id,
-            scenario_mgr=get_scenario_mgr(),
-            pool=get_camera_pool(),
+            scenario_mgr=scenario_mgr,
+            pool=pool,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -24,6 +24,7 @@ from dashboard.services.video_jobs_service import get_video_job_manager, reset_v
 from intelligent_tracker.camera_device import CameraDeviceHandler
 from intelligent_tracker.camera_resolver import CameraPathResolver
 from intelligent_tracker.database import TrackerDB
+from intelligent_tracker.pipeline import FrameStepResult
 from intelligent_tracker.pipeline.config import _is_video_file
 from intelligent_tracker.video import VideoSource
 
@@ -69,6 +70,7 @@ class TestCrossPlatformPathsAndDevices(unittest.TestCase):
         entry = store.build_and_store_entry("c2", "C2", r"app\data\videos\b.mp4", cam_type="video_file")
         self.assertEqual(entry["source"], "data/videos/b.mp4")
         _, _, updated = store.update_entry("c2", source="/app/data/videos/c.mp4")
+        assert updated is not None
         self.assertEqual(updated["source"], "data/videos/c.mp4")
 
     def test_add_video_as_camera_normalizes_workspace_path(self) -> None:
@@ -130,38 +132,43 @@ class TestBootstrapRetryAndWorkerRecovery(unittest.TestCase):
         fake_mgr.start.assert_called_once()
 
     def test_stream_worker_survives_transient_exceptions_and_recovers(self) -> None:
+        health_mgr = CameraHealthManager()
+        health_mgr._reports.pop("cam_rec", None)
+        self.addCleanup(health_mgr._reports.pop, "cam_rec", None)
         frame = np.zeros((48, 64, 3), dtype=np.uint8)
-        calls = {"n": 0}
-        recovered = threading.Event()
-        fake_vs = MagicMock()
-        fake_vs.__enter__ = MagicMock(return_value=fake_vs)
-        fake_vs.__exit__ = MagicMock(return_value=False)
+        calls, recovered = {"n": 0}, threading.Event()
+        fake_vs = MagicMock(measured_fps=30.0, loop_count=0, last_media_time_s=None, duration_s=None, is_seekable=False)
+        fake_vs.__enter__, fake_vs.__exit__ = MagicMock(return_value=fake_vs), MagicMock(return_value=False)
         fake_vs.read = MagicMock(return_value=(True, frame))
         mgr = MagicMock(
-            camera_id="cam_rec", name="Cam Rec", width=64, height=48,
-            video_source=fake_vs, _running=True, _stop_event=threading.Event(),
-            _lock=threading.RLock(), _latest_jpeg=None, _latest_raw_jpeg=None,
-            _latest_telemetry={}, _is_hibernating=False, is_recording=False,
+            camera_id="cam_rec", width=64, height=48, video_source=fake_vs, _running=True,
+            _stop_event=threading.Event(), _lock=threading.RLock(), _latest_jpeg=None, _latest_raw_jpeg=None,
+            _latest_telemetry={}, _is_hibernating=False, is_recording=False, is_armed=False,
             subscriber_count=1, has_raw_subscribers=True, has_annotated_subscribers=True,
             _recording_controller=None, _processing_mode_service=None,
-            _overlay_renderer=MagicMock(render=MagicMock(return_value=frame)),
-            overlays={}, start_time=time.time(), analytics=None, rsac_manager=None,
-            homography=None, draw_heatmap=False, _pipeline_bundle=MagicMock(),
+            _overlay_renderer=MagicMock(render=MagicMock(return_value=frame)), overlays={},
+            start_time=time.time(), analytics=None, rsac_manager=None, homography=None, draw_heatmap=False,
+            db=None, event_bus=None, thumbnail_cache=None, topology=None, notify_frame_ready=None,
+            get_recording_status=MagicMock(return_value={"is_recording": False}), _pipeline_bundle=MagicMock(),
         )
+        mgr.name = "Cam Rec"
+
         def _fake_step(_aw, frm, ts, seq, _run_vis):
             calls["n"] += 1
             if calls["n"] <= 2:
                 raise RuntimeError("transient gpu glitch")
             recovered.set()
             mgr._stop_event.set()
-            return MagicMock(frame=frm, tracks={}, timestamp=ts, fps=30.0, frame_count=seq)
+            return FrameStepResult(frame=frm, tracks={}, timestamp=ts, fps=30.0, frame_count=seq)
 
-        with patch("dashboard.services.stream_worker.build_live_step_result", side_effect=_fake_step):
-            with patch("dashboard.services.stream_worker.FrameProcessor") as mock_fp:
-                mock_fp.return_value.frame_count = 0
-                StreamWorker(mgr).run()
+        with patch("dashboard.services.stream_worker.build_live_step_result", side_effect=_fake_step), patch(
+            "dashboard.services.stream_worker.FrameProcessor"
+        ) as mock_fp:
+            mock_fp.return_value.frame_count = 0
+            StreamWorker(mgr).run()
         self.assertTrue(recovered.is_set())
-        self.assertEqual(CameraHealthManager().get_health("cam_rec").status, "online")
+        health = health_mgr.get_health("cam_rec")
+        self.assertEqual(health.status, "online", f"err={health.last_error!r} code={health.error_code!r}")
 
     def test_stream_worker_publishes_both_error_placeholders_after_threshold(self) -> None:
         frame = np.zeros((48, 64, 3), dtype=np.uint8)

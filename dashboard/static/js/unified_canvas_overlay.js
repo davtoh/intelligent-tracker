@@ -268,11 +268,10 @@
         if (vis.velocity) drawVelocityVector(ctx, track, transform, palette);
       });
     }
-    if (vis.hud_bar && !window.LivePlayer?.isBurnedAnnotationMode?.()) window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
+    if (!window.LivePlayer?.isBurnedAnnotationMode?.()) {
+      if (vis.hud_bar && window.HudHubManager?.isHubVisible?.(scene.cameraId, 'canvas_hub') !== false) window.CanvasHudOverlay?.drawCanvasHud?.(ctx, scene);
+      window.HudHubManager?.drawCustomHubs?.(ctx, scene);
+    }
   }
-
-  window.UnifiedCanvasOverlay = {
-    PALETTES, DEFAULT_VISIBILITY, computeContainBox, computeCoverBox, syncCanvasDpr, resolveScaleFactors,
-    computeTripwireFlipHandle, drawTrackBox, drawTrackTrail, drawVelocityVector, drawZones, drawTripwires, drawHeatmapLayer, renderScene,
-  };
+  window.UnifiedCanvasOverlay = { PALETTES, DEFAULT_VISIBILITY, computeContainBox, computeCoverBox, syncCanvasDpr, resolveScaleFactors, computeTripwireFlipHandle, drawTrackBox, drawTrackTrail, drawVelocityVector, drawZones, drawTripwires, drawHeatmapLayer, renderScene };
 })();

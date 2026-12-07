@@ -33,7 +33,7 @@
     return negatives.map((neg) => {
       const cropSrc = normalizeCropSrc(neg.crop_path);
       const thumb = cropSrc
-        ? `<img src="${escapeHtml(cropSrc)}" alt="Negative crop" class="gt-neg-thumb" style="width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid rgba(248,113,113,0.4);" onerror="this.onerror=null;this.style.display='none'">`
+        ? `<img src="${escapeHtml(cropSrc)}" alt="Negative crop" class="gt-neg-thumb" style="width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid rgba(248,113,113,0.4);" onerror="this.onerror=null;this.src='/static/avatar-placeholder.svg';">`
         : '';
       const srcLabel = escapeHtml(neg.source || 'review_dismiss');
       const notes = escapeHtml(neg.notes || 'Dismissed candidate');

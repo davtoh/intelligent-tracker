@@ -67,8 +67,7 @@ from dashboard.routers import (
     events_admin_router,
     gallery_health_router,
     learned_classes_router,
-    multiview_router,
-    processing_mode_router,
+    multiview_router, processes_router, processing_mode_router,
     review_router,
     rsac_router,
     scenarios_router,
@@ -103,6 +102,7 @@ from dashboard.schemas import (
     WorldQueryRequest,
     ZoneCreateRequest,
 )
+from dashboard.services.app_lifecycle_helpers import run_startup_gallery_reembed, start_hardware_watcher, stop_hardware_watcher, teardown_partial_runtime, wire_pool_scenarios
 from dashboard.services.debug_session import (
     install_debug_runtime,
     is_debug_mode,
@@ -162,7 +162,6 @@ _probe_video_file = VideoTranscodeService.probe_video
 
 def _init_runtime_services(application: FastAPI):
     """Initialize CameraPool, ScenarioManager, TrackerDB, and StreamLifecycleManager."""
-    from dashboard.services.app_lifecycle_helpers import run_startup_gallery_reembed, teardown_partial_runtime, wire_pool_scenarios
 
     cfg_file = os.getenv("CAMERAS_CONFIG_PATH") or "configs/cameras.json"
     db_file = os.getenv("TRACKER_DB_PATH") or os.getenv("TRACKER_DB") or "data/tracker.db"
@@ -193,6 +192,7 @@ def _init_runtime_services(application: FastAPI):
         application.state.dvr_service = get_dvr_service()
         wire_pool_scenarios(pool, scen_mgr)
         run_startup_gallery_reembed(db)
+        start_hardware_watcher(application, pool)
         return pool, primary_sm, lifecycle_mgr, owned_db
     except Exception:
         teardown_partial_runtime(pool, owned_db, lifecycle_mgr)
@@ -215,6 +215,7 @@ async def lifespan(application: FastAPI):
     yield
     logger.info("Shutting down Intelligent Tracker CameraPool...")
     set_shutting_down(True)
+    stop_hardware_watcher(application)
     if lifecycle_mgr:
         lifecycle_mgr.stop_sampler()
     if pool:
@@ -269,7 +270,7 @@ def create_app() -> FastAPI:
         auth_router, admin_config_router, system_router, cameras_router, camera_diagnostics_router,
         camera_recording_router, categories_router, categories_and_collision_router, dvr_router,
         events_admin_router, alert_rules_router, gallery_health_router, learned_classes_router,
-        processing_mode_router, multiview_router,
+        processing_mode_router, processes_router, multiview_router,
         streaming_router, scenarios_router, review_router, rsac_router, analytics_router,
         tagging_router, videos_router, topology_router, world_router,
     ):

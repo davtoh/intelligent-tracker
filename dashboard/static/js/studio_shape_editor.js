@@ -111,12 +111,20 @@
     return false;
   }
 
+  function hasOpenModal() {
+    const modals = typeof document !== 'undefined' ? (document.querySelectorAll?.('.modal-overlay, .modal') || []) : [];
+    return Array.from(modals).some((m) => m && ((m.style?.display && m.style.display !== 'none') || m.classList?.contains?.('active') || m.classList?.contains?.('show')));
+  }
+
   function init(getState, callbacks = {}) {
     _getState = getState; _callbacks = callbacks;
     if (!_escapeBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       _escapeBound = true;
       window.addEventListener('keydown', (evt) => {
-        if (evt.key === 'Escape' && _getState().mode === 'idle') cancelDrag();
+        if (evt.key !== 'Escape' || hasOpenModal()) return;
+        if (_getState().mode === 'idle') { cancelDrag(); return; }
+        if (typeof _callbacks.setMode === 'function') _callbacks.setMode('idle');
+        else window.Studio?.setMode?.('idle');
       });
     }
   }
@@ -124,11 +132,7 @@
   function onMouseDown(pt) {
     if (_getState().mode !== 'idle' || !pt) return false;
     const hit = hitTest(pt);
-    if (!hit) {
-      if (_selected) { _selected = null; _callbacks.drawOverlay?.(); }
-      _drag = null;
-      return false;
-    }
+    if (!hit) { if (_selected) { _selected = null; _callbacks.drawOverlay?.(); } _drag = null; return false; }
     _selected = { type: hit.type, name: hit.name };
     _drag = { ...hit, startPt: { x: pt.x, y: pt.y }, currentPoints: clonePts(hit.origPoints) };
     _callbacks.drawOverlay?.();
@@ -138,9 +142,8 @@
   function onMouseMove(pt) {
     if (!_drag || !pt) return false;
     if (_drag.kind === 'flip') return true;
-    if (_drag.kind === 'vertex') {
-      _drag.currentPoints[_drag.vertexIndex] = [Math.round(pt.x), Math.round(pt.y)];
-    } else {
+    if (_drag.kind === 'vertex') _drag.currentPoints[_drag.vertexIndex] = [Math.round(pt.x), Math.round(pt.y)];
+    else {
       const dx = Math.round(pt.x - _drag.startPt.x), dy = Math.round(pt.y - _drag.startPt.y);
       _drag.currentPoints = _drag.origPoints.map((p) => [p[0] + dx, p[1] + dy]);
     }
@@ -191,10 +194,7 @@
       _callbacks.drawOverlay?.();
       return persistGeometryEdit(snapshot);
     }
-    if (!pointsChanged(snapshot.origPoints, snapshot.currentPoints)) {
-      _callbacks.drawOverlay?.();
-      return true;
-    }
+    if (!pointsChanged(snapshot.origPoints, snapshot.currentPoints)) { _callbacks.drawOverlay?.(); return true; }
     return persistGeometryEdit(snapshot);
   }
 

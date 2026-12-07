@@ -28,6 +28,12 @@ class Role(str, Enum):
     ADMIN = "ADMIN"
 
 
+def normalize_role_value(role: Role | str) -> str:
+    """Return canonical uppercase role string from a Role enum or raw string."""
+    raw = getattr(role, "value", role)
+    return str(raw).strip().upper()
+
+
 @dataclass(frozen=True)
 class AuthContext:
     """Resolved authentication & authorization context for a single HTTP request."""
@@ -202,13 +208,14 @@ class AuthService:
         self,
         subject: str,
         *,
-        role: Role = Role.ADMIN,
+        role: Role | str = Role.ADMIN,
         ttl_s: int = DEFAULT_SESSION_TTL_S,
         now: float | None = None,
     ) -> str:
         """Sign an HMAC-SHA256 session cookie token."""
         issued_at = int(time.time() if now is None else now)
-        payload = {"sub": str(subject), "role": role.value, "exp": issued_at + max(60, int(ttl_s))}
+        role_value = normalize_role_value(role)
+        payload = {"sub": str(subject), "role": role_value, "exp": issued_at + max(60, int(ttl_s))}
         payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
         sig = hmac.new(
             self.get_session_secret().encode("utf-8"),

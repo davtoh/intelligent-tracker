@@ -262,6 +262,7 @@ class VideoTranscodeService:
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         stop_event: threading.Event | None = None,
         proc_holder: dict[str, Any] | None = None,
+        on_process_start: Callable[[int], None] | None = None,
     ) -> bool:
         """
         Transcode asynchronously into a staging `.part.mp4` file and atomically replace
@@ -283,6 +284,11 @@ class VideoTranscodeService:
         )
         if proc_holder is not None:
             proc_holder["proc"] = proc
+        if on_process_start is not None and getattr(proc, "pid", None) is not None:
+            try:
+                on_process_start(int(proc.pid))
+            except Exception:
+                logger.debug("on_process_start callback failed for pid=%s", getattr(proc, "pid", None))
 
         stderr_lines: list[str] = []
         done_event = threading.Event()

@@ -22,7 +22,9 @@
     windowEndSec: 0,
     dvrPlaylistUrl: null,
     dvrId: null,
+    dvrFilename: null,
     startedAt: null,
+    isPaused: false,
     seekTimer: null,
     player: null,
     initialized: false,
@@ -42,13 +44,8 @@
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
-  function scheduleTimeout(fn, ms) {
-    return global.setTimeout(fn, ms);
-  }
-
-  function cancelTimeout(id) {
-    return global.clearTimeout(id);
-  }
+  const scheduleTimeout = (fn, ms) => global.setTimeout(fn, ms);
+  const cancelTimeout = (id) => global.clearTimeout(id);
 
   function formatTimeLabel(span) {
     if (state.mode !== 'dvr_timeshift') {
@@ -61,6 +58,23 @@
     return clock ? `${rel} • ${clock}` : rel;
   }
 
+  function resolveStudioFilename() {
+    return state.dvrFilename || global.CameraRecording?.getCachedStatus?.(state.cameraId)?.filename || null;
+  }
+
+  function updateExtraControls() {
+    const pauseBtn = el('btn-live-dvr-pause');
+    const studioBtn = el('btn-live-dvr-open-studio');
+    if (pauseBtn) {
+      pauseBtn.hidden = !(state.mode === 'dvr_timeshift' && state.isInPast);
+      pauseBtn.textContent = state.isPaused ? '▶ Play' : '⏸ Pause';
+      pauseBtn.setAttribute?.('aria-pressed', String(Boolean(state.isPaused)));
+    }
+    if (studioBtn) {
+      studioBtn.hidden = !(state.mode === 'dvr_timeshift' && Boolean(resolveStudioFilename()));
+    }
+  }
+
   function updateUiControls() {
     const bar = el('live-dvr-scrubber-bar');
     const slider = el('live-dvr-slider');
@@ -69,25 +83,17 @@
     const liveBtn = el('btn-live-dvr-jump-live');
     if (!bar) return;
 
-    if (state.mode === 'hidden') {
-      bar.hidden = true;
-      return;
-    }
-    bar.hidden = false;
+    bar.hidden = state.mode === 'hidden';
+    if (bar.hidden) { updateExtraControls(); return; }
 
     const span = state.mode === 'dvr_timeshift'
-      ? Math.max(0.1, state.windowEndSec - state.windowStartSec)
-      : Math.max(0.1, state.durationSec);
+      ? Math.max(0.1, state.windowEndSec - state.windowStartSec) : Math.max(0.1, state.durationSec);
     const relOffset = state.mode === 'dvr_timeshift'
-      ? Math.max(0, state.currentOffsetSec - state.windowStartSec)
-      : Math.max(0, state.currentOffsetSec);
+      ? Math.max(0, state.currentOffsetSec - state.windowStartSec) : Math.max(0, state.currentOffsetSec);
     const pct = state.mode === 'dvr_timeshift' && !state.isInPast
-      ? 100
-      : Math.max(0, Math.min(100, (relOffset / span) * 100));
+      ? 100 : Math.max(0, Math.min(100, (relOffset / span) * 100));
 
-    if (slider && !state.isScrubbing) {
-      slider.value = String(Math.round(pct * 10) / 10);
-    }
+    if (slider && !state.isScrubbing) slider.value = String(Math.round(pct * 10) / 10);
     if (timeLabel) timeLabel.textContent = formatTimeLabel(span);
     if (modeBadge) {
       modeBadge.textContent = state.mode === 'dvr_timeshift' ? 'DVR TIMESHIFT' : 'VIDEO SEEK';
@@ -98,21 +104,22 @@
       liveBtn.classList.toggle('is-at-live', !state.isInPast);
       liveBtn.textContent = state.isInPast ? '● JUMP TO LIVE' : '● LIVE';
     }
+    updateExtraControls();
   }
 
   function showLiveFeed() {
-    const img = el('live-stream-img');
     const vid = el('live-dvr-video');
-    if (vid) {
-      try { vid.pause(); } catch (_e) { /* ignore */ }
-      vid.hidden = true;
-    }
+    if (vid) { try { vid.pause?.(); } catch (_e) { /* ignore */ } }
+    state.isPaused = false;
+    if (global.LiveDvrLayout?.applyTimeshift) { global.LiveDvrLayout.applyTimeshift(false); return; }
+    const img = el('live-stream-img');
+    if (vid) vid.hidden = true;
     if (img) img.hidden = false;
   }
 
   function showDvrVideo() {
-    const img = el('live-stream-img');
-    const vid = el('live-dvr-video');
+    if (global.LiveDvrLayout?.applyTimeshift) { global.LiveDvrLayout.applyTimeshift(true); return; }
+    const img = el('live-stream-img'), vid = el('live-dvr-video');
     if (img) img.hidden = true;
     if (vid) vid.hidden = false;
   }
@@ -140,6 +147,7 @@
       });
     }
     state.isInPast = true;
+    state.isPaused = false;
     state.currentOffsetSec = offsetSec;
     showDvrVideo();
     const curState = state.player.getState();
@@ -154,6 +162,30 @@
       if (p && typeof p.catch === 'function') p.catch(() => {});
     }
     updateUiControls();
+    return true;
+  }
+
+  function togglePause() {
+    if (state.mode !== 'dvr_timeshift' || !state.isInPast) return false;
+    const vid = el('live-dvr-video');
+    if (!vid) return false;
+    const shouldPlay = typeof vid.paused === 'boolean' ? vid.paused : state.isPaused;
+    if (shouldPlay) {
+      const p = vid.play?.();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      state.isPaused = false;
+    } else {
+      vid.pause?.();
+      state.isPaused = true;
+    }
+    updateUiControls();
+    return state.isPaused;
+  }
+
+  function openInStudio() {
+    const fname = resolveStudioFilename();
+    if (!fname || typeof global.CameraRecording?.openInVideoStudio !== 'function') return false;
+    global.CameraRecording.openInVideoStudio(fname);
     return true;
   }
 
@@ -204,6 +236,7 @@
       if (state.isInPast) jumpToLive();
       state.dvrPlaylistUrl = null;
       state.dvrId = null;
+      state.dvrFilename = null;
       state.startedAt = null;
     }
     state.cameraId = incomingCam || state.cameraId;
@@ -213,6 +246,7 @@
       state.mode = 'dvr_timeshift';
       state.dvrPlaylistUrl = dvr.playlist_url;
       state.dvrId = dvr.dvr_id || null;
+      state.dvrFilename = dvr.filename || data.recording?.filename || state.dvrFilename || null;
       state.startedAt = dvr.started_at ?? null;
       state.windowStartSec = Number(dvr.window_start_sec) || 0;
       state.windowEndSec = Number(dvr.window_end_sec || dvr.duration_s) || 0;
@@ -222,6 +256,7 @@
     }
 
     state.startedAt = null;
+    state.dvrFilename = null;
     if (state.isInPast) jumpToLive();
     if (data.is_seekable && Number(data.media_duration_s) > 0) {
       state.mode = 'video_seek';
@@ -238,19 +273,19 @@
   }
 
   function bindDom() {
-    const slider = el('live-dvr-slider');
-    const liveBtn = el('btn-live-dvr-jump-live');
+    const slider = el('live-dvr-slider'), liveBtn = el('btn-live-dvr-jump-live'), vid = el('live-dvr-video');
     if (slider) {
       slider.addEventListener('pointerdown', () => { state.isScrubbing = true; });
       slider.addEventListener('pointerup', () => { state.isScrubbing = false; });
       slider.addEventListener('input', (e) => handleSliderInput(e.target.value));
       slider.addEventListener('change', () => { state.isScrubbing = false; });
     }
-    if (liveBtn) {
-      liveBtn.addEventListener('click', () => jumpToLive());
-    }
-    const vid = el('live-dvr-video');
+    if (liveBtn) liveBtn.addEventListener('click', () => jumpToLive());
+    el('btn-live-dvr-pause')?.addEventListener?.('click', () => togglePause());
+    el('btn-live-dvr-open-studio')?.addEventListener?.('click', () => openInStudio());
     if (vid) {
+      vid.addEventListener('pause', () => { if (state.isInPast) { state.isPaused = true; updateExtraControls(); } });
+      vid.addEventListener('play', () => { if (state.isInPast) { state.isPaused = false; updateExtraControls(); } });
       vid.addEventListener('timeupdate', () => {
         if (state.mode === 'dvr_timeshift' && state.isInPast && !state.isScrubbing) {
           state.currentOffsetSec = state.windowStartSec + (Number(vid.currentTime) || 0);
@@ -285,22 +320,14 @@
   }
 
   const api = {
-    init,
-    onTelemetry,
-    handleSliderInput,
-    seekLiveVideo,
-    enterDvrTimeshift,
-    jumpToLive,
-    getState,
+    init, onTelemetry, handleSliderInput, seekLiveVideo,
+    enterDvrTimeshift, jumpToLive, togglePause, openInStudio, getState,
   };
   if (typeof window !== 'undefined') window.LiveDvrScrubber = api;
   global.LiveDvrScrubber = api;
 
   if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', init);
-    } else {
-      init();
-    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
   }
 })(typeof window !== 'undefined' ? window : globalThis);

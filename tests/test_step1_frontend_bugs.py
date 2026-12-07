@@ -250,6 +250,59 @@ class TestStep1FrontendBugs(unittest.TestCase):
         out = _run_node_vm([STATIC_DIR / "js" / "telemetry.js"], script)
         self.assertEqual(out["wsUrl"], "ws://test.local/ws/cam_1?token=tok_xyz")
 
+    def test_telemetry_ws_backs_off_on_1013_and_stops_on_1008(self) -> None:
+        script = r"""
+        const sockets = [], timers = []; let nextTid = 1;
+        sandbox.WebSocket = function (u) {
+          const ws = { url: u, close() {} };
+          sockets.push(ws); return ws;
+        };
+        sandbox.setTimeout = (fn, delay) => { const id = nextTid++; timers.push({ id, fn, delay, cleared: false }); return id; };
+        sandbox.clearTimeout = (id) => { const t = timers.find(x => x.id === id); if (t) t.cleared = true; };
+        sandbox.TelemetryGateway.initWebSocket('usb_0', () => {}, () => {});
+        const delays = [];
+        for (let i = 0; i < 5; i++) {
+          sockets[i].onclose({ code: 1013 });
+          const scheduled = timers[timers.length - 1];
+          delays.push(scheduled.delay);
+          scheduled.fn();
+        }
+        sockets[5].onmessage({ data: JSON.stringify({ status: 'online' }) });
+        sockets[5].onclose({ code: 1013 });
+        const resetDelay = timers[timers.length - 1].delay;
+        timers[timers.length - 1].fn();
+        const before1008 = timers.length;
+        sockets[6].onclose({ code: 1008 });
+        console.log(JSON.stringify({ delays, resetDelay, scheduledAfter1008: timers.length - before1008 }));
+        """
+        out = _run_node_vm([STATIC_DIR / "js" / "telemetry.js"], script)
+        self.assertEqual(out["delays"], [2000, 4000, 8000, 16000, 30000])
+        self.assertEqual(out["resetDelay"], 2000)
+        self.assertEqual(out["scheduledAfter1008"], 0)
+
+    def test_diagnostics_recovery_reattaches_live_stream_after_refresh(self) -> None:
+        script = r"""
+        const liveImg = makeEl('live-stream-img'), camSel = makeEl('active-camera-select', { value: 'usb_0', options: [{ value: 'usb_0' }] });
+        const wrapper = makeEl('video-wrapper'), banner = makeEl('active-camera-error-banner', { style: { display: 'none' } });
+        byId.set('live-stream-img', liveImg); byId.set('active-camera-select', camSel);
+        byId.set('video-wrapper', wrapper); byId.set('active-camera-error-banner', banner);
+        let camStatus = 'error';
+        sandbox.CameraManager = { getActiveCameras: () => [{ id: 'usb_0', status: camStatus }], refreshCameras: async () => { camStatus = 'online'; } };
+        sandbox.LivePlayer.showOfflinePoster(liveImg, 'error');
+        const offlineSrc = liveImg.src;
+        sandbox.CameraDiagnosticsUI.updateLiveBanner({ camera_id: 'usb_0', status: 'error', error_code: 'NO_PHYSICAL_CAMERA_AVAILABLE' });
+        const bannerDuringErr = banner.style.display;
+        sandbox.CameraDiagnosticsUI.updateLiveBanner({ camera_id: 'usb_0', status: 'online' });
+        Promise.resolve().then(() => Promise.resolve()).then(() => {
+          console.log(JSON.stringify({ offlineIsSvg: offlineSrc.startsWith('data:image/svg+xml'), bannerDuringErr, bannerAfter: banner.style.display, liveSrc: liveImg.src }));
+        });
+        """
+        out = _run_node_vm([STATIC_DIR / "js" / "live_player.js", STATIC_DIR / "js" / "camera_diagnostics_ui.js"], script)
+        self.assertTrue(out["offlineIsSvg"])
+        self.assertEqual(out["bannerDuringErr"], "flex")
+        self.assertEqual(out["bannerAfter"], "none")
+        self.assertIn("/stream/usb_0?annotated=false", out["liveSrc"])
+
 
 if __name__ == "__main__":
     unittest.main()

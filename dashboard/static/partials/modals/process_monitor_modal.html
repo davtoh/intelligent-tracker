@@ -1,0 +1,61 @@
+<!-- Role-Scoped Process Monitor Modal (OBS-100) -->
+<div class="modal-backdrop" id="modal-process-monitor" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="pm-modal-title">
+  <div class="modal-card glass-panel modal-lg pm-modal-card">
+    <div class="modal-header">
+      <div class="pm-header-title-wrap">
+        <h3 id="pm-modal-title">⚙️ Process &amp; Job Monitor</h3>
+        <span class="pm-scope-pill" id="pm-scope-pill">VIEW</span>
+      </div>
+      <div class="pm-header-actions">
+        <button class="btn btn-sm btn-outline" id="btn-refresh-process-monitor" type="button" title="Refresh process snapshot">↻ Refresh</button>
+        <button class="modal-close" id="btn-close-process-monitor" type="button" aria-label="Close Process Monitor">&times;</button>
+      </div>
+    </div>
+
+    <div class="pm-summary-bar" id="pm-summary-bar">
+      <div class="pm-stat-chip"><span class="pm-stat-label">Active Jobs</span><strong class="pm-stat-val" id="pm-stat-active-jobs">0</strong></div>
+      <div class="pm-stat-chip"><span class="pm-stat-label">Stalled</span><strong class="pm-stat-val" id="pm-stat-stalled">0</strong></div>
+      <div class="pm-stat-chip pm-admin-only" id="pm-stat-dvr-wrap" hidden><span class="pm-stat-label">DVR Rings</span><strong class="pm-stat-val" id="pm-stat-dvr">0</strong></div>
+      <div class="pm-stat-chip pm-admin-only" id="pm-stat-ai-wrap" hidden><span class="pm-stat-label">Live AI</span><strong class="pm-stat-val" id="pm-stat-ai">0</strong></div>
+      <span class="pm-updated-label" id="pm-updated-at">Idle</span>
+    </div>
+
+    <div class="modal-body-scroll pm-body">
+      <section class="pm-section" id="pm-jobs-section">
+        <div class="pm-section-head">
+          <h4>🎬 Video &amp; Analytics Jobs</h4>
+          <span class="pm-section-hint" id="pm-jobs-scope-hint">Your submitted jobs</span>
+        </div>
+        <div class="pm-list" id="pm-jobs-list">
+          <div class="pm-empty">No active or recent jobs.</div>
+        </div>
+      </section>
+
+      <section class="pm-section pm-admin-only" id="pm-dvr-section" hidden>
+        <div class="pm-section-head">
+          <h4>📼 DVR Ring Buffers (FFmpeg)</h4>
+          <span class="pm-section-hint">Admin system telemetry</span>
+        </div>
+        <div class="pm-list" id="pm-dvr-list">
+          <div class="pm-empty">No DVR rings active.</div>
+        </div>
+      </section>
+
+      <section class="pm-section pm-admin-only" id="pm-live-ai-section" hidden>
+        <div class="pm-section-head">
+          <h4>🧠 Live AI Scheduler &amp; Host Runtime</h4>
+          <span class="pm-section-hint" id="pm-scheduler-mode-label">Mode: --</span>
+        </div>
+        <div class="pm-host-strip" id="pm-host-metrics"></div>
+        <div class="pm-list" id="pm-live-ai-list">
+          <div class="pm-empty">No live camera pipelines registered.</div>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-footer pm-footer">
+      <span class="pm-footer-note" id="pm-error-banner" hidden></span>
+      <button class="btn btn-sm btn-outline" id="btn-close-process-monitor-footer" type="button">Close</button>
+    </div>
+  </div>
+</div>

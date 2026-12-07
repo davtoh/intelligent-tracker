@@ -3,7 +3,7 @@
 import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -25,8 +25,7 @@ def _resolve_dvr_service(request: Request) -> DvrService:
     return svc if isinstance(svc, DvrService) else get_dvr_service()
 
 
-def _resolve_camera_stream(camera_id: str) -> Any:
-    pool = get_camera_pool()
+def _resolve_camera_stream(camera_id: str, pool: Any) -> Any:
     if pool is None:
         return None
     if hasattr(pool, "get_stream"):
@@ -36,16 +35,14 @@ def _resolve_camera_stream(camera_id: str) -> Any:
 
 
 @router.get("/api/dvr/sessions")
-async def list_dvr_sessions(request: Request, active_only: bool = Query(False)):
+async def list_dvr_sessions(svc: DvrService = Depends(_resolve_dvr_service), active_only: bool = Query(False)):
     """List active and recent rolling CMAF/fMP4 DVR sessions."""
-    svc = _resolve_dvr_service(request)
     return {"sessions": svc.list_sessions(active_only=active_only)}
 
 
 @router.get("/api/dvr/{dvr_id}/manifest")
-async def get_dvr_manifest(dvr_id: str, request: Request):
+async def get_dvr_manifest(dvr_id: str, svc: DvrService = Depends(_resolve_dvr_service)):
     """Return live window metadata and CMAF playlist URL for a DVR session."""
-    svc = _resolve_dvr_service(request)
     manifest = svc.get_manifest(dvr_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=f"DVR session '{dvr_id}' not found")
@@ -53,9 +50,8 @@ async def get_dvr_manifest(dvr_id: str, request: Request):
 
 
 @router.get("/api/dvr/{dvr_id}/hls/{asset:path}")
-async def serve_dvr_hls_asset(dvr_id: str, asset: str, request: Request):
+async def serve_dvr_hls_asset(dvr_id: str, asset: str, svc: DvrService = Depends(_resolve_dvr_service)):
     """Serve CMAF/fMP4 HLS playlist, init segment, or media segment with strict path validation."""
-    svc = _resolve_dvr_service(request)
     try:
         resolved = svc.resolve_asset(dvr_id, asset)
     except ValueError as exc:
@@ -73,9 +69,9 @@ async def serve_dvr_hls_asset(dvr_id: str, asset: str, request: Request):
 
 
 @router.post("/api/cameras/{camera_id}/seek")
-async def seek_camera_stream(camera_id: str, payload: CameraSeekRequest):
+async def seek_camera_stream(camera_id: str, payload: CameraSeekRequest, pool=Depends(get_camera_pool)):
     """Seek a file-backed live camera stream and reset zone/tripwire state."""
-    sm = _resolve_camera_stream(camera_id)
+    sm = _resolve_camera_stream(camera_id, pool)
     if sm is None:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
     vs = getattr(sm, "video_source", None)

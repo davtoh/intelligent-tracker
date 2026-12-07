@@ -39,7 +39,8 @@
     if (!ctx || !canvas) return;
     const { width: cssW, height: cssH } = getCssDimensions(canvas);
     ctx.clearRect(0, 0, cssW, cssH);
-    if (!videoImg?.naturalWidth || !cssW || !cssH) return;
+    const dvrVid = el('live-dvr-video');
+    if ((dvrVid && !dvrVid.hidden) || !videoImg?.naturalWidth || !cssW || !cssH) return;
     const overlay = window.UnifiedCanvasOverlay, extras = latestState.sceneExtras || {}, camId = extras.cameraId || activeCameraGetter?.() || el('active-camera-select')?.value || null;
     const scales = overlay.resolveScaleFactors(cssW, cssH, extras.sourceRes, videoImg.naturalWidth, videoImg.naturalHeight), camName = extras.cameraName || el('active-camera-select')?.selectedOptions?.[0]?.textContent || camId;
     overlay.renderScene(ctx, {

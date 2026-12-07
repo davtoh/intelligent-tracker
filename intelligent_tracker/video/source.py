@@ -36,8 +36,12 @@ class VideoSource(VideoSeekMixin, StreamHibernationMixin, CaptureLifecycleMixin,
         read_timeout: float = 2.0,
         warmup_timeout: Optional[float] = None,
         max_reconnect_backoff: float = 30.0,
+        logical_source: Optional[Union[str, int]] = None,
+        device_name: Optional[str] = None,
     ):
         self.source = source
+        self.logical_source: Union[str, int] = logical_source if logical_source is not None else source
+        self.device_name: Optional[str] = device_name
         self.buffer_size = max(1, int(buffer_size))
         self.auto_reconnect = bool(auto_reconnect)
         self.reconnect_delay = float(reconnect_delay)

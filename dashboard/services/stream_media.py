@@ -7,15 +7,57 @@ heatmap encoding, telemetry reads, and interactive entity tagging.
 """
 
 import asyncio
+import copy
 import logging
 import threading
 from typing import Any, Dict, List, Optional
 import cv2
 import numpy as np
 
+from dashboard.schemas_hubs import default_hubs, validate_hub_entry
 from dashboard.services.entity_tagger import EntityTaggerService
 
 logger = logging.getLogger("intelligent_tracker.dashboard.media")
+
+
+def _default_hubs() -> Dict[str, Dict[str, Any]]:
+    """Return fresh deep copy of default per-camera HUB overlays."""
+    return default_hubs()
+
+
+def _merge_hubs_update(overlays: Dict[str, Any], hubs_patch: Dict[str, Any]) -> None:
+    """Validate and merge incoming HUB overlay updates and sync canvas_hub -> hud_position."""
+    hubs = overlays.get("hubs")
+    if not isinstance(hubs, dict):
+        hubs = _default_hubs()
+        overlays["hubs"] = hubs
+    for hub_id, patch in hubs_patch.items():
+        if patch is None:
+            if str(hub_id).startswith("custom_"):
+                hubs.pop(hub_id, None)
+            continue
+        if not isinstance(patch, dict):
+            raise ValueError(f"Invalid hub payload for '{hub_id}'")
+        hubs[hub_id] = validate_hub_entry(hub_id, patch, existing=hubs.get(hub_id))
+    if "canvas_hub" in hubs_patch and isinstance(hubs.get("canvas_hub"), dict):
+        ch = hubs["canvas_hub"]
+        overlays["hud_position"] = {
+            "x": float(ch["x"]),
+            "y": float(ch["y"]),
+            "anchor": str(ch.get("anchor", "top-left")),
+        }
+
+
+def _copy_overlays(overlays: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy of overlays with deep-copied nested hubs and hud_position dicts."""
+    snap = dict(overlays)
+    if isinstance(snap.get("hud_position"), dict):
+        snap["hud_position"] = dict(snap["hud_position"])
+    if isinstance(snap.get("hubs"), dict):
+        snap["hubs"] = copy.deepcopy(snap["hubs"])
+    else:
+        snap["hubs"] = _default_hubs()
+    return snap
 
 
 def _ensure_waiter_registry(obj: Any) -> tuple[threading.Lock, list[tuple[Any, Any]]]:
@@ -47,22 +89,29 @@ class StreamMediaMixin:
     def set_overlays(self, options: Dict[str, Any]) -> Dict[str, Any]:
         """Update floating video overlay settings dynamically."""
         with self._lock:
+            if not isinstance(self.overlays.get("hubs"), dict):
+                self.overlays["hubs"] = _default_hubs()
             for k, v in options.items():
                 if k == "hud_position" and isinstance(v, dict):
                     x, y = float(v["x"]), float(v["y"])
                     if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
                         raise ValueError("hud_position x and y must be in [0.0, 1.0]")
-                    self.overlays[k] = {"x": x, "y": y, "anchor": str(v.get("anchor", "top-left"))}
+                    pos = {"x": x, "y": y, "anchor": str(v.get("anchor", "top-left"))}
+                    self.overlays[k] = pos
+                    ch = self.overlays["hubs"].get("canvas_hub") or _default_hubs()["canvas_hub"]
+                    self.overlays["hubs"]["canvas_hub"] = {**ch, **pos}
+                elif k == "hubs" and isinstance(v, dict):
+                    _merge_hubs_update(self.overlays, v)
                 elif k in self.overlays:
                     self.overlays[k] = bool(v)
             if "heatmap" in options:
                 self.draw_heatmap = bool(options["heatmap"])
-            return dict(self.overlays)
+            return _copy_overlays(self.overlays)
 
     def get_overlays(self) -> Dict[str, Any]:
         """Get current overlay visibility flags."""
         with self._lock:
-            return dict(self.overlays)
+            return _copy_overlays(self.overlays)
 
     def get_bev_minimap_jpeg(self) -> bytes:
         """Render and encode real-time 2D Bird's-Eye-View (BEV) minimap image."""

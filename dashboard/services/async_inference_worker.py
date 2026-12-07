@@ -47,6 +47,7 @@ class AsyncInferenceWorker:
         self._stop_event = threading.Event()
         self._pending: tuple[np.ndarray, float, float, int] | None = None
         self._latest_result: FrameStepResult | None = None
+        self._step_seq: int = 0
         self._thread: threading.Thread | None = None
 
     @property
@@ -132,7 +133,8 @@ class AsyncInferenceWorker:
         if self._scheduler is not None and self.is_armed:
             if getattr(result, "tracks", None) or (getattr(result, "analytics", None) or {}).get("new_events"):
                 self._scheduler.promote_alarm(self._camera_id, now=mono_ts)
-        setattr(result, "inference_frame_seq", int(seq))
+        self._step_seq = int(seq) if int(seq) > self._step_seq else self._step_seq + 1
+        setattr(result, "inference_frame_seq", self._step_seq)
         setattr(result, "inference_timestamp", float(wall_ts))
         setattr(result, "_inference_monotonic_ts", float(mono_ts))
         setattr(result, "_inference_done_mono_ts", float(mono_ts) + (duration_ms / 1000.0))

@@ -123,6 +123,8 @@ class CameraHealthManager:
             return "Camera hardware index is unavailable or disconnected. Connect the camera and click Retry."
         if error_code == "DEVICE_LOCKED":
             return "Camera hardware is locked by another process. Click 'Release Blocked' or select an available device."
+        if error_code == "PROBE_TIMEOUT":
+            return "Hardware camera probe timed out (DirectShow/MSMF driver lock or high GPU load). Close conflicting camera apps or disable this camera and click Retry."
         if error_code == "RTSP_TIMEOUT":
             return "Network RTSP connection timed out. Verify camera IP, credentials, port 554, and RTSP stream URL."
         if error_code == "NO_FRAMES_DECODED":
@@ -189,6 +191,18 @@ def _pool_stream_matches(
     return False
 
 
+def _telemetry_resolution(tel: Dict[str, Any]) -> tuple[int, int]:
+    """Read ``source_resolution`` (``WxH`` string or pair) before width/height fallbacks (OBS-098)."""
+    src = tel.get("source_resolution")
+    if isinstance(src, str):
+        w_s, _, h_s = src.lower().partition("x")
+        if w_s.strip().isdigit() and h_s.strip().isdigit():
+            return int(w_s), int(h_s)
+    elif isinstance(src, (list, tuple)) and len(src) == 2 and all(isinstance(v, (int, float)) for v in src):
+        return int(src[0]), int(src[1])
+    return int(tel.get("width") or 640), int(tel.get("height") or 480)
+
+
 def _find_active_pool_snapshot(
     pool: Any, target_source: Union[str, int], *,
     requested_source: Optional[Union[str, int]] = None, device_name: Optional[str] = None,
@@ -216,7 +230,7 @@ def _find_active_pool_snapshot(
         if not jpeg_bytes:
             return {"success": False, "in_use": True, "error_code": "DEVICE_IN_USE", "error": f"Camera is already in use by channel '{cam_id}' (initializing or hibernating)", "source": str(target_source), "resolved_source": str(target_source), "active_stream_id": cam_id, "device_name": resolved_dev}
         tel = stream_mgr.get_latest_telemetry()
-        w, h = tel.get("width") or 640, tel.get("height") or 480
+        w, h = _telemetry_resolution(tel)
         return {"success": True, "in_use": True, "source": str(target_source), "resolution": f"{w}x{h}", "width": w, "height": h, "fps": round(float(tel.get("fps") or 30.0), 1), "backend": "Active StreamManager", "device_name": resolved_dev, "snapshot_base64": base64.b64encode(jpeg_bytes).decode("ascii"), "resolved_source": str(target_source), "active_stream_id": cam_id, "note": f"Camera is already streaming live in channel '{cam_id}'"}
     return None
 
@@ -225,6 +239,8 @@ def _resolve_test_target(
     target_source: Union[str, int], requested_source: Union[str, int], req_device: Optional[str], pool: Any
 ) -> tuple[Union[str, int], Optional[str], Optional[Dict[str, Any]]]:
     """Resolve non-network test sources via CameraPathResolver with active pool indices."""
+    from dashboard.services.camera_route_helpers import run_bounded_hw_call
+    from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError
     from intelligent_tracker.camera_resolver import CameraPathResolver
 
     is_net_or_synth = isinstance(target_source, str) and (
@@ -234,16 +250,13 @@ def _resolve_test_target(
     if is_net_or_synth:
         return target_source, req_device, None
     active_indices = pool.get_active_usb_indices() if (pool and hasattr(pool, "get_active_usb_indices")) else None
-    kwargs: Dict[str, Any] = {"device_name": req_device}
-    if active_indices:
-        kwargs["active_indices"] = active_indices
-    resolved_src, meta = CameraPathResolver.resolve_camera_source(target_source, **kwargs)
+    kwargs: Dict[str, Any] = {"device_name": req_device, **({"active_indices": active_indices} if active_indices else {})}
+    try:
+        resolved_src, meta = run_bounded_hw_call(target_source, str(req_device or target_source), CameraPathResolver.resolve_camera_source, target_source, **kwargs)
+    except CameraProbeTimeoutError as exc:
+        return target_source, req_device, {"success": False, "source": str(requested_source), "resolved_source": str(target_source), "error": str(exc), "error_code": "PROBE_TIMEOUT"}
     if meta.get("status") == "error":
-        return resolved_src, req_device, {
-            "success": False, "source": str(requested_source), "resolved_source": str(resolved_src),
-            "error": meta.get("error") or meta.get("error_code") or "Camera source unavailable",
-            "error_code": meta.get("error_code") or "SOURCE_UNAVAILABLE",
-        }
+        return resolved_src, req_device, {"success": False, "source": str(requested_source), "resolved_source": str(resolved_src), "error": meta.get("error") or meta.get("error_code") or "Camera source unavailable", "error_code": meta.get("error_code") or "SOURCE_UNAVAILABLE"}
     return resolved_src, meta.get("device_name") or req_device, None
 
 
@@ -251,30 +264,30 @@ def probe_camera_test_request(
     req: Any, pool: Any = None, device_name: Optional[str] = None
 ) -> Dict[str, Any]:
     """Probe a candidate camera source or reuse an active pool stream snapshot."""
+    from dashboard.services.camera_route_helpers import run_bounded_hw_call
+    from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError
     from intelligent_tracker.discovery import build_preset_rtsp_url, test_camera_connection
 
     req_device = device_name if device_name is not None else getattr(req, "device_name", None)
     target_source = req.source
     if req.preset and req.ip:
         target_source = build_preset_rtsp_url(
-            preset=req.preset, ip=req.ip, port=req.port or 554,
-            username=req.username or "", password=req.password or "",
-            channel=req.channel or 1, stream=req.stream or "main",
+            preset=req.preset, ip=req.ip, port=req.port or 554, username=req.username or "",
+            password=req.password or "", channel=req.channel or 1, stream=req.stream or "main",
         )
-    if target_source is None or target_source == "":
-        target_source = "synthetic"
-    requested_source = target_source
+    requested_source = target_source = "synthetic" if target_source in (None, "") else target_source
     if isinstance(target_source, str) and target_source.isdigit():
         target_source = int(target_source)
     target_source, resolved_device_name, err_resp = _resolve_test_target(target_source, requested_source, req_device, pool)
     if err_resp is not None:
         return err_resp
-    active = _find_active_pool_snapshot(
-        pool, target_source, requested_source=requested_source, device_name=resolved_device_name
-    )
+    active = _find_active_pool_snapshot(pool, target_source, requested_source=requested_source, device_name=resolved_device_name)
     if active is not None:
         return active
-    res = test_camera_connection(target_source)
+    try:
+        res = run_bounded_hw_call(target_source, str(resolved_device_name or target_source), test_camera_connection, target_source)
+    except CameraProbeTimeoutError as exc:
+        return {"success": False, "source": str(requested_source), "resolved_source": str(target_source), "error": str(exc), "error_code": "PROBE_TIMEOUT"}
     res["resolved_source"] = str(target_source)
     if resolved_device_name:
         res["device_name"] = resolved_device_name

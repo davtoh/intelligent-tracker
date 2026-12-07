@@ -7,8 +7,12 @@ import os
 import sys
 from typing import Any
 import urllib.error
-import urllib.request
 
+from intelligent_tracker.cli.http_client import (
+    CliAuthConfig,
+    CliHttpClient,
+    add_auth_arguments,
+)
 from intelligent_tracker.database import TrackerDB
 from intelligent_tracker.memory import (
     ConfidenceEngine,
@@ -31,6 +35,7 @@ def add_ask_arguments(parser: argparse.ArgumentParser, *, include_url: bool = Tr
     parser.add_argument("--limit", type=int, default=15, help="Maximum number of citations to return")
     parser.add_argument("--provider", choices=["local", "gemini"], default=None, help="Optional synthesis provider")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON output")
+    add_auth_arguments(parser, suppress_default=not include_url)
 
 
 def build_ask_parser() -> argparse.ArgumentParser:
@@ -78,7 +83,7 @@ def query_local_world(
     db = TrackerDB(db_path)
     try:
         conf_engine = ConfidenceEngine(db=db)
-        selected = (provider_name or os.getenv("WORLD_QUERY_PROVIDER", "")).strip().lower()
+        selected = (provider_name or os.getenv("WORLD_QUERY_PROVIDER") or "").strip().lower()
         provider = GeminiSemanticProvider() if selected == "gemini" else None
         engine = WorldQueryEngine(db=db, confidence_engine=conf_engine, provider=provider)
         result = engine.ask(
@@ -104,6 +109,7 @@ def query_remote_world(
     event_type: str | None = None,
     limit: int = 15,
     timeout_s: float = 10.0,
+    auth: CliAuthConfig | None = None,
 ) -> dict[str, Any]:
     """Execute a semantic world query against a running dashboard `/api/world/query` API."""
     payload = {
@@ -114,15 +120,13 @@ def query_remote_world(
         "event_type": event_type,
         "limit": max(1, int(limit)),
     }
-    body = json.dumps({k: v for k, v in payload.items() if v is not None}).encode("utf-8")
-    req = urllib.request.Request(
-        f"{base_url.rstrip('/')}/api/world/query",
-        data=body,
-        headers={"Content-Type": "application/json"},
+    clean_payload = {k: v for k, v in payload.items() if v is not None}
+    return CliHttpClient(base_url, auth=auth, timeout_s=timeout_s).request_json(
+        "/api/world/query",
         method="POST",
+        payload=clean_payload,
+        timeout_s=timeout_s,
     )
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-        return json.loads(resp.read().decode("utf-8"))
 
 
 def _fmt_ts(ts: float | int | None) -> str:
@@ -163,16 +167,32 @@ def format_ask_output(payload: dict[str, Any], *, as_json: bool = False) -> str:
 
 def _dispatch_ask_query(mode: str, target: str, query: str, args: argparse.Namespace) -> dict[str, Any]:
     """Dispatch parsed ask parameters to either remote API or local TrackerDB."""
-    common = {
-        "entity_id": getattr(args, "entity_id", None),
-        "camera_id": getattr(args, "camera_id", None),
-        "zone_id": getattr(args, "zone_id", None),
-        "event_type": getattr(args, "event_type", None),
-        "limit": int(getattr(args, "limit", 15)),
-    }
+    entity_id: int | None = getattr(args, "entity_id", None)
+    camera_id: str | None = getattr(args, "camera_id", None)
+    zone_id: str | None = getattr(args, "zone_id", None)
+    event_type: str | None = getattr(args, "event_type", None)
+    limit = int(getattr(args, "limit", 15))
     if mode == "remote":
-        return query_remote_world(target, query, **common)
-    return query_local_world(target, query, provider_name=getattr(args, "provider", None), **common)
+        return query_remote_world(
+            target,
+            query,
+            entity_id=entity_id,
+            camera_id=camera_id,
+            zone_id=zone_id,
+            event_type=event_type,
+            limit=limit,
+            auth=CliAuthConfig.from_args(args),
+        )
+    return query_local_world(
+        target,
+        query,
+        entity_id=entity_id,
+        camera_id=camera_id,
+        zone_id=zone_id,
+        event_type=event_type,
+        limit=limit,
+        provider_name=getattr(args, "provider", None),
+    )
 
 
 def execute_ask_args(args: argparse.Namespace, *, fallback_url: str | None = None) -> int:

@@ -166,15 +166,13 @@ class AdminConfigService:
     """Thread-safe YAML admin settings store with live DVR/profile propagation and guarded wipe."""
 
     def __init__(
-        self,
-        settings_path: str | Path | None = None,
-        *,
-        dvr_service: Any = None,
+        self, settings_path: str | Path | None = None, *, dvr_service: Any = None,
+        camera_pool: Any = None, video_job_manager: Any = None,
     ) -> None:
         env_path = os.getenv("TRACKER_APP_SETTINGS_PATH", "").strip()
         resolved = Path(settings_path) if settings_path is not None else Path(env_path or DEFAULT_SETTINGS_PATH)
         self._path = resolved
-        self._dvr_service = dvr_service
+        self._dvr_service, self._camera_pool, self._video_job_manager = dvr_service, camera_pool, video_job_manager
         self._lock = threading.RLock()
         self._cached_stat_sig: tuple[int, int] | None = None
         self._settings = self._load_from_disk()
@@ -268,13 +266,7 @@ class AdminConfigService:
         result["active_profile_path"] = AVAILABLE_PROFILES[name]
         return result
 
-    def wipe_custom_data(
-        self,
-        scopes: list[str],
-        confirm_token: str,
-        *,
-        base_dir: Path | None = None,
-    ) -> dict[str, Any]:
+    def wipe_custom_data(self, scopes: list[str], confirm_token: str, *, base_dir: Path | None = None) -> dict[str, Any]:
         """Selectively wipe requested data scopes when guarded by confirm_token == 'WIPE'."""
         if confirm_token != "WIPE":
             raise ValueError("Confirmation token must be exact string 'WIPE'")
@@ -284,14 +276,8 @@ class AdminConfigService:
         invalid = [s for s in requested if s not in WIPE_SCOPES]
         if invalid:
             raise ValueError(f"Invalid wipe scopes: {invalid}. Allowed: {sorted(WIPE_SCOPES)}")
-        if "dvr" in requested:
-            svc = self._dvr_service if self._dvr_service is not None else get_dvr_service()
-            active = svc.list_sessions(active_only=True) if hasattr(svc, "list_sessions") else []
-            if active:
-                raise ValueError(
-                    f"Cannot wipe DVR cache while {len(active)} active DVR session(s) are running"
-                )
-
+        if "dvr" in requested or "videos" in requested:
+            _assert_wipe_scopes_idle(requested, self._dvr_service, self._camera_pool, self._video_job_manager)
         paths = resolve_reset_paths(base_dir)
         plan = {item.key: item for item in build_reset_plan(paths)}
         selected_items = [plan[s] for s in requested if s != "dvr" and s in plan]
@@ -312,6 +298,26 @@ class AdminConfigService:
             return [str(dvr_dir)], []
         except OSError as exc:
             return [], [f"{dvr_dir}: {exc}"]
+
+
+def _assert_wipe_scopes_idle(requested: list[str], dvr_service: Any, pool: Any, job_mgr: Any) -> None:
+    """Reject wiping DVR/videos while active recordings or transcode jobs are running."""
+    svc = dvr_service if dvr_service is not None else get_dvr_service()
+    active_dvr = svc.list_sessions(active_only=True) if hasattr(svc, "list_sessions") else []
+    if active_dvr:
+        raise ValueError(f"Cannot wipe DVR/videos while {len(active_dvr)} active DVR session(s) are running")
+    if "videos" not in requested:
+        return
+    if pool is None:
+        import dashboard.dependencies as _deps
+        pool = getattr(_deps, "_camera_pool", None)
+    if pool is not None and any(getattr(m, "is_recording", False) for m in list(getattr(pool, "streams", {}).values())):
+        raise ValueError("Cannot wipe videos while active camera recording(s) are running")
+    if job_mgr is None:
+        from dashboard.services.video_jobs_service import get_video_job_manager
+        job_mgr = get_video_job_manager()
+    if job_mgr is not None and hasattr(job_mgr, "list_jobs") and any(getattr(j, "job_type", "") == "transcode" for j in job_mgr.list_jobs(active_only=True)):
+        raise ValueError("Cannot wipe videos while active transcode job(s) are running")
 
 
 _service_lock = threading.Lock()

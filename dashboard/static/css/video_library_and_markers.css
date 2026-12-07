@@ -1,0 +1,193 @@
+/* Video Library Filter/Group/Sort Controls & Layer-Filtered Marker Timeline (OBS-128, OBS-129) */
+
+.video-library-panel .panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.video-library-count {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted, #94a3b8);
+}
+
+.video-library-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  align-items: center;
+}
+
+.video-library-controls .form-control-sm,
+.video-library-controls .form-select-sm {
+  flex: 1 1 115px;
+  min-width: 0;
+  font-size: 0.75rem;
+  padding: 4px 8px;
+}
+
+.video-library-controls #video-filter-search {
+  flex: 1 1 100%;
+}
+
+#btn-video-filters-reset[hidden] {
+  display: none;
+}
+
+.video-group-section {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.video-group-summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary, #cbd5e1);
+  padding: 2px 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.video-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.video-meta-badge {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.75);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.video-meta-badge-live {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.video-meta-badge-cam {
+  border-color: rgba(6, 182, 212, 0.45);
+  color: #67e8f9;
+}
+
+.video-meta-badge-indexed {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.scrubber-timeline-marker {
+  background: var(--marker-color, #06b6d4);
+  width: 6px;
+  height: 10px;
+  transition: transform 0.12s ease;
+}
+
+.scrubber-timeline-marker:hover,
+.scrubber-timeline-marker:focus-visible {
+  transform: translateX(-50%) scaleY(1.35);
+  outline: 2px solid rgba(255, 255, 255, 0.65);
+  outline-offset: 1px;
+}
+
+.scrubber-marker-crossing {
+  background: var(--marker-color, #f59e0b);
+  border-radius: 999px;
+  width: 7px;
+}
+
+.scrubber-marker-alarm {
+  background: #ef4444;
+  width: 7px;
+  height: 12px;
+  top: -1px;
+}
+
+.scrubber-marker-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  z-index: 30;
+  min-width: 180px;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scrubber-marker-popover[hidden] {
+  display: none;
+}
+
+.marker-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.marker-pop-kind {
+  font-weight: 700;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(6, 182, 212, 0.2);
+  color: #67e8f9;
+}
+
+.marker-kind-crossing {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+.marker-kind-alarm {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.marker-pop-layer {
+  font-size: 0.68rem;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid #06b6d4;
+}
+
+.marker-pop-time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted, #94a3b8);
+}
+
+.marker-pop-body {
+  color: #f8fafc;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

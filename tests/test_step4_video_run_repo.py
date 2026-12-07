@@ -48,6 +48,7 @@ class TestStep4VideoRunRepo(unittest.TestCase):
 
         fetched = self.db.get_video_run("run_abc123", include_detections=True)
         self.assertIsNotNone(fetched)
+        assert fetched is not None
         self.assertEqual(fetched["config"], {"sample_rate": 5})
         self.assertEqual(fetched["frame_detections"], detections)
 
@@ -73,6 +74,7 @@ class TestStep4VideoRunRepo(unittest.TestCase):
 
         stream = self.db.get_video_detection_stream("clip.mp4")
         self.assertIsNotNone(stream)
+        assert stream is not None
         self.assertEqual(stream["run_id"], "run_h264")
         self.assertEqual(stream["frame_count"], 1)
 
@@ -81,6 +83,8 @@ class TestStep4VideoRunRepo(unittest.TestCase):
         self.db.save_video_run("yard_h264.mp4", self._sample_report(), run_id="r2", timestamp=20.0)
         self.assertTrue(self.db.update_video_run_resolution("r1", [1920, 1080], 29.97))
         updated = self.db.get_video_run("r1")
+        self.assertIsNotNone(updated)
+        assert updated is not None
         self.assertEqual(updated["source_resolution"], [1920, 1080])
         self.assertAlmostEqual(updated["source_fps"], 29.97, places=2)
 
@@ -91,6 +95,7 @@ class TestStep4VideoRunRepo(unittest.TestCase):
 
     def test_media_columns_present_and_migrations_idempotent(self) -> None:
         with self.db._lock:
+            assert self.db._conn is not None
             for table in ("sightings", "world_timeline_events"):
                 cols = {
                     row[1]
@@ -106,18 +111,26 @@ class TestStep4VideoRunRepo(unittest.TestCase):
     def test_legacy_db_migration_preserves_existing_rows(self) -> None:
         legacy_path = os.path.join(self._tmpdir.name, "legacy.db")
         conn = sqlite3.connect(legacy_path)
-        conn.execute(
-            "CREATE TABLE sightings (id INTEGER PRIMARY KEY, entity_id INTEGER, source TEXT, timestamp TIMESTAMP);"
-        )
-        conn.execute("INSERT INTO sightings (entity_id, source) VALUES (1, 'cam0');")
-        conn.commit()
-        conn.close()
+        try:
+            conn.execute(
+                "CREATE TABLE sightings (id INTEGER PRIMARY KEY, entity_id INTEGER, source TEXT, timestamp TIMESTAMP);"
+            )
+            conn.execute("INSERT INTO sightings (entity_id, source) VALUES (1, 'cam0');")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
         migrated = TrackerDB(db_path=legacy_path)
         self.addCleanup(migrated.close)
+        assert migrated._conn is not None
         row = migrated._conn.execute(
             "SELECT entity_id, source, video_filename, media_offset_sec FROM sightings;"
         ).fetchone()
+        self.assertIsNotNone(row)
+        assert row is not None
         self.assertEqual((row["entity_id"], row["source"], row["video_filename"]), (1, "cam0", ""))
         self.assertEqual(row["media_offset_sec"], 0.0)
 

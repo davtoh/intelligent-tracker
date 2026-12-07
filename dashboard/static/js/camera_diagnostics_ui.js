@@ -8,6 +8,8 @@
   'use strict';
 
   let currentDiagCameraId = null;
+  const lastDiagStatus = new Map();
+  const recoveringCameras = new Set();
 
   function escapeHtml(str) {
     if (!str) return '';
@@ -48,7 +50,7 @@
           showToast(`${label} failed: ${data.detail || 'Error'}`, 'warning');
         }
       } catch (e) {
-        showToast(`Network error: ${e.message}`, 'danger');
+        showToast(`Network error: ${e.message}`, 'error');
       } finally {
         btn.disabled = false;
         btn.textContent = idleLabel;
@@ -78,7 +80,14 @@
       'release',
       '⏳ Releasing...',
       '🔓 Release Device Lock',
-      (data) => showToast(`Camera lock released: ${data.release_result?.status || 'Done'}`, 'success')
+      (data) => {
+        if (data.retry?.status === 'online') {
+          showToast('Camera lock released and stream restarted.', 'success');
+          refreshRecoveredLiveCamera(currentDiagCameraId);
+        } else {
+          showToast(`Camera lock released: ${data.release_result?.status || 'Done'}`, 'success');
+        }
+      }
     );
     bindDiagActionButton(
       document.getElementById('diag-btn-probe-channel'),
@@ -100,11 +109,18 @@
     );
   }
 
-  function refreshRecoveredLiveCamera(camId) {
+  async function refreshRecoveredLiveCamera(camId) {
     if (!camId) return;
+    await window.CameraManager?.refreshCameras?.();
     const activeSelect = document.getElementById('active-camera-select');
-    if (activeSelect && activeSelect.value === camId && typeof window.switchCamera === 'function') {
-      window.switchCamera(camId);
+    const isActive = !activeSelect || !activeSelect.value || activeSelect.value === camId;
+    if (isActive) {
+      if (typeof window.App?.switchCamera === 'function') window.App.switchCamera(camId);
+      else if (typeof window.switchCamera === 'function') window.switchCamera(camId);
+      const liveImg = document.getElementById('live-stream-img');
+      if (typeof window.LivePlayer?.attachLiveStream === 'function') {
+        window.LivePlayer.attachLiveStream(liveImg, camId, true);
+      }
     }
     checkActiveCameraHealth();
   }
@@ -130,7 +146,7 @@
       }
       return data;
     } catch (e) {
-      showToast(`Network error: ${e.message}`, 'danger');
+      showToast(`Network error: ${e.message}`, 'error');
       return null;
     } finally {
       if (btn) {
@@ -166,12 +182,28 @@
     }
   }
 
+  function maybeTriggerRecovery(diag, hadErrorBanner) {
+    const camId = diag?.camera_id;
+    const prev = camId ? lastDiagStatus.get(camId) : null;
+    if (camId && diag?.status) lastDiagStatus.set(camId, diag.status);
+    if (diag?.status !== 'online' || !camId || recoveringCameras.has(camId)) return;
+    const liveImg = document.getElementById('live-stream-img');
+    const offlinePoster = window.LivePlayer?.OFFLINE_POSTER_SVG || '';
+    const imgSrc = String(liveImg?.src || '');
+    const showingOffline = Boolean((offlinePoster && imgSrc === offlinePoster) || imgSrc.includes('Camera Offline'));
+    const activeCam = document.getElementById('active-camera-select')?.value || '';
+    if ((!activeCam || activeCam === camId) && (prev === 'error' || hadErrorBanner || showingOffline)) {
+      recoveringCameras.add(camId);
+      Promise.resolve(refreshRecoveredLiveCamera(camId)).finally(() => recoveringCameras.delete(camId));
+    }
+  }
+
   function updateLiveBanner(diag) {
     const videoWrapper = document.getElementById('video-wrapper');
-    if (!videoWrapper) return;
-
     let banner = document.getElementById('active-camera-error-banner');
     if (diag.status === 'error') {
+      if (diag?.camera_id) lastDiagStatus.set(diag.camera_id, 'error');
+      if (!videoWrapper) return;
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'active-camera-error-banner';
@@ -195,17 +227,13 @@
           </button>
         </div>
       `;
-      const btnRetry = banner.querySelector('#btn-banner-retry');
-      if (btnRetry) {
-        btnRetry.addEventListener('click', () => retryCameraConnection(diag.camera_id, btnRetry));
-      }
-      const btnDiag = banner.querySelector('#btn-banner-diagnose');
-      if (btnDiag) {
-        btnDiag.addEventListener('click', () => openDiagnosticModal(diag.camera_id));
-      }
-    } else if (banner) {
-      banner.style.display = 'none';
+      banner.querySelector('#btn-banner-retry')?.addEventListener('click', (e) => retryCameraConnection(diag.camera_id, e.currentTarget));
+      banner.querySelector('#btn-banner-diagnose')?.addEventListener('click', () => openDiagnosticModal(diag.camera_id));
+      return;
     }
+    const hadErrorBanner = Boolean(banner && banner.style?.display !== 'none');
+    if (banner) banner.style.display = 'none';
+    maybeTriggerRecovery(diag, hadErrorBanner);
   }
 
   function renderDiagDetails(data) {
@@ -270,7 +298,9 @@
     openDiagnosticModal: openDiagnosticModal,
     closeDiagnosticModal: closeDiagnosticModal,
     checkActiveCameraHealth: checkActiveCameraHealth,
+    updateLiveBanner: updateLiveBanner,
     retryCameraConnection: retryCameraConnection,
+    refreshRecoveredLiveCamera: refreshRecoveredLiveCamera,
   };
 
   document.addEventListener('DOMContentLoaded', init);

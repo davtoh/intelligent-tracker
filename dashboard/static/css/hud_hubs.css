@@ -1,0 +1,100 @@
+/* hud_hubs.css — Multi-HUB Overlays, Custom HUB Popover & Draggable #live HUD Reposition Layer */
+
+#live-hud-reposition-layer[hidden],
+#studio-custom-hub-popover[hidden],
+#btn-studio-custom-hub-delete[hidden] {
+  display: none;
+}
+
+.live-hud-reposition-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  background: rgba(2, 6, 23, 0.28);
+  border: 1px dashed rgba(56, 189, 248, 0.55);
+  pointer-events: auto;
+  user-select: none;
+}
+
+.live-hud-drag-handle {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 28px;
+  max-width: min(260px, 90%);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.8);
+  color: #e0f2fe;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: grab;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+}
+
+.live-hud-drag-handle.is-dragging {
+  cursor: grabbing;
+  border-color: #22d3ee;
+  background: rgba(8, 47, 73, 0.95);
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.35);
+}
+
+.live-hud-drag-handle.is-hidden-hub {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.studio-custom-hub-popover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.custom-hub-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-secondary, #94a3b8);
+  min-width: 0;
+}
+
+.custom-hub-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-main, #f8fafc);
+  cursor: pointer;
+}
+
+.custom-hub-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.studio-hub-pills-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.overlay-feature-pill.hub-pill-edit {
+  padding-inline: 6px;
+}

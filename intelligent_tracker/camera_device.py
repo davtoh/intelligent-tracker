@@ -20,11 +20,13 @@ import cv2
 import numpy as np
 
 from intelligent_tracker.camera_device_enum import (
+    bounded_device_lock,
     enumerate_camera_devices,
     get_darwin_device_names,
     get_linux_device_names,
     get_windows_device_names,
     is_virtual_camera_entry,
+    open_capture_with_backend_fallback,
 )
 
 logger = logging.getLogger("intelligent_tracker.camera_device")
@@ -147,33 +149,26 @@ class CameraDeviceHandler:
         width: Optional[int] = None,
         height: Optional[int] = None,
         test_read: bool = True,
+        require_physical: bool = False,
     ) -> Tuple[Optional[cv2.VideoCapture], str]:
         """Open video capture device with automatic backend fallback and dimension configuration."""
-        with cls._device_lock:
-            if isinstance(source, str) and source.isdigit():
-                source = int(source)
-            if isinstance(source, str):
-                return _open_string_source(source, width, height, cls.safe_release)
-
+        if isinstance(source, str) and source.isdigit():
+            source = int(source)
+        if isinstance(source, str):
+            return _open_string_source(source, width, height, cls.safe_release)
+        with bounded_device_lock(cls._device_lock) as acquired:
+            if not acquired:
+                logger.warning("Device lock busy (wedged hardware probe); refusing open for device #%s", source)
+                return None, "DEVICE_LOCKED"
+            if require_physical:
+                entry = _lookup_device_info(cls.get_device_infos(), source)
+                if entry is not None and entry.get("is_virtual", False):
+                    return None, "VIRTUAL_REJECTED"
             backends = [preferred_backend] if preferred_backend is not None else cls.get_preferred_backends()
-            for b in backends:
-                try:
-                    cap = cv2.VideoCapture(source, b) if b != cv2.CAP_ANY else cv2.VideoCapture(source)
-                    if cap and cap.isOpened():
-                        if not test_read:
-                            _configure_capture_resolution(cap, width, height)
-                            return cap, getattr(cap, "getBackendName", lambda: str(b))()
-                        ret, frame = cap.read()
-                        if ret and cls.validate_frame(frame):
-                            _configure_capture_resolution(cap, width, height)
-                            return cap, getattr(cap, "getBackendName", lambda: str(b))()
-                        cls.safe_release(cap, settle_delay=0.15)
-                    else:
-                        cls.safe_release(cap, settle_delay=0.05)
-                except Exception as e:
-                    logger.debug("Backend %s failed for device #%s: %s", b, source, e)
-                    cls.safe_release(None, settle_delay=0.05)
-            return None, "FAILED"
+            return open_capture_with_backend_fallback(
+                source, backends, cls.validate_frame, _configure_capture_resolution,
+                cls.safe_release, width=width, height=height, test_read=test_read,
+            )
 
     @classmethod
     def get_device_infos(cls) -> List[Dict[str, Any]]:
@@ -221,7 +216,9 @@ class CameraDeviceHandler:
     @classmethod
     def probe_device(cls, index: int) -> Optional[Dict[str, Any]]:
         """Probe a single camera index safely without driver locking."""
-        with cls._device_lock:
+        with bounded_device_lock(cls._device_lock) as acquired:
+            if not acquired:
+                return None
             cap, backend_name = cls.open_camera(index, test_read=True)
             if not cap or not cap.isOpened():
                 return None
@@ -254,7 +251,7 @@ class CameraDeviceHandler:
             skip.update(active_devices.keys())
         backend_default = _default_backend_name()
         infos = cls.get_device_infos()
-        with cls._device_lock:
+        with bounded_device_lock(cls._device_lock) as acquired:
             discovered = []
             for idx in range(max_devices):
                 if idx in skip:
@@ -274,6 +271,8 @@ class CameraDeviceHandler:
                         "valid": True, "in_use": True, "is_virtual": is_virt,
                     })
                     continue
+                if not acquired:
+                    continue
                 dev_info = cls.probe_device(idx)
                 if dev_info:
                     discovered.append(dev_info)
@@ -287,36 +286,37 @@ class CameraDeviceHandler:
         max_devices: int = 6,
         prefer_physical: bool = True,
         active_indices: Optional[Collection[int]] = None,
+        candidate_indices: Optional[Collection[int]] = None,
     ) -> Optional[int]:
         """Find first working camera index; never falls through to virtual when prefer_physical=True."""
         skip = set(active_indices or ())
         infos = cls.get_device_infos()
-        with cls._device_lock:
-            working_devices = []
-            for idx in range(max_devices):
+        if candidate_indices is not None:
+            candidates = list(dict.fromkeys(int(i) for i in candidate_indices))
+        else:
+            physical_first = (
+                [int(d["index"]) for d in infos if 0 <= int(d["index"]) < max_devices and not d.get("is_virtual", False)]
+                if (prefer_physical and infos)
+                else []
+            )
+            candidates = list(dict.fromkeys([*physical_first, *range(max_devices)]))
+        with bounded_device_lock(cls._device_lock) as acquired:
+            if not acquired:
+                return None
+            for pos, idx in enumerate(candidates):
                 if idx in skip:
                     entry = _lookup_device_info(infos, idx)
-                    if entry is not None:
-                        working_devices.append({**entry, "in_use": True, "valid": True})
+                    if entry is not None and (not prefer_physical or not entry.get("is_virtual", False)):
+                        logger.info("Selected camera #%d (%s)", idx, entry.get("name", ""))
+                        return idx
                     continue
                 dev_info = cls.probe_device(idx)
-                if dev_info:
-                    working_devices.append(dev_info)
-                if sys.platform.startswith("win"):
+                if dev_info and (not prefer_physical or not dev_info.get("is_virtual", False)):
+                    logger.info("Selected camera #%d (%s)", dev_info.get("index"), dev_info.get("name"))
+                    return dev_info.get("index")
+                if sys.platform.startswith("win") and pos + 1 < len(candidates):
                     time.sleep(0.1)
-
-            if not working_devices:
-                return None
-            if prefer_physical:
-                physical = [d for d in working_devices if not d.get("is_virtual", False)]
-                if not physical:
-                    return None
-                chosen = physical[0]
-                logger.info("Selected physical camera #%d (%s)", chosen.get("index"), chosen.get("name"))
-                return chosen.get("index")
-            chosen = working_devices[0]
-            logger.info("Selected camera #%d (%s)", chosen.get("index"), chosen.get("name"))
-            return chosen.get("index")
+            return None
 
     @classmethod
     def resolve_source(

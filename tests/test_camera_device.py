@@ -120,8 +120,9 @@ class TestCameraDeviceHandler(unittest.TestCase):
         first_idx = CameraDeviceHandler.find_first_working_camera(max_devices=3)
         self.assertEqual(first_idx, 1)
 
+    @patch.object(CameraDeviceHandler, "get_device_infos", return_value=[{"index": 1, "name": "USB Camera 1", "is_virtual": False}])
     @patch.object(CameraDeviceHandler, "find_first_working_camera", return_value=1)
-    def test_resolve_camera_source_real(self, mock_first):
+    def test_resolve_camera_source_real(self, _mock_first, _mock_infos):
         """Verify resolve_camera_source('real') returns discovered hardware index."""
         res = resolve_camera_source("real")
         self.assertEqual(res, 1)
@@ -132,6 +133,19 @@ class TestCameraDeviceHandler(unittest.TestCase):
         self.assertEqual(resolve_camera_source("2"), 2)
         self.assertEqual(resolve_camera_source("synthetic"), "synthetic")
         self.assertEqual(resolve_camera_source("rtsp://10.0.0.1:554/live"), "rtsp://10.0.0.1:554/live")
+
+
+class TestCameraDeviceEarlyReturn(unittest.TestCase):
+    """Focused early-return contract tests for CameraDeviceHandler."""
+
+    @patch.object(CameraDeviceHandler, "get_device_infos", return_value=[{"index": 0, "name": "USB Cam", "is_virtual": False}])
+    @patch.object(CameraDeviceHandler, "probe_device")
+    def test_find_first_working_camera_returns_early_without_probing_remaining_indices(self, mock_probe, _mock_infos):
+        """Verify find_first_working_camera returns immediately after the first working physical index."""
+        mock_probe.return_value = {"index": 0, "name": "USB Cam", "is_virtual": False, "valid": True}
+        first_idx = CameraDeviceHandler.find_first_working_camera(max_devices=6, prefer_physical=True)
+        self.assertEqual(first_idx, 0)
+        mock_probe.assert_called_once_with(0)
 
 
 if __name__ == "__main__":

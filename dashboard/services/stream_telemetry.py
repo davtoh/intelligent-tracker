@@ -87,7 +87,7 @@ def _extract_track_telemetry(tracks: dict[int, Any], homography: Any) -> list[di
     for tid, trk in tracks.items():
         if not _should_emit_telemetry_track(trk, has_confirmed):
             continue
-        gx, gy = homography.track_to_ground(trk.bbox)
+        gx, gy = homography.track_to_ground(trk.bbox) if getattr(homography, "track_to_ground", None) else (0.0, 0.0)
         entity_cat = getattr(trk, "entity_category", None)
         learned_cls = getattr(trk, "learned_class", None)
         resolved_cat = entity_cat or getattr(trk, "category", None) or learned_cls or getattr(trk, "label", "person")
@@ -202,6 +202,7 @@ def build_stream_telemetry(
     svc = getattr(manager, "_processing_mode_service", None)
     sched = getattr(svc, "scheduler", None) if svc is not None else None
     cam_sched = sched.get_camera_summary(manager.camera_id) if sched is not None else {}
+    homography = getattr(manager, "homography", None)
     return {
         "camera_id": manager.camera_id, "status": "online",
         "detector_model": detector_model, "detector_status": detector_status,
@@ -209,8 +210,8 @@ def build_stream_telemetry(
         "resolution": f"{src_w}x{src_h}", "source_resolution": [src_w, src_h],
         "frame_count": frame_count, "frame_seq": frame_count,
         "inference_frame_seq": inf_seq, "inference_lag_ms": inf_lag,
-        "homography_calibrated": bool(getattr(manager, "homography", None) and manager.homography.is_calibrated),
-        "overlays": dict(manager.overlays), "active_tracks": _extract_track_telemetry(tracks, manager.homography),
+        "homography_calibrated": bool(homography is not None and getattr(homography, "is_calibrated", False)),
+        "overlays": dict(manager.overlays), "active_tracks": _extract_track_telemetry(tracks, homography),
         "zones": _build_zones_data(manager.analytics), "tripwires": _build_tripwires_data(manager.analytics),
         "recent_alerts": _extract_recent_alerts(manager.event_bus),
         "unread_alert_count": _resolve_unread_alert_count(manager), "recording": rec_status,

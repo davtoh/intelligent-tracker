@@ -337,9 +337,7 @@ def submit_async_analytics_job(
         finally:
             finalize_progressive_stream(job.job_id)
 
-    return job_mgr.submit_job(
-        job_type="analytics", filename=safe_name, runner_fn=_runner, initial_metrics=config_meta,
-    )
+    return job_mgr.submit_job("analytics", safe_name, _runner, config_meta, created_by=str(opts.get("created_by") or "system"))
 
 
 def run_sync_analytics(safe_name: str, path: str, opts: dict[str, Any]) -> dict[str, Any]:

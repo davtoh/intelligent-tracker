@@ -80,7 +80,7 @@ class TestStep1Session3SeekAndRouting(unittest.TestCase):
         res = _run_node_vm(
             [JS_DIR / "scrubber_library_bridge.js"],
             """
-            const btnPlay = makeEl('btn-play-pause', 'button');
+            const btnPlay = makeEl('scrubber-btn-play', 'button');
             btnPlay.textContent = '⏸ Pause';
             let pauseCount = 0; let loadCalls = 0; let overlayRenders = 0;
             window.ScrubberOverlay = { render: () => { overlayRenders += 1; }, loadDetections: () => {} };

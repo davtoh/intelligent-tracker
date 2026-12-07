@@ -90,13 +90,19 @@
       maxDelayMs: options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
       stallTimeoutMs: options.stallTimeoutMs ?? DEFAULT_STALL_TIMEOUT_MS,
       now: options.now || Date.now,
+      onLoadCallback: typeof options.onLoad === 'function' ? options.onLoad : null,
+      onErrorCallback: typeof options.onError === 'function' ? options.onError : null,
       onError: null,
       onLoad: null,
     };
-    state.onError = () => scheduleReconnect(img, state);
+    state.onError = () => {
+      state.onErrorCallback?.(state.attempt + 1);
+      scheduleReconnect(img, state);
+    };
     state.onLoad = () => {
       state.attempt = 0;
       state.lastSrc = img.src || state.lastSrc;
+      state.onLoadCallback?.();
       armStallWatchdog(img, state);
     };
     img.addEventListener?.('error', state.onError);

@@ -15,9 +15,53 @@ from typing import Any, Callable
 from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.services.diagnostic_bridge import capture_runtime_exception
 from intelligent_tracker.camera_device import CameraDeviceHandler
+from intelligent_tracker.camera_probe_guard import (
+    CameraProbeTimeoutError,
+    is_hardware_camera_source,
+    run_bounded_camera_probe,
+)
 from intelligent_tracker.camera_resolver import CameraPathResolver
 
 logger = logging.getLogger("intelligent_tracker.camera_source_bootstrap")
+
+
+def _is_shutting_down() -> bool:
+    """Lazily query process shutdown flag without creating circular imports."""
+    from dashboard.dependencies import is_shutting_down
+
+    return bool(is_shutting_down())
+
+
+def _timeout_probe_meta(exc: CameraProbeTimeoutError) -> dict[str, Any]:
+    """Build normalized metadata dict for a timed-out or cancelled hardware probe."""
+    return {
+        "resolved_by": "probe_timeout",
+        "status": "error",
+        "error_code": "PROBE_TIMEOUT",
+        "error": str(exc),
+    }
+
+
+def _resolve_source_bounded(
+    raw_source: Any,
+    device_name: str | None,
+    resolver: Any,
+    probe_timeout_s: float | None,
+) -> tuple[Any, dict[str, Any]]:
+    """Resolve source with bounded timeout guard when targeting local hardware."""
+    if not is_hardware_camera_source(raw_source):
+        return resolver.resolve_camera_source(raw_source, device_name=device_name)
+    try:
+        return run_bounded_camera_probe(
+            resolver.resolve_camera_source,
+            raw_source,
+            device_name=device_name,
+            timeout_s=probe_timeout_s,
+            label=str(device_name or raw_source),
+            cancel_check=_is_shutting_down,
+        )
+    except CameraProbeTimeoutError as exc:
+        return raw_source, _timeout_probe_meta(exc)
 
 
 def probe_source_readiness(
@@ -25,27 +69,35 @@ def probe_source_readiness(
     device_name: str | None = None,
     resolver: Any = CameraPathResolver,
     active_usb_indices: set[int] | None = None,
+    probe_timeout_s: float | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """Resolve a camera source and pre-flight check files and numeric hardware devices."""
-    resolved_source, meta = resolver.resolve_camera_source(raw_source, device_name=device_name)
-    if meta.get("status") == "error":
+    resolved_source, meta = _resolve_source_bounded(raw_source, device_name, resolver, probe_timeout_s)
+    if meta.get("status") == "error" or not isinstance(resolved_source, int):
         return resolved_source, meta
 
-    if isinstance(resolved_source, int):
-        if meta.get("error_code") == "NO_PHYSICAL_CAMERA_AVAILABLE" or meta.get("device_in_registry") is False:
-            return resolved_source, {
-                **meta,
-                "status": "error",
-                "error_code": meta.get("error_code") or "DEVICE_UNAVAILABLE",
-            }
-        if active_usb_indices and resolved_source in active_usb_indices:
-            return resolved_source, meta
-        if CameraDeviceHandler.probe_device(resolved_source) is None:
-            return resolved_source, {
-                **meta,
-                "status": "error",
-                "error_code": "DEVICE_UNAVAILABLE",
-            }
+    if meta.get("error_code") == "NO_PHYSICAL_CAMERA_AVAILABLE" or meta.get("device_in_registry") is False:
+        return resolved_source, {
+            **meta,
+            "status": "error",
+            "error_code": meta.get("error_code") or "DEVICE_UNAVAILABLE",
+        }
+    if active_usb_indices and resolved_source in active_usb_indices:
+        return resolved_source, meta
+    if meta.get("resolved_by") == "auto_detect":
+        return resolved_source, meta
+    try:
+        dev_info = run_bounded_camera_probe(
+            CameraDeviceHandler.probe_device,
+            resolved_source,
+            timeout_s=probe_timeout_s,
+            label=f"{device_name or raw_source}#{resolved_source}",
+            cancel_check=_is_shutting_down,
+        )
+    except CameraProbeTimeoutError as exc:
+        return resolved_source, _timeout_probe_meta(exc)
+    if dev_info is None:
+        return resolved_source, {**meta, "status": "error", "error_code": "DEVICE_UNAVAILABLE"}
     return resolved_source, meta
 
 
@@ -71,6 +123,8 @@ def _record_probe_error(
     err_code = meta.get("error_code", "FILE_NOT_FOUND")
     if err_code == "NO_PHYSICAL_CAMERA_AVAILABLE":
         err_msg = str(meta.get("error") or f"No physical hardware camera available ({raw_source})")
+    elif err_code == "PROBE_TIMEOUT":
+        err_msg = str(meta.get("error") or f"Hardware camera probe timed out ({raw_source})")
     elif err_code == "DEVICE_UNAVAILABLE":
         err_msg = f"Camera device #{resolved_source} unavailable: {raw_source}"
     else:
@@ -86,7 +140,14 @@ def _record_probe_error(
             camera_id=camera_id, name=name, source=str(raw_source),
             enabled=enabled, extra={"status": "offline", "error_code": err_code},
         ))
-    logger.warning("Camera stream [%s] '%s' registered offline (%s): %s", camera_id, name, err_code, raw_source)
+    if err_code == "PROBE_TIMEOUT":
+        capture_runtime_exception(
+            CameraProbeTimeoutError(err_msg),
+            context={"camera_id": camera_id, "source": str(raw_source), "error_code": err_code},
+        )
+        logger.error("Camera stream [%s] '%s' probe timed out — marked offline: %s", camera_id, name, err_msg)
+    else:
+        logger.warning("Camera stream [%s] '%s' registered offline (%s): %s", camera_id, name, err_code, raw_source)
 
 
 def _construct_manager_safely(
@@ -137,7 +198,12 @@ def bootstrap_camera_stream(
     )
     if mgr is None:
         return None
+    effective_dev_name = device_name or meta.get("device_name")
     mgr._resolved_source, mgr._source_error = resolved_source, False
+    mgr._logical_source, mgr._device_name = raw_source, effective_dev_name
+    vs = getattr(mgr, "video_source", None)
+    if vs is not None:
+        vs.logical_source, vs.device_name = raw_source, effective_dev_name
     mgr._processing_mode_service, mgr._in_camera_pool = coordinator.processing_mode_service, True
     mgr.is_armed = bool(cfg.get("armed", False))
     with coordinator._lock:

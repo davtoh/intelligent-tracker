@@ -7,7 +7,7 @@ Exposes ``/ws/multiview`` with Origin/token validation, concurrent session
 capping (close 1013), and delegation to ``MultiviewSession``.
 """
 
-from fastapi import APIRouter, WebSocket
+from fastapi import APIRouter, Depends, WebSocket
 
 from dashboard.dependencies import get_camera_pool, get_shutdown_event, get_stream_manager
 from dashboard.services.multiview.limits import get_multiview_limits
@@ -22,7 +22,11 @@ router = APIRouter(tags=["multiview"])
 
 
 @router.websocket("/ws/multiview")
-async def websocket_multiview(websocket: WebSocket) -> None:
+async def websocket_multiview(
+    websocket: WebSocket,
+    pool=Depends(get_camera_pool),
+    stream_manager=Depends(get_stream_manager),
+) -> None:
     """Serve multiplexed binary thumbnail frames for the multi-camera grid."""
     allowed, reason = authorize_websocket(websocket)
     if not allowed:
@@ -35,10 +39,10 @@ async def websocket_multiview(websocket: WebSocket) -> None:
     try:
         session = MultiviewSession(
             websocket,
-            pool=get_camera_pool(websocket),
+            pool=pool,
             limits=limits,
             shutdown_event=get_shutdown_event(),
-            stream_manager=get_stream_manager(websocket),
+            stream_manager=stream_manager,
         )
         await session.run()
     finally:

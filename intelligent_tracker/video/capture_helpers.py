@@ -1,10 +1,63 @@
 """Pure helper utilities for capture backoff, warmup timeouts, and frame geometry."""
 
+import logging
 from typing import Any
 import cv2
 import numpy as np
 
 from intelligent_tracker.video.frame_timing import resolve_effective_fps
+
+logger = logging.getLogger(__name__)
+_PHYSICAL_SOURCE_ALIASES = frozenset({"real", "physical", "hardware", "auto", "webcam"})
+
+
+def requires_physical_camera(logical_source: Any, device_name: str | None = None) -> bool:
+    """Return True when logical source intent demands a non-virtual physical camera."""
+    if isinstance(logical_source, str) and logical_source.strip().lower() in _PHYSICAL_SOURCE_ALIASES:
+        return True
+    return bool(device_name and str(device_name).strip())
+
+
+def resolve_physical_webcam_index(
+    source: int,
+    logical_source: Any,
+    device_name: str | None = None,
+) -> int | None:
+    """Verify target webcam index is still non-virtual; re-resolve or return None if shifted."""
+    if not requires_physical_camera(logical_source, device_name):
+        return source
+    from intelligent_tracker.camera_device import CameraDeviceHandler
+    from intelligent_tracker.camera_resolver import CameraPathResolver
+
+    infos = CameraDeviceHandler.get_device_infos()
+    if not infos:
+        return source
+    entry = next((d for d in infos if d.get("index") == source), None)
+    clean_dev = str(device_name or "").strip().lower()
+    is_virtual = bool(entry and entry.get("is_virtual", False))
+    name_mismatch = bool(entry and clean_dev and clean_dev not in str(entry.get("name", "")).lower())
+    if entry is not None and not is_virtual and not name_mismatch:
+        return source
+
+    query = logical_source if isinstance(logical_source, str) and logical_source.strip() else "real"
+    resolved, meta = CameraPathResolver.resolve_camera_source(
+        query, device_name=device_name, prefer_physical=True
+    )
+    if isinstance(resolved, int) and meta.get("status") != "error" and not meta.get("is_virtual", False):
+        if resolved != source:
+            logger.info(
+                "VideoSource re-resolved physical camera (%s / %s) from index #%d to #%d",
+                logical_source, device_name or "", source, resolved,
+            )
+        return resolved
+
+    if is_virtual:
+        logger.warning(
+            "VideoSource refusing virtual camera '%s' at shifted index #%d for physical source '%s'",
+            entry.get("name", "") if entry else "", source, logical_source,
+        )
+        return None
+    return source if entry is None and not clean_dev else None
 
 
 def compute_capture_timing(worker: Any) -> tuple[float, float]:
@@ -140,5 +193,7 @@ __all__ = [
     "handle_file_eof",
     "handle_read_failure_helper",
     "probe_capture_dimensions",
+    "requires_physical_camera",
+    "resolve_physical_webcam_index",
     "rewind_or_reopen_loop_video",
 ]

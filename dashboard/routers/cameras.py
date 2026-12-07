@@ -16,6 +16,7 @@ from typing import Optional
 import cv2
 from dashboard.services.camera_pool_queries import snapshot_pool_streams
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 
 from dashboard.camera_pool import CameraPool
 from dashboard.dependencies import (
@@ -29,15 +30,16 @@ from dashboard.schemas import (
     CameraUpdateRequest,
     OverlayUpdateRequest,
 )
-from dashboard.services.camera_diagnostics import (
-    collect_active_usb_metadata,
-    probe_camera_test_request,
+from dashboard.services.camera_diagnostics import probe_camera_test_request
+from dashboard.services.camera_route_helpers import (
+    add_camera_from_request,
+    build_update_response,
+    discover_cameras_sync,
+    release_camera_handles,
+    update_camera_from_request,
 )
 from dashboard.stream_manager import StreamManager
-from intelligent_tracker.discovery import (
-    CAMERA_PRESETS,
-    discover_all_cameras,
-)
+from intelligent_tracker.discovery import CAMERA_PRESETS
 
 logger = logging.getLogger("intelligent_tracker.dashboard.routers.cameras")
 
@@ -90,15 +92,8 @@ async def add_camera(
     if not pool:
         raise HTTPException(status_code=503, detail="Camera pool not initialized")
 
-    pool.add_camera(
-        camera_id=req.id, name=req.name, source=req.source, cam_type=req.type or "rtsp",
-        detector=req.detector, tracker=req.tracker, confidence=req.confidence,
-        classes=req.classes if not isinstance(req.classes, str) else [c.strip() for c in req.classes.split(",") if c.strip()],
-        tracked_categories=req.tracked_categories if not isinstance(req.tracked_categories, str) else [c.strip() for c in req.tracked_categories.split(",") if c.strip()],
-        enabled=req.enabled if req.enabled is not None else True, autostart=True,
-        details=req.details, armed=bool(req.armed), agnostic_nms=req.agnostic_nms,
-    )
-    return {"status": "success", "camera": pool.camera_configs.get(req.id)}
+    camera = await asyncio.to_thread(add_camera_from_request, pool, req)
+    return {"status": "success", "camera": camera}
 
 
 @router.get("/api/cameras/discover")
@@ -109,17 +104,9 @@ async def discover_cameras_route(
     pool: Optional[CameraPool] = Depends(get_camera_pool),
 ):
     """Probe physical USB webcams, ONVIF WS-Discovery, and local RTSP network cameras."""
-    active_indices = pool.get_active_usb_indices() if pool else None
-    active_devices = collect_active_usb_metadata(pool, active_indices) if (pool and active_indices) else None
-    cams = discover_all_cameras(
-        include_usb=include_usb,
-        include_onvif=include_onvif,
-        include_lan_rtsp=include_lan_rtsp,
-        mock_fallback=True,
-        active_indices=active_indices,
-        active_devices=active_devices,
+    return await asyncio.to_thread(
+        discover_cameras_sync, pool, include_usb, include_onvif, include_lan_rtsp
     )
-    return [c.to_dict() for c in cams]
 
 
 @router.post("/api/cameras/test")
@@ -128,7 +115,9 @@ async def test_camera_route(
     pool: Optional[CameraPool] = Depends(get_camera_pool),
 ):
     """Test video source connectivity and return live preview snapshot."""
-    return probe_camera_test_request(req, pool=pool, device_name=req.device_name)
+    return await asyncio.to_thread(
+        probe_camera_test_request, req, pool=pool, device_name=req.device_name
+    )
 
 
 @router.post("/api/cameras/release")
@@ -137,12 +126,7 @@ async def release_cameras_route():
     Safely release video hardware capture handles and unbind COM driver graphs.
     Useful when camera feeds become blocked by ungracefully closed sessions.
     """
-    from intelligent_tracker.camera_device import CameraDeviceHandler
-    CameraDeviceHandler.safe_release(None, settle_delay=0.3)
-    return {
-        "success": True,
-        "message": "Camera device handles and DirectShow graphs safely released with driver cooldown.",
-    }
+    return await asyncio.to_thread(release_camera_handles)
 
 
 @router.get("/api/cameras/presets")
@@ -222,22 +206,9 @@ async def update_camera(
     if not pool or camera_id not in pool.camera_configs:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
 
-    success = await asyncio.to_thread(
-        pool.update_camera,
-        camera_id=camera_id,
-        name=req.name,
-        source=req.source,
-        cam_type=req.type,
-        enabled=req.enabled,
-        detector=req.detector,
-        tracker=req.tracker,
-        confidence=req.confidence,
-        classes=req.classes if not isinstance(req.classes, str) else [c.strip() for c in req.classes.split(",") if c.strip()],
-        tracked_categories=req.tracked_categories if not isinstance(req.tracked_categories, str) else [c.strip() for c in req.tracked_categories.split(",") if c.strip()],
-        armed=req.armed,
-        agnostic_nms=req.agnostic_nms,
-    )
-    return {"status": "success" if success else "failed", "camera": pool.camera_configs.get(camera_id)}
+    success = await asyncio.to_thread(update_camera_from_request, pool, camera_id, req)
+    status_code, body = build_update_response(pool, camera_id, success)
+    return body if status_code == 200 else JSONResponse(content=body, status_code=status_code)
 
 
 @router.delete("/api/cameras/{camera_id}")
@@ -249,7 +220,7 @@ async def delete_camera(
     if not pool or camera_id not in pool.camera_configs:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
 
-    pool.remove_camera(camera_id)
+    await asyncio.to_thread(pool.remove_camera, camera_id)
     return {"status": "success", "deleted": camera_id}
 
 
@@ -263,7 +234,7 @@ async def toggle_camera_stream(
     if not pool or camera_id not in pool.camera_configs:
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
 
-    new_state = pool.toggle_camera(camera_id, enabled)
+    new_state = await asyncio.to_thread(pool.toggle_camera, camera_id, enabled)
     return {"status": "success", "camera_id": camera_id, "enabled": new_state}
 
 

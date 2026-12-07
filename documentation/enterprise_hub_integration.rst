@@ -166,6 +166,13 @@ Where ``payload_json`` contains:
 
 The edge node verifies the signature in constant time (``hmac.compare_digest``), rejects expired tokens (``exp < now``), and grants ``ADMIN`` or ``VIEW`` scope without requiring a separate local password login.
 
+CLI operator commands (``intelligent-tracker-ctl`` and ``intelligent-tracker ask``) accept the same delegated token via ``--token`` / ``IT_AUTH_TOKEN`` (or local session login via ``--password`` / ``IT_AUTH_PASSWORD`` with automatic ``it_session`` + ``X-CSRF-Token`` handling):
+
+.. code-block:: bash
+
+   intelligent-tracker-ctl --url "$APP_URL" --token "$IT_AUTH_TOKEN" list
+   intelligent-tracker-ctl --url "$APP_URL" --token "$IT_AUTH_TOKEN" record start cam_01 --no-layers
+
 Rolling CMAF/fMP4 DVR Endpoints
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

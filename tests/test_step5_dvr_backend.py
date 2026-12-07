@@ -256,7 +256,10 @@ class TestDvrAndSeekApi(unittest.TestCase):
         fake_pool = MagicMock()
         fake_pool.get_stream.side_effect = lambda cid: {"file_cam": sm_seek, "rtsp_cam": sm_live}.get(cid)
 
-        with patch("dashboard.routers.dvr.get_camera_pool", return_value=fake_pool):
+        from dashboard.dependencies import get_camera_pool
+
+        self.client.app.dependency_overrides[get_camera_pool] = lambda: fake_pool
+        try:
             r_ok = self.client.post("/api/cameras/file_cam/seek", json={"offset_sec": 4.2})
             self.assertEqual(r_ok.status_code, 200)
             self.assertEqual(r_ok.json()["offset_sec"], 4.2)
@@ -270,6 +273,8 @@ class TestDvrAndSeekApi(unittest.TestCase):
 
             r_missing = self.client.post("/api/cameras/unknown_cam/seek", json={"offset_sec": 2.0})
             self.assertEqual(r_missing.status_code, 404)
+        finally:
+            self.client.app.dependency_overrides.pop(get_camera_pool, None)
 
     def test_telemetry_includes_media_offset_and_dvr_and_videos_lists_active_dvr(self) -> None:
         self._register_fake_dvr("cam1_rec99", "cam1")

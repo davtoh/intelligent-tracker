@@ -186,10 +186,10 @@
       const ms = state.mediaSource;
       if (!ms || ms.readyState !== 'open' || state.sourceBuffer?.updating) return;
       if (Number.isFinite(state.totalDurationSec) && state.totalDurationSec > 0) {
-        try { ms.duration = state.totalDurationSec; } catch (_) {}
+        try { ms.duration = state.totalDurationSec; } catch (err) { console.debug('[DvrMsePlayer] duration sync skipped:', err); }
       }
       if (state.ended && state.appendQueue.length === 0) {
-        try { ms.endOfStream(); } catch (_) {}
+        try { ms.endOfStream(); } catch (err) { console.debug('[DvrMsePlayer] endOfStream skipped:', err); }
       }
     }
 

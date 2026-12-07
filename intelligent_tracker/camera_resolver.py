@@ -22,6 +22,33 @@ logger = logging.getLogger("intelligent_tracker.camera_resolver")
 WORKSPACE_ROOT = Path(__file__).resolve().parents[1]
 
 
+def _match_device_by_name(
+    infos: List[Dict[str, Any]],
+    target_idx: int,
+    device_name: Optional[str],
+) -> Optional[Tuple[int, Dict[str, Any]]]:
+    """Match a registered hardware camera by friendly name and log index drift."""
+    if not device_name:
+        return None
+    clean_target = device_name.strip().lower()
+    for info in infos:
+        name = str(info.get("name", ""))
+        if clean_target in name.lower():
+            cur_idx = int(info["index"])
+            if cur_idx != target_idx:
+                logger.info("Hardware device '%s' shifted from index #%d to index #%d", device_name, target_idx, cur_idx)
+            return cur_idx, {
+                "resolved_by": "device_name_match",
+                "device_index": cur_idx,
+                "device_name": name,
+                "device_path": info.get("device_path", ""),
+                "is_virtual": bool(info.get("is_virtual", False)),
+                "original_index": target_idx,
+                "status": "ok",
+            }
+    return None
+
+
 class CameraPathResolver:
     """
     Environment-agnostic camera source and storage path resolver.
@@ -119,6 +146,14 @@ class CameraPathResolver:
                 }
         return None
 
+    @staticmethod
+    def _no_physical_camera_result() -> Tuple[str, Dict[str, Any]]:
+        logger.warning("No physical camera found; refusing virtual camera fallback for 'real'")
+        return "", {
+            "resolved_by": "no_physical_camera", "status": "error",
+            "error": "No physical hardware camera available", "error_code": "NO_PHYSICAL_CAMERA_AVAILABLE",
+        }
+
     @classmethod
     def _resolve_auto_camera(
         cls,
@@ -128,13 +163,18 @@ class CameraPathResolver:
         """Resolve 'real'/'auto' sources while strictly preferring physical cameras."""
         infos = CameraDeviceHandler.get_device_infos()
         infos_by_idx = {d["index"]: d for d in infos}
+        physical = [d for d in infos if not d.get("is_virtual", False)]
         if prefer_physical:
             active_match = cls._find_active_physical_camera(infos_by_idx, active_indices)
             if active_match is not None:
                 return active_match
+            if infos and not physical:
+                return cls._no_physical_camera_result()
         find_kwargs: Dict[str, Any] = {"prefer_physical": prefer_physical}
         if active_indices:
             find_kwargs["active_indices"] = active_indices
+        if prefer_physical and physical:
+            find_kwargs["candidate_indices"] = [int(d["index"]) for d in physical]
         idx = CameraDeviceHandler.find_first_working_camera(**find_kwargs)
         if idx is not None:
             info = infos_by_idx.get(idx)
@@ -145,7 +185,6 @@ class CameraPathResolver:
                 "resolved_by": "auto_detect", "device_index": idx, "device_name": dev_name,
                 "device_path": dev_path, "is_virtual": is_virt, "status": "ok",
             }
-        physical = [d for d in infos if not d.get("is_virtual", False)]
         if physical:
             chosen = physical[0]
             logger.warning("Auto-detect had no open stream; falling back to physical device #%d (%s)", chosen["index"], chosen["name"])
@@ -154,11 +193,7 @@ class CameraPathResolver:
                 "device_name": chosen["name"], "device_path": chosen.get("device_path", ""),
                 "is_virtual": False, "status": "ok",
             }
-        logger.error("No physical camera found; refusing virtual camera fallback for 'real'")
-        return "", {
-            "resolved_by": "no_physical_camera", "status": "error",
-            "error": "No physical hardware camera available", "error_code": "NO_PHYSICAL_CAMERA_AVAILABLE",
-        }
+        return cls._no_physical_camera_result()
 
     @classmethod
     def _resolve_numeric_camera(
@@ -166,29 +201,18 @@ class CameraPathResolver:
     ) -> Tuple[Union[str, int], Dict[str, Any]]:
         """Resolve a numeric camera index with friendly-name drift remapping and registry metadata."""
         infos = CameraDeviceHandler.get_device_infos()
-        if device_name:
-            clean_target = device_name.strip().lower()
-            for info in infos:
-                name = str(info.get("name", ""))
-                if clean_target in name.lower():
-                    cur_idx = int(info["index"])
-                    if cur_idx != target_idx:
-                        logger.info("Hardware device '%s' shifted from index #%d to index #%d", device_name, target_idx, cur_idx)
-                    return cur_idx, {
-                        "resolved_by": "device_name_match",
-                        "device_index": cur_idx,
-                        "device_name": name,
-                        "device_path": info.get("device_path", ""),
-                        "is_virtual": bool(info.get("is_virtual", False)),
-                        "original_index": target_idx,
-                        "status": "ok",
-                    }
+        name_match = _match_device_by_name(infos, target_idx, device_name)
+        if name_match is not None:
+            return name_match
         by_idx = {int(d["index"]): d for d in infos}
         matched = by_idx.get(target_idx)
         in_registry = (matched is not None) if infos else None
         resolved_name = str(matched["name"]) if matched else f"USB Camera {target_idx}"
         dev_path = str(matched.get("device_path", "")) if matched else ""
         is_virt = bool(matched["is_virtual"]) if matched else CameraDeviceHandler.is_virtual_device(resolved_name, dev_path)
+        if is_virt:
+            # Numeric indices (e.g. "0") may land on a virtual camera after re-enumeration; warn, never silently reindex.
+            logger.warning("Numeric camera index #%d resolves to virtual device '%s'", target_idx, resolved_name)
         return target_idx, {
             "resolved_by": "numeric_index",
             "device_index": target_idx,

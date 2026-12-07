@@ -119,16 +119,24 @@ def _resolve_job_manager(job_mgr: Any) -> Any:
 
 
 def _build_transcode_runner(
-    output_path: str, filename: str, target_path: str, target_name: str
+    output_path: str, filename: str, target_path: str, target_name: str, job_mgr: Any = None,
 ) -> Callable[[Any, Any, Any], dict[str, Any]]:
     """Create a VideoJobManager runner closure for async H.264 transcoding."""
-    def _runner(_job: Any, stop_event: Any, progress_cb: Any) -> dict[str, Any]:
+    def _runner(job: Any, stop_event: Any, progress_cb: Any) -> dict[str, Any]:
+        proc_holder: dict[str, Any] = {}
+
+        def _on_start(pid: int) -> None:
+            if job_mgr is not None and hasattr(job_mgr, "set_job_pid"):
+                job_mgr.set_job_pid(job.job_id, pid)
+
         VideoTranscodeService.transcode_to_h264_async(
             input_path=output_path,
             output_path=target_path,
             target_resolution=None,
             progress_callback=progress_cb,
             stop_event=stop_event,
+            proc_holder=proc_holder,
+            on_process_start=_on_start,
         )
         size_mb = round(os.path.getsize(target_path) / (1024 * 1024), 2) if os.path.isfile(target_path) else 0.0
         return {
@@ -159,7 +167,7 @@ def maybe_queue_h264_transcode(meta: dict[str, Any], job_mgr: Any = None, *, ena
         return None
     if hasattr(mgr, "get_active_job_for_file") and mgr.get_active_job_for_file(filename) is not None:
         return None
-    runner = _build_transcode_runner(output_path, filename, pair["output_path"], pair["output_filename"])
+    runner = _build_transcode_runner(output_path, filename, pair["output_path"], pair["output_filename"], job_mgr=mgr)
     try:
         job = mgr.submit_job(
             job_type="transcode", filename=filename, runner_fn=runner,

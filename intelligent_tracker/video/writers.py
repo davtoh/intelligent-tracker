@@ -22,8 +22,9 @@ def _open_cv_writer(
     parent = os.path.dirname(os.path.abspath(output_path))
     if parent:
         os.makedirs(parent, exist_ok=True)
+    fourcc_fn = getattr(cv2, "VideoWriter_fourcc")
     for codec in codecs:
-        fourcc = cv2.VideoWriter_fourcc(*codec)
+        fourcc = fourcc_fn(*codec)
         writer = cv2.VideoWriter(output_path, fourcc, float(fps), (int(width), int(height)))
         if writer is not None and writer.isOpened():
             return writer, codec
@@ -91,6 +92,7 @@ class PipelineVideoWriter:
         self.max_duration_s = max_duration_s
 
         self._lock = threading.RLock()
+        self._writer: cv2.VideoWriter | None
         self._writer, self.codec = _open_cv_writer(
             self.output_path, self.fps, self.width, self.height, tuple(codecs)
         )
@@ -100,6 +102,11 @@ class PipelineVideoWriter:
         self.stopped_at: float | None = None
         self._start_mono = time.monotonic()
         self._stop_mono: float | None = None
+
+    @property
+    def using_fallback(self) -> bool:
+        """Direct OpenCV writer is never a rolling DVR fallback wrapper."""
+        return False
 
     @property
     def is_open(self) -> bool:

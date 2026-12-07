@@ -110,7 +110,7 @@
     const badge = document.getElementById('live-stream-status-badge');
     const badgeText = document.getElementById('live-stream-status-text');
     if (!badge || !badgeText) return;
-    badge.className = `status-pill ${status}`;
+    badge.className = `stream-status-badge status-pill ${status}`;
     const labels = { online: 'LIVE', paused: 'PAUSED', offline: 'OFFLINE', reconnecting: 'RECONNECTING...' };
     if (labels[status]) badgeText.textContent = labels[status];
   }
@@ -202,8 +202,8 @@
     if (isSameHealthyStream(videoImg, cleanBase, annotatedParam, forceReconnect)) { setStreamStatus('online'); return; }
     window.MediaEmptyState?.hideEmpty?.(videoImg, 'block');
     videoImg.src = `${cleanBase}?annotated=${annotatedParam}&t=${Date.now()}`;
-    window.MjpegReconnect?.attach?.(videoImg);
-    setStreamStatus('online');
+    window.MjpegReconnect?.attach?.(videoImg, { onLoad: () => setStreamStatus('online'), onError: () => setStreamStatus('reconnecting') });
+    setStreamStatus('reconnecting');
     if (resolvedCam) window.ProcessingModeUI?.syncCameraFocus?.(resolvedCam);
   }
 

@@ -95,3 +95,20 @@ def run_startup_gallery_reembed(db: Any) -> None:
         reembed_mismatched_signatures(db)
     except Exception as exc:
         logger.warning("Startup gallery re-embed check skipped: %s", exc)
+
+
+def start_hardware_watcher(application: Any, pool: Any) -> None:
+    """Start the non-blocking HardwareWatcher and expose it on ``app.state`` (OBS-133)."""
+    from dashboard.services.hardware_watcher import HardwareWatcher
+
+    watcher = HardwareWatcher(pool)
+    watcher.start()
+    application.state.hardware_watcher = watcher
+
+
+def stop_hardware_watcher(application: Any) -> None:
+    """Stop the HardwareWatcher before pool teardown; safe when it was never started."""
+    watcher = getattr(application.state, "hardware_watcher", None)
+    if watcher is not None:
+        watcher.stop()
+        application.state.hardware_watcher = None

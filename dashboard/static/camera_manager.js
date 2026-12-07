@@ -262,39 +262,36 @@
     };
   }
 
+  async function handleSaveCameraResponse(resp, name, id, wasEditing) {
+    const body = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const st = String(body?.camera?.status || body?.status || '').toLowerCase();
+      const degraded = Boolean(body?.degraded) || st === 'error' || st === 'offline' || st === 'failed';
+      showToast(degraded ? `Camera '${name}' saved, but stream is currently offline (${body?.detail || st}).` : (wasEditing ? `Camera '${name}' updated!` : `Camera '${name}' added!`), degraded ? 'warning' : 'success');
+      resetForm(); closeModal(); await refreshCameras(); focusCamera(id);
+    } else if (body?.degraded) {
+      showToast(body.detail || `Camera '${name}' updated, but stream restart failed.`, 'warning');
+      await refreshCameras();
+    } else {
+      showToast(`Failed to save camera: ${body.detail || 'Unknown error'}`, 'error');
+    }
+  }
+
   async function saveCamera(e) {
     e.preventDefault();
-    const id = inputCamId.value.trim();
-    const name = inputCamName.value.trim();
-    const source = inputCamSource.value.trim();
-
-    if (!id || !name || !source) {
-      showToast('Please fill Camera ID, Name, and Video Source.', 'warning');
-      return;
-    }
-
+    const id = inputCamId.value.trim(), name = inputCamName.value.trim(), source = inputCamSource.value.trim();
+    if (!id || !name || !source) { showToast('Please fill Camera ID, Name, and Video Source.', 'warning'); return; }
     const payload = buildCameraPayload(id, name, source);
+    const btnSave = document.getElementById('btn-save-camera'), prevText = btnSave ? btnSave.textContent : '', wasEditing = Boolean(editingCameraId);
+    if (btnSave) { btnSave.disabled = true; btnSave.textContent = wasEditing ? '⏳ Updating & Probing...' : '⏳ Adding & Probing...'; }
     try {
       const url = editingCameraId ? `/api/cameras/${encodeURIComponent(editingCameraId)}` : '/api/cameras';
-      const method = editingCameraId ? 'PUT' : 'POST';
-      const resp = await fetch(url, {
-        method: method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (resp.ok) {
-        showToast(editingCameraId ? `Camera '${name}' updated!` : `Camera '${name}' added!`, 'success');
-        resetForm();
-        closeModal();
-        await refreshCameras();
-        focusCamera(id);
-      } else {
-        const err = await resp.json();
-        showToast(`Failed to save camera: ${err.detail || 'Unknown error'}`, 'error');
-      }
+      const resp = await fetch(url, { method: editingCameraId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      await handleSaveCameraResponse(resp, name, id, wasEditing);
     } catch (err) {
       showToast(`Error saving camera: ${err.message}`, 'error');
+    } finally {
+      if (btnSave) { btnSave.disabled = false; btnSave.textContent = prevText || (editingCameraId ? '💾 Update Camera' : '💾 Save Camera'); }
     }
   }
 

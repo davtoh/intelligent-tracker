@@ -1,5 +1,39 @@
 # Changelog
 
+## [2026-12-06] refactor: Complete dashboard architectural defects, runtime traces, and test catalog cleanup
+- **Type**: refactor
+- **Files** (3):
+  - `.TODO/dashboard_architectural_defects_and_traces_cleanup_plan.md`
+  - `tests/test_dashboard_di.py`
+  - `tests/test_step4_video_run_repo.py`
+
+## [2026-12-06] refactor: Add Multi-HUB overlays, scoped Process Monitor, and CLI auth parity
+- **Type**: refactor
+- **Files** (11):
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+  - `documentation/deployment.rst`
+  - `documentation/enterprise_hub_integration.rst`
+  - `documentation/memory_and_world_query.rst`
+  - `documentation/vms.rst`
+  - `intelligent_tracker/cli/ask.py`
+  - `intelligent_tracker/cli/ctl.py`
+  - `intelligent_tracker/cli/ctl_record.py`
+  - ... (+3 more)
+
+## [2026-12-06] fixed: Session 5 Step 1 Milestone 3: DVR [hidden], getPairedH264(), Retry UX, Scan Defects & Full Sign-Off
+- **Type**: fixed
+- **Summary**: Fixed #live-stream-img[hidden] and interactive canvas DVR gating, unwrapped getPairedH264() across navigation/scrubber/jobs, fixed CameraDiagnosticsUI retry reattach & saveCamera() busy/degraded UX, preserved .stream-status-badge, hydrated StudioOverlays, resolved all tactical scan defects, fixed StreamRecordingController _starting/snapshot races, and verified 1478/1478 tests + dvr_concurrency_and_rbac_probe + spa_nine_tab_cdp_probe + Sphinx -W.
+- **Files** (23):
+  - `dashboard/routers/streaming.py`
+  - `dashboard/services/stream_recording.py`
+  - `dashboard/static/camera_manager.js`
+  - `dashboard/static/css/live_dvr.css`
+  - `dashboard/static/js/app_navigation.js`
+  - `dashboard/static/js/camera_diagnostics_ui.js`
+  - `dashboard/static/js/dvr_library_bridge.js`
+  - `dashboard/static/js/dvr_mse_player.js`
+  - ... (+15 more)
+
 ## [2026-12-04] feat: Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording (OBS-125, OBS-126)
 - **Type**: feat
 - **Summary**: Implemented bounded BEV minimap trails and Trails overlay toggles across #live and #videos, and decoupled burned-in MP4 overlays (annotated) from interactive canvas-layer metadata capture (record_layers) on live_capture runs.
@@ -111,31 +145,3 @@
   - `dashboard/static/review_and_rsac.js`
   - ... (+3 more)
 - **Verification**: spa_nine_tab_cdp_probe PASS, mini_ci --fast PASS, sphinx -W PASS
-
-## [2026-11-28] feat: Studio Full Modal Editing, Derived BEV Poses & BEV Quad Minimap Filtering (Step 3 M3)
-- **Type**: feat
-- **Summary**: OBS-024..027: Reused #modal-studio-zone and #modal-studio-tripwire for full PUT editing, staggered uncalibrated cameras and excluded raw-pixel entities from world bounds, derived default CameraWorldPose from 4-point homography on sync and POST /api/scenarios/homography, and added WorldMinimapFovHelper with fov_corners_global polygon rendering and bevQuadMode filtering.
-- **Files** (11):
-  - `intelligent_tracker/world/minimap.py`
-  - `intelligent_tracker/world/_minimap_render.py`
-  - `intelligent_tracker/world/_bridge_helpers.py`
-  - `intelligent_tracker/world/coordinates.py`
-  - `dashboard/routers/scenarios.py`
-  - `dashboard/static/js/scenario_modals.js`
-  - `dashboard/static/js/studio_shape_editor.js`
-  - `dashboard/static/studio.js`
-  - ... (+3 more)
-
-## [2026-11-28] feat: Step 2 M3: Alerts Dwell Window UI, Min-Severity Policy & Promotion Rules CRUD
-- **Type**: feat
-- **Summary**: Added #alerts-filter-min-severity, collapsible #alerts-rules-panel + alert_rules.js controller, ev.summary dwell-window rendering (OBS-033), canonical deduplicated zone facets, hardened alerts_store_probe, Node VM frontend tests, and restored CameraPool <=10 methods budget.
-- **Files** (8):
-  - `dashboard/static/partials/tabs/alerts.html`
-  - `dashboard/static/js/alerts_view.js`
-  - `dashboard/static/js/alerts_admin.js`
-  - `dashboard/static/js/alert_rules.js`
-  - `dashboard/static/index.html`
-  - `dashboard/camera_pool.py`
-  - `.diagnostics/probes/alerts_store_probe.py`
-  - `tests/test_step2_alerts_governance_frontend.py`
-- **Verification**: audit PASS, surface 0 mismatches, alerts_store_probe PASS, mini_ci --fast (1264 tests + Sphinx) PASS

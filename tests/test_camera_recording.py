@@ -215,6 +215,9 @@ class TestCameraRecordingRouter(unittest.TestCase):
     def setUp(self) -> None:
         self.tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmpdir.cleanup)
+        env = patch.dict(os.environ, {"IT_AUTH_MODE": "superuser"})
+        env.start()
+        self.addCleanup(env.stop)
         self.addCleanup(app.dependency_overrides.clear)
         self.client = TestClient(app)
 

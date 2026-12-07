@@ -147,6 +147,7 @@ class TestStep5E2EClosedLoopEcosystem(unittest.TestCase):
         with (
             patch.object(analytics_router, "get_active_stream_manager", return_value=stub_mgr),
             patch.object(deps, "_db", self.db),
+            patch.object(app.state, "db", self.db, create=True),
         ):
             client = TestClient(app)
             self._assert_four_endpoints(client, eid)

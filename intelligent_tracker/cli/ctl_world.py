@@ -7,9 +7,13 @@ import sys
 from typing import Any
 import urllib.error
 import urllib.parse
-import urllib.request
 
 from intelligent_tracker.cli.arguments import load_config
+from intelligent_tracker.cli.http_client import (
+    CliAuthConfig,
+    CliHttpClient,
+    add_auth_arguments,
+)
 from intelligent_tracker.database import TrackerDB
 from intelligent_tracker.detectors.model_loader import check_status, download_model
 from intelligent_tracker.memory import ConfidenceEngine
@@ -29,6 +33,7 @@ def add_world_and_models_subparsers(subparsers: Any) -> None:
     world_p.add_argument("--offline", action="store_true", help="Force offline inspection")
     world_p.add_argument("--url", dest="sub_url", default=None, help="Override dashboard API URL")
     world_p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+    add_auth_arguments(world_p, suppress_default=True)
 
     models_p = subparsers.add_parser("models", help="Inspect, verify, or download ONNX model weights")
     models_p.add_argument("action", nargs="?", choices=["status", "verify", "download"], default="status")
@@ -39,6 +44,7 @@ def add_world_and_models_subparsers(subparsers: Any) -> None:
     models_p.add_argument("--offline", action="store_true", help="Force local offline check")
     models_p.add_argument("--url", dest="sub_url", default=None, help="Override dashboard API URL")
     models_p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+    add_auth_arguments(models_p, suppress_default=True)
 
 
 def _resolve_target(explicit_url: str | None, *, has_local_override: bool, offline: bool) -> tuple[str, str | None]:
@@ -53,11 +59,21 @@ def _resolve_target(explicit_url: str | None, *, has_local_override: bool, offli
     return "local", None
 
 
-def _http_json(url: str, *, method: str = "GET", timeout_s: float = 8.0) -> dict[str, Any]:
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    timeout_s: float = 8.0,
+    auth: CliAuthConfig | None = None,
+) -> dict[str, Any]:
     """Execute GET or POST request and parse JSON dictionary response."""
-    req = urllib.request.Request(url, data=b"" if method != "GET" else None, method=method)
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    parsed = urllib.parse.urlsplit(url)
+    base_url = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else url
+    return CliHttpClient(base_url, auth=auth, timeout_s=timeout_s).request_json(
+        url,
+        method=method,
+        timeout_s=timeout_s,
+    )
 
 
 def _load_offline_config_into_graph(graph: WorldGraph, config_path: str) -> None:
@@ -157,14 +173,15 @@ def execute_world_args(args: argparse.Namespace, *, fallback_url: str | None = N
     mode, base_url = _resolve_target(explicit_url, has_local_override=has_local, offline=bool(args.offline))
     try:
         if mode == "remote" and base_url:
+            auth = CliAuthConfig.from_args(args)
             if args.action == "entities":
                 qs = urllib.parse.urlencode(
                     {k: v for k, v in {"camera_id": args.camera_id, "min_confidence": args.min_confidence}.items() if v is not None}
                 )
                 suffix = f"/api/world/entities?{qs}" if qs else "/api/world/entities"
-                payload = _http_json(f"{base_url}{suffix}")
+                payload = _http_json(f"{base_url}{suffix}", auth=auth)
             else:
-                payload = _http_json(f"{base_url}/api/world/snapshot")
+                payload = _http_json(f"{base_url}/api/world/snapshot", auth=auth)
         else:
             snap = _build_offline_world_snapshot(getattr(args, "config", None), getattr(args, "db", None))
             if args.action == "entities":
@@ -198,8 +215,9 @@ def execute_models_args(args: argparse.Namespace, *, fallback_url: str | None = 
     mode, base_url = _resolve_target(explicit_url, has_local_override=bool(args.models_dir), offline=bool(args.offline))
     try:
         if mode == "remote" and base_url:
+            auth = CliAuthConfig.from_args(args)
             endpoint = "/api/system/models/verify" if do_verify else "/api/system/models"
-            payload = _http_json(f"{base_url}{endpoint}", method="POST" if do_verify else "GET")
+            payload = _http_json(f"{base_url}{endpoint}", method="POST" if do_verify else "GET", auth=auth)
         else:
             payload = check_status(output_dir=args.models_dir, verify=True, quiet=bool(args.as_json))
             if not args.as_json:

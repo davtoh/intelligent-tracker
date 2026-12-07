@@ -289,5 +289,54 @@ class TestSession4CameraRecovery(unittest.TestCase):
         self.assertEqual(payload["switched"], ["cam_real"])
 
 
+class TestCameraReleaseAndStatus(unittest.TestCase):
+    """Regression tests for POST /release recovery and phantom online suppression."""
+
+    def test_release_camera_never_sets_phantom_online_without_stream(self):
+        """POST /release must not mark CameraHealthManager online when no StreamManager is running."""
+        CameraHealthManager().set_error("cam_rel_0", "Timed out", error_code="PROBE_TIMEOUT")
+        pool = SimpleNamespace(
+            camera_configs={"cam_rel_0": {"id": "cam_rel_0", "source": "real", "enabled": True}},
+            get_stream=lambda _cid: None,
+        )
+        with (
+            patch("intelligent_tracker.camera_resolver.CameraPathResolver.resolve_camera_source", return_value=(0, {"source_type": "webcam"})),
+            patch("intelligent_tracker.camera_tool.release_camera_by_index", return_value={"status": "released", "index": 0}),
+            patch("dashboard.routers.camera_diagnostics.CameraDeviceHandler.probe_device", return_value={"valid": True, "fps": 30.0}),
+        ):
+            res = asyncio.run(release_camera_device("cam_rel_0", pool=pool))
+
+        self.assertEqual(res["release_result"]["device_status"], "AVAILABLE")
+        self.assertNotEqual(CameraHealthManager().get_health("cam_rel_0").status, "online")
+
+    def test_release_camera_retries_offline_stream(self):
+        """POST /release restarts offline StreamManager via retry_camera_connection when pool supports it."""
+        CameraHealthManager().set_error("cam_rel_1", "Timed out", error_code="PROBE_TIMEOUT")
+        pool = SimpleNamespace(
+            camera_configs={"cam_rel_1": {"id": "cam_rel_1", "source": "real", "enabled": True}},
+            get_stream=lambda _cid: None,
+            _coordinator=object(),
+            save_cameras=lambda: None,
+        )
+        with (
+            patch("intelligent_tracker.camera_resolver.CameraPathResolver.resolve_camera_source", return_value=(0, {"source_type": "webcam"})),
+            patch("intelligent_tracker.camera_tool.release_camera_by_index", return_value={"status": "released", "index": 0}),
+            patch("dashboard.routers.camera_diagnostics.CameraDeviceHandler.probe_device", return_value={"valid": True, "fps": 30.0}),
+            patch("dashboard.services.camera_source_bootstrap.retry_camera_connection", return_value={"status": "online", "camera_id": "cam_rel_1", "stream_active": True}) as mock_retry,
+        ):
+            res = asyncio.run(release_camera_device("cam_rel_1", pool=pool))
+
+        mock_retry.assert_called_once_with(pool, "cam_rel_1")
+        self.assertEqual(res["retry"]["status"], "online")
+
+    def test_build_camera_status_row_never_reports_phantom_online_without_stream(self):
+        """build_camera_status_row downgrades stale health='online' to 'offline' when mgr is None."""
+        from dashboard.services.camera_pool_queries import build_camera_status_row
+
+        CameraHealthManager().set_online("cam_phantom", fps=30.0)
+        row = build_camera_status_row("cam_phantom", {"name": "Phantom", "source": "real", "enabled": True}, None)
+        self.assertEqual(row["status"], "offline")
+
+
 if __name__ == "__main__":
     unittest.main()

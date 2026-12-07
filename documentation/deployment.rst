@@ -167,7 +167,7 @@ Intelligent Tracker exposes three packaged console entrypoints (defined in ``pyp
 
 - ``intelligent-tracker`` (``python main.py``): Run live/headless CV tracking, bounded latency benchmarks, model integrity checks, and ``ask`` semantic queries.
 - ``intelligent-tracker-server`` (``python scripts/run_dashboard.py``): Start the FastAPI web dashboard and multi-camera VMS.
-- ``intelligent-tracker-ctl`` (``python scripts/stream_ctl.py``): Control running dashboard streams (``list``, ``stats``, ``evict``, ``prune``, ``history``, ``metrics``, ``record start|stop|status``) and inspect ``ask``, ``world``, and ``models`` in remote (``--url`` / ``TRACKER_DASHBOARD_URL`` / ``APP_URL``) or offline mode.
+- ``intelligent-tracker-ctl`` (``python scripts/stream_ctl.py``): Control running dashboard streams (``list``, ``stats``, ``evict``, ``prune``, ``history``, ``metrics``, ``record start|stop|status``) and inspect ``ask``, ``world``, and ``models`` in remote (``--url`` / ``TRACKER_DASHBOARD_URL`` / ``APP_URL``) or offline mode. Supports RBAC authentication under ``IT_AUTH_MODE=enforce`` via ``--token`` / ``IT_AUTH_TOKEN`` (Bearer / Enterprise Hub HMAC) or ``--password`` / ``IT_AUTH_PASSWORD`` (lazy ``POST /api/auth/login`` with ``it_session`` + ``it_csrf`` double-submit CSRF headers, optional ``--username`` / ``IT_AUTH_USERNAME``).
 
 Live Camera Recording, WorldGraph & Model Verification APIs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -181,7 +181,7 @@ Live Camera Recording, WorldGraph & Model Verification APIs
      - Description
    * - ``POST``
      - ``/api/cameras/{camera_id}/record/start``
-     - Start live MP4 recording via ``PipelineVideoWriter`` (supports ``filename``, ``fps``, ``annotated``, ``max_frames``, ``max_duration_s``).
+     - Start live MP4 recording via ``PipelineVideoWriter`` (supports ``filename``, ``fps``, ``annotated``, ``record_layers``, ``max_frames``, ``max_duration_s``).
    * - ``POST``
      - ``/api/cameras/{camera_id}/record/stop``
      - Stop and finalize active MP4 recording for a camera stream.
@@ -238,5 +238,13 @@ Operator Scenario Combinations Matrix
      - ``intelligent-tracker-ctl --url "$APP_URL" list``
    * - Live Camera MP4 Recording
      - Running dashboard API
-     - ``record start|stop|status``
-     - ``intelligent-tracker-ctl --url "$APP_URL" record start cam_01 --fps 20 --max-duration 30``
+     - ``record start|stop|status``, ``--no-layers``
+     - ``intelligent-tracker-ctl --url "$APP_URL" --token "$IT_AUTH_TOKEN" record start cam_01 --fps 20 --max-duration 30 --no-layers``
+   * - Authenticated Admin Mutation
+     - Enforced RBAC (``IT_AUTH_MODE=enforce``)
+     - ``--password`` / ``IT_AUTH_PASSWORD``
+     - ``intelligent-tracker-ctl --url "$APP_URL" --password "$IT_AUTH_PASSWORD" evict cam_01``
+   * - Authenticated Hub Bearer Query
+     - Enterprise Hub HMAC token
+     - ``--token`` / ``IT_AUTH_TOKEN``
+     - ``intelligent-tracker-ctl --url "$APP_URL" --token "$IT_AUTH_TOKEN" ask "Where was Alice?" --json``

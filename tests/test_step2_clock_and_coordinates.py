@@ -45,7 +45,11 @@ class TestStep2ClockAndCoordinates(unittest.TestCase):
 
         worker.submit(np.zeros((64, 64, 3), dtype=np.uint8), timestamp=None, frame_seq=1)
         self.assertTrue(done.wait(timeout=2.0))
+        deadline = time.monotonic() + 1.0
         res = worker.get_latest_result()
+        while res is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+            res = worker.get_latest_result()
         self.assertIsNotNone(res)
         self.assertGreaterEqual(seen_step_ts[0], 1_000_000_000.0)
         self.assertGreaterEqual(float(getattr(res, "inference_timestamp", 0.0)), 1_000_000_000.0)
