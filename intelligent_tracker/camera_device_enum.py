@@ -180,3 +180,49 @@ def bounded_device_lock(lock: threading.RLock, timeout: float = 2.0) -> Iterator
     finally:
         if acquired:
             lock.release()
+
+
+def _try_open_backend(
+    source: int, backend: int, cv2_mod: Any, release_fn: Any, retry_dshow: bool
+) -> Any:
+    """Open a VideoCapture for ``backend``, retrying primary DSHOW once after COM teardown settle."""
+    cap = cv2_mod.VideoCapture(source, backend) if backend != cv2_mod.CAP_ANY else cv2_mod.VideoCapture(source)
+    if (not cap or not cap.isOpened()) and retry_dshow:
+        release_fn(cap, settle_delay=0.35)
+        cap = cv2_mod.VideoCapture(source, backend)
+    return cap
+
+
+def open_capture_with_backend_fallback(
+    source: int,
+    backends: List[int],
+    validate_fn: Callable[[Any], bool],
+    configure_fn: Callable[[Any, Any, Any], None],
+    release_fn: Callable[..., None],
+    *,
+    width: Any = None,
+    height: Any = None,
+    test_read: bool = True,
+    is_win: bool | None = None,
+) -> tuple[Any, str]:
+    """Open capture device with DSHOW retry and mandatory warmup read on secondary backends."""
+    import cv2
+
+    win_os = sys.platform.startswith("win") if is_win is None else bool(is_win)
+    dshow_id = getattr(cv2, "CAP_DSHOW", None)
+    for pos, backend in enumerate(backends):
+        try:
+            retry_dshow = bool(win_os and pos == 0 and dshow_id is not None and backend == dshow_id)
+            cap = _try_open_backend(source, backend, cv2, release_fn, retry_dshow)
+            if cap and cap.isOpened():
+                # Always verify a decodable frame when falling back to secondary backends (e.g. MSMF).
+                if (not test_read and pos == 0) or read_warmup_frame(cap, validate_fn):
+                    configure_fn(cap, width, height)
+                    return cap, getattr(cap, "getBackendName", lambda: str(backend))()
+                release_fn(cap, settle_delay=0.15)
+            else:
+                release_fn(cap, settle_delay=0.05)
+        except Exception as exc:
+            logger.debug("Backend %s failed for device #%s: %s", backend, source, exc)
+            release_fn(None, settle_delay=0.05)
+    return None, "FAILED"

@@ -26,7 +26,7 @@ from intelligent_tracker.camera_device_enum import (
     get_linux_device_names,
     get_windows_device_names,
     is_virtual_camera_entry,
-    read_warmup_frame,
+    open_capture_with_backend_fallback,
 )
 
 logger = logging.getLogger("intelligent_tracker.camera_device")
@@ -165,20 +165,10 @@ class CameraDeviceHandler:
                 if entry is not None and entry.get("is_virtual", False):
                     return None, "VIRTUAL_REJECTED"
             backends = [preferred_backend] if preferred_backend is not None else cls.get_preferred_backends()
-            for b in backends:
-                try:
-                    cap = cv2.VideoCapture(source, b) if b != cv2.CAP_ANY else cv2.VideoCapture(source)
-                    if cap and cap.isOpened():
-                        if not test_read or read_warmup_frame(cap, cls.validate_frame):
-                            _configure_capture_resolution(cap, width, height)
-                            return cap, getattr(cap, "getBackendName", lambda: str(b))()
-                        cls.safe_release(cap, settle_delay=0.15)
-                    else:
-                        cls.safe_release(cap, settle_delay=0.05)
-                except Exception as e:
-                    logger.debug("Backend %s failed for device #%s: %s", b, source, e)
-                    cls.safe_release(None, settle_delay=0.05)
-            return None, "FAILED"
+            return open_capture_with_backend_fallback(
+                source, backends, cls.validate_frame, _configure_capture_resolution,
+                cls.safe_release, width=width, height=height, test_read=test_read,
+            )
 
     @classmethod
     def get_device_infos(cls) -> List[Dict[str, Any]]:

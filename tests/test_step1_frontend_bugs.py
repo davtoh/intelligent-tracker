@@ -280,6 +280,29 @@ class TestStep1FrontendBugs(unittest.TestCase):
         self.assertEqual(out["resetDelay"], 2000)
         self.assertEqual(out["scheduledAfter1008"], 0)
 
+    def test_diagnostics_recovery_reattaches_live_stream_after_refresh(self) -> None:
+        script = r"""
+        const liveImg = makeEl('live-stream-img'), camSel = makeEl('active-camera-select', { value: 'usb_0', options: [{ value: 'usb_0' }] });
+        const wrapper = makeEl('video-wrapper'), banner = makeEl('active-camera-error-banner', { style: { display: 'none' } });
+        byId.set('live-stream-img', liveImg); byId.set('active-camera-select', camSel);
+        byId.set('video-wrapper', wrapper); byId.set('active-camera-error-banner', banner);
+        let camStatus = 'error';
+        sandbox.CameraManager = { getActiveCameras: () => [{ id: 'usb_0', status: camStatus }], refreshCameras: async () => { camStatus = 'online'; } };
+        sandbox.LivePlayer.showOfflinePoster(liveImg, 'error');
+        const offlineSrc = liveImg.src;
+        sandbox.CameraDiagnosticsUI.updateLiveBanner({ camera_id: 'usb_0', status: 'error', error_code: 'NO_PHYSICAL_CAMERA_AVAILABLE' });
+        const bannerDuringErr = banner.style.display;
+        sandbox.CameraDiagnosticsUI.updateLiveBanner({ camera_id: 'usb_0', status: 'online' });
+        Promise.resolve().then(() => Promise.resolve()).then(() => {
+          console.log(JSON.stringify({ offlineIsSvg: offlineSrc.startsWith('data:image/svg+xml'), bannerDuringErr, bannerAfter: banner.style.display, liveSrc: liveImg.src }));
+        });
+        """
+        out = _run_node_vm([STATIC_DIR / "js" / "live_player.js", STATIC_DIR / "js" / "camera_diagnostics_ui.js"], script)
+        self.assertTrue(out["offlineIsSvg"])
+        self.assertEqual(out["bannerDuringErr"], "flex")
+        self.assertEqual(out["bannerAfter"], "none")
+        self.assertIn("/stream/usb_0?annotated=false", out["liveSrc"])
+
 
 if __name__ == "__main__":
     unittest.main()

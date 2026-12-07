@@ -190,11 +190,7 @@ async def _probe_and_recover_released_device(
         release_result["device_status"] = "UNAVAILABLE"
         return None
     if _is_physical_only_source(source) and dev_info.get("is_virtual", False):
-        release_result.update({
-            "device_status": "VIRTUAL_REJECTED",
-            "probe": dev_info,
-            "error": "Resolved device is a virtual camera; physical camera required",
-        })
+        release_result.update({"device_status": "VIRTUAL_REJECTED", "probe": dev_info, "error": "Resolved device is a virtual camera; physical camera required"})
         return None
     release_result["device_status"], release_result["probe"] = "AVAILABLE", dev_info
     mgr = pool.get_stream(camera_id) if hasattr(pool, "get_stream") else None

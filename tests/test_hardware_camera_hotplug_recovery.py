@@ -278,6 +278,44 @@ class TestWedgedDeviceLockAndBoundedScanTest(unittest.TestCase):
             self.assertFalse(res["success"])
             self.assertEqual(res["error_code"], "PROBE_TIMEOUT")
 
+    def test_open_camera_retries_dshow_and_rejects_unreadable_msmf_fallback(self) -> None:
+        """DSHOW retries once after settle; unreadable MSMF fallback is rejected even when test_read=False."""
+        dshow_fail, dshow_ok = MagicMock(), MagicMock()
+        dshow_fail.isOpened.return_value = False
+        dshow_ok.isOpened.return_value = True
+        dshow_ok.getBackendName.return_value = "DSHOW"
+        msmf_empty = MagicMock()
+        msmf_empty.isOpened.return_value = True
+        msmf_empty.read.return_value = (False, None)
+        with (
+            patch("intelligent_tracker.camera_device_enum.sys.platform", "win32"),
+            patch.object(CameraDeviceHandler, "get_preferred_backends", return_value=[cv2.CAP_DSHOW, cv2.CAP_MSMF]),
+            patch.object(CameraDeviceHandler, "safe_release"),
+        ):
+            with patch("cv2.VideoCapture", side_effect=[dshow_fail, dshow_ok]):
+                cap, backend = CameraDeviceHandler.open_camera(0, test_read=False)
+                self.assertIs(cap, dshow_ok)
+                self.assertEqual(backend, "DSHOW")
+            with patch("cv2.VideoCapture", side_effect=[dshow_fail, dshow_fail, msmf_empty]):
+                cap2, backend2 = CameraDeviceHandler.open_camera(0, test_read=False)
+                self.assertIsNone(cap2)
+                self.assertEqual(backend2, "FAILED")
+                msmf_empty.read.assert_called()
+
+    def test_probe_source_readiness_skips_redundant_probe_after_auto_detect(self) -> None:
+        """auto_detect already validated the frame; probe_source_readiness skips a second probe_device."""
+        from dashboard.services.camera_source_bootstrap import probe_source_readiness
+
+        auto_meta = {"resolved_by": "auto_detect", "device_name": "USB2.0 UVC PC Camera", "status": "ok"}
+        with (
+            patch("intelligent_tracker.camera_resolver.CameraPathResolver.resolve_camera_source", return_value=(0, auto_meta)),
+            patch.object(CameraDeviceHandler, "probe_device") as mock_probe,
+        ):
+            resolved, meta = probe_source_readiness("real")
+        self.assertEqual(resolved, 0)
+        self.assertEqual(meta["device_name"], "USB2.0 UVC PC Camera")
+        mock_probe.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

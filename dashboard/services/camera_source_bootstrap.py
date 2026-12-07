@@ -84,6 +84,8 @@ def probe_source_readiness(
         }
     if active_usb_indices and resolved_source in active_usb_indices:
         return resolved_source, meta
+    if meta.get("resolved_by") == "auto_detect":
+        return resolved_source, meta
     try:
         dev_info = run_bounded_camera_probe(
             CameraDeviceHandler.probe_device,
@@ -196,11 +198,12 @@ def bootstrap_camera_stream(
     )
     if mgr is None:
         return None
+    effective_dev_name = device_name or meta.get("device_name")
     mgr._resolved_source, mgr._source_error = resolved_source, False
-    mgr._logical_source, mgr._device_name = raw_source, device_name
+    mgr._logical_source, mgr._device_name = raw_source, effective_dev_name
     vs = getattr(mgr, "video_source", None)
     if vs is not None:
-        vs.logical_source, vs.device_name = raw_source, device_name
+        vs.logical_source, vs.device_name = raw_source, effective_dev_name
     mgr._processing_mode_service, mgr._in_camera_pool = coordinator.processing_mode_service, True
     mgr.is_armed = bool(cfg.get("armed", False))
     with coordinator._lock:
