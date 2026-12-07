@@ -211,30 +211,34 @@
     return drawn;
   }
 
+  const clearDomPos = (n) => { if (n?.style) Object.assign(n.style, { left: '', top: '', right: '', bottom: '' }); };
+
   function applyNormalizedDomPosition(node, hub) {
     if (!node?.style || !hub) return;
-    node.style.left = `${Math.round(clamp01(hub.x, 0.72) * 1000) / 10}%`;
-    node.style.top = `${Math.round(clamp01(hub.y, 0.68) * 1000) / 10}%`;
-    node.style.right = 'auto';
-    node.style.bottom = 'auto';
+    Object.assign(node.style, {
+      left: `${Math.round(clamp01(hub.x, 0.72) * 1000) / 10}%`, top: `${Math.round(clamp01(hub.y, 0.68) * 1000) / 10}%`,
+      right: 'auto', bottom: 'auto',
+    });
   }
 
   function syncDomHubs(cameraId) {
     if (typeof document === 'undefined') return;
-    const hubs = loadStore(cameraId);
+    const hubs = loadStore(cameraId || resolveStudioCamera());
     const bevPip = document.getElementById('live-bev-pip-canvas');
     if (bevPip && hubs.bev_hub) {
       applyNormalizedDomPosition(bevPip, hubs.bev_hub);
       if (hubs.bev_hub.visible === false) bevPip.hidden = true;
     }
-    const wrapper = document.getElementById('video-wrapper');
-    if (wrapper?.getAttribute?.('data-dvr-layout') === 'pip' && hubs.preview_hub) {
-      const primary = wrapper.getAttribute('data-dvr-primary') || 'dvr';
-      const secPane = document.getElementById(primary === 'live' ? 'live-dvr-pane' : 'live-stream-pane');
-      if (secPane) {
-        applyNormalizedDomPosition(secPane, hubs.preview_hub);
-        if (hubs.preview_hub.visible === false) secPane.hidden = true;
-      }
+    const [livePane, dvrPane, wrapper] = ['live-stream-pane', 'live-dvr-pane', 'video-wrapper'].map((id) => document.getElementById(id));
+    if (wrapper?.getAttribute?.('data-dvr-layout') !== 'pip' || !hubs.preview_hub) {
+      clearDomPos(livePane); clearDomPos(dvrPane); return;
+    }
+    const [priPane, secPane] = (wrapper.getAttribute('data-dvr-primary') || 'dvr') === 'live' ? [livePane, dvrPane] : [dvrPane, livePane];
+    clearDomPos(priPane);
+    if (secPane) {
+      applyNormalizedDomPosition(secPane, hubs.preview_hub);
+      if (hubs.preview_hub.visible === false) secPane.hidden = true;
+      else if (wrapper.getAttribute('data-dvr-preview-hidden') !== 'true') secPane.hidden = false;
     }
   }
 

@@ -50,6 +50,23 @@
     }
   }
 
+  function clearPaneInlinePos(node) {
+    if (!node?.style) return;
+    node.style.left = '';
+    node.style.top = '';
+    node.style.right = '';
+    node.style.bottom = '';
+  }
+
+  function syncHudHubs() {
+    const mgr = (typeof window !== 'undefined' && window.HudHubManager) || global.HudHubManager;
+    const camId = (typeof window !== 'undefined' && window.App?.getActiveCameraId?.())
+      || global.App?.getActiveCameraId?.()
+      || el('active-camera-select')?.value
+      || undefined;
+    try { mgr?.syncDomHubs?.(camId); } catch (_e) { /* ignore */ }
+  }
+
   function syncSwitcherControls() {
     const switcher = el('live-dvr-layout-switcher');
     if (switcher) switcher.hidden = !state.isInPast;
@@ -88,6 +105,8 @@
     const dvrPane = el('live-dvr-pane');
     const liveImg = el('live-stream-img');
     const dvrVid = el('live-dvr-video');
+    clearPaneInlinePos(livePane);
+    clearPaneInlinePos(dvrPane);
     clearAttr(wrapper, 'data-dvr-layout');
     clearAttr(wrapper, 'data-dvr-primary');
     clearAttr(wrapper, 'data-dvr-preview-hidden');
@@ -97,6 +116,7 @@
     if (dvrVid) dvrVid.hidden = true;
     syncHudBadge(false);
     syncSwitcherControls();
+    syncHudHubs();
     scheduleResizeSync();
   }
 
@@ -124,6 +144,8 @@
     const liveImg = el('live-stream-img');
     const dvrVid = el('live-dvr-video');
     const vis = resolvePaneVisibility();
+    clearPaneInlinePos(livePane);
+    clearPaneInlinePos(dvrPane);
     setAttr(wrapper, 'data-dvr-layout', state.mode);
     setAttr(wrapper, 'data-dvr-primary', state.primary);
     setAttr(wrapper, 'data-dvr-preview-hidden', String(state.previewHidden));
@@ -133,6 +155,7 @@
     if (dvrVid) dvrVid.hidden = !vis.showDvr;
     syncHudBadge(vis.showDvr);
     syncSwitcherControls();
+    syncHudHubs();
     scheduleResizeSync();
     return getState();
   }
