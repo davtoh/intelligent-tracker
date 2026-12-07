@@ -14,6 +14,8 @@ from intelligent_tracker.video.capture_helpers import (
     compute_reconnect_backoff,
     handle_file_eof,
     probe_capture_dimensions,
+    requires_physical_camera,
+    resolve_physical_webcam_index,
     rewind_or_reopen_loop_video,
 )
 from intelligent_tracker.video.frame_timing import advance_frame_deadline, read_media_time_s
@@ -139,12 +141,12 @@ class CaptureWorkerMixin:
             os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|buffer_size;102400"
             return cv2.VideoCapture(str(self.source), cv2.CAP_FFMPEG)
         if self.is_webcam:
-            cap, _ = CameraDeviceHandler.open_camera(
-                self.source,
-                width=self.target_width,
-                height=self.target_height,
-                test_read=False,
-            )
+            logical, dev_name = getattr(self, "logical_source", None), getattr(self, "device_name", None)
+            target = resolve_physical_webcam_index(self.source, logical, dev_name)
+            if target is None:
+                return None
+            self.source = target
+            cap, _ = CameraDeviceHandler.open_camera(target, width=self.target_width, height=self.target_height, test_read=False, require_physical=requires_physical_camera(logical, dev_name))
             return cap
         if self.is_file:
             if not os.path.exists(str(self.source)):

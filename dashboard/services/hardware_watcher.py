@@ -8,6 +8,7 @@ invokes ``retry_camera_connection`` outside ``pool._lock`` once a new device att
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -15,8 +16,16 @@ from dashboard.services.camera_diagnostics import CameraHealthManager
 
 logger = logging.getLogger("intelligent_tracker.dashboard.services.hardware_watcher")
 
-WATCHED_ERROR_CODES = frozenset({"NO_PHYSICAL_CAMERA_AVAILABLE", "DEVICE_UNAVAILABLE", "DEVICE_LOCKED"})
+WATCHED_ERROR_CODES = frozenset({
+    "NO_PHYSICAL_CAMERA_AVAILABLE",
+    "DEVICE_UNAVAILABLE",
+    "DEVICE_LOCKED",
+    "PROBE_TIMEOUT",
+})
 DEFAULT_POLL_S = 5.0
+DEFAULT_SETTLE_DELAY_S = 2.0
+DEFAULT_ATTACH_RETRIES = 3
+DEFAULT_RETRY_BACKOFF_S = 5.0
 
 
 def _default_poll_s() -> float:
@@ -24,6 +33,14 @@ def _default_poll_s() -> float:
         return max(0.5, float(os.getenv("IT_HARDWARE_WATCH_POLL_S", "") or DEFAULT_POLL_S))
     except ValueError:
         return DEFAULT_POLL_S
+
+
+def _default_settle_delay_s() -> float:
+    try:
+        raw = os.getenv("IT_HARDWARE_WATCH_SETTLE_S", "").strip()
+        return max(0.0, float(raw)) if raw else DEFAULT_SETTLE_DELAY_S
+    except ValueError:
+        return DEFAULT_SETTLE_DELAY_S
 
 
 def _default_device_provider() -> list[dict[str, Any]]:
@@ -47,14 +64,29 @@ class HardwareWatcher:
         poll_s: float | None = None,
         device_provider: Callable[[], list[dict[str, Any]]] | None = None,
         retry_fn: Callable[[Any, str], Any] | None = None,
+        settle_delay_s: float | None = None,
+        max_attach_retries: int = DEFAULT_ATTACH_RETRIES,
+        retry_backoff_s: float = DEFAULT_RETRY_BACKOFF_S,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._pool = pool
         self._poll_s = _default_poll_s() if poll_s is None else max(0.01, float(poll_s))
+        if settle_delay_s is not None:
+            self._settle_delay_s = max(0.0, float(settle_delay_s))
+        else:
+            default_settle = _default_settle_delay_s()
+            self._settle_delay_s = default_settle if poll_s is None else min(default_settle, self._poll_s)
+        self._max_attach_retries = max(1, int(max_attach_retries))
+        self._retry_backoff_s = max(0.0, float(retry_backoff_s))
+        self._clock = clock
         self._device_provider = device_provider or _default_device_provider
         self._retry_fn = retry_fn or _default_retry
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._baseline: frozenset[tuple[str, str]] | None = None
+        self._pending_retries = 0
+        self._attach_attempt = 0
+        self._next_retry_at: float | None = None
 
     def _failing_camera_ids(self) -> list[str]:
         with self._pool._lock:
@@ -67,22 +99,51 @@ class HardwareWatcher:
             (str(d.get("name", "")), str(d.get("device_path", ""))) for d in self._device_provider()
         )
 
-    def tick(self) -> list[str]:
-        """Run one poll; return camera ids a recovery retry was attempted for."""
-        failing = self._failing_camera_ids()
-        if not failing:
-            self._baseline = None
-            return []
-        current = self._snapshot_monikers()
-        previous, self._baseline = self._baseline, current
-        if previous is None or not (current - previous):
-            return []
+    def _reset_retry_state(self) -> None:
+        self._pending_retries = 0
+        self._attach_attempt = 0
+        self._next_retry_at = None
+
+    def _retry_cameras(self, failing: list[str]) -> list[str]:
         for camera_id in failing:
             try:
                 self._retry_fn(self._pool, camera_id)
             except Exception as exc:
                 logger.warning("Hardware attach recovery failed for camera '%s': %s", camera_id, exc)
         return failing
+
+    def tick(self) -> list[str]:
+        """Run one poll; return camera ids a recovery retry was attempted for."""
+        failing = self._failing_camera_ids()
+        if not failing:
+            self._baseline = None
+            self._reset_retry_state()
+            return []
+        current = self._snapshot_monikers()
+        previous, self._baseline = self._baseline, current
+        if previous is not None and (current - previous):
+            if self._settle_delay_s > 0 and self._stop_event.wait(self._settle_delay_s):
+                return []
+            self._retry_cameras(failing)
+            remaining = self._max_attach_retries - 1
+            if remaining > 0 and self._failing_camera_ids():
+                self._pending_retries, self._attach_attempt = remaining, 1
+                self._next_retry_at = self._clock() + self._retry_backoff_s
+            else:
+                self._reset_retry_state()
+            return failing
+
+        if self._pending_retries > 0 and self._next_retry_at is not None and self._clock() >= self._next_retry_at:
+            self._retry_cameras(failing)
+            self._pending_retries -= 1
+            if self._pending_retries > 0 and self._failing_camera_ids():
+                backoff = self._retry_backoff_s * (2 ** min(self._attach_attempt, 4))
+                self._attach_attempt += 1
+                self._next_retry_at = self._clock() + backoff
+            else:
+                self._reset_retry_state()
+            return failing
+        return []
 
     def _run(self) -> None:
         while not self._stop_event.wait(self._poll_s):

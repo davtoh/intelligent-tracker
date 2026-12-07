@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 from typing import Any, List
 
 from intelligent_tracker._win_dshow_enum import enumerate_windows_devices
@@ -145,3 +147,23 @@ def get_linux_device_names() -> List[str]:
 def get_darwin_device_names() -> List[str]:
     """Bounded macOS camera enumeration via system_profiler SPCameraDataType."""
     return [d["name"] for d in enumerate_darwin_devices()]
+
+
+def read_warmup_frame(
+    cap: Any,
+    validate_fn: Callable[[Any], bool],
+    max_frames: int = 8,
+    max_wait_s: float = 2.0,
+) -> bool:
+    """Drain up to max_frames black warmup frames (bounded by max_wait_s) from a USB sensor."""
+    deadline = time.monotonic() + max(0.05, float(max_wait_s))
+    for attempt in range(max(1, int(max_frames))):
+        ret, frame = cap.read()
+        if not ret:
+            return False
+        if validate_fn(frame):
+            return True
+        if attempt + 1 >= max_frames or time.monotonic() >= deadline:
+            break
+        time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+    return False

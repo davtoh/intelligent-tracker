@@ -197,6 +197,10 @@ def bootstrap_camera_stream(
     if mgr is None:
         return None
     mgr._resolved_source, mgr._source_error = resolved_source, False
+    mgr._logical_source, mgr._device_name = raw_source, device_name
+    vs = getattr(mgr, "video_source", None)
+    if vs is not None:
+        vs.logical_source, vs.device_name = raw_source, device_name
     mgr._processing_mode_service, mgr._in_camera_pool = coordinator.processing_mode_service, True
     mgr.is_armed = bool(cfg.get("armed", False))
     with coordinator._lock:

@@ -71,28 +71,45 @@ async def get_camera_diagnostics(
     return report
 
 
+def _is_physical_only_source(source: str | int) -> bool:
+    """Return True when configured source requires a non-virtual physical camera."""
+    return isinstance(source, str) and source.strip().lower() in ("real", "physical", "hardware")
+
+
+def _is_virtual_index(index: int) -> bool:
+    """Return True if the OS device registry classifies index as a virtual camera."""
+    infos = CameraDeviceHandler.get_device_infos()
+    entry = next((d for d in infos if d.get("index") == index), None)
+    return bool(entry and entry.get("is_virtual", False))
+
+
 def _resolve_release_target(
     pool: CameraPool, camera_id: str, source: str | int, device_name: Optional[str]
 ) -> str | int:
     """Resolve a configured source (including 'real'/'auto') to a local hardware index when possible."""
     if isinstance(source, int) or str(source).isdigit():
         return int(source)
+    physical_only = _is_physical_only_source(source)
     mgr = pool.get_stream(camera_id) if hasattr(pool, "get_stream") else None
     resolved_live = getattr(mgr, "_resolved_source", None)
-    if isinstance(resolved_live, int):
+    if isinstance(resolved_live, int) and (not physical_only or not _is_virtual_index(resolved_live)):
         return resolved_live
-    if str(source).strip().lower() in ("real", "auto", "physical") or device_name:
+    if str(source).strip().lower() in ("real", "auto", "physical", "hardware") or device_name:
         from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
         from intelligent_tracker.camera_resolver import CameraPathResolver
 
         try:
-            resolved, _ = run_bounded_camera_probe(
+            resolved, meta = run_bounded_camera_probe(
                 CameraPathResolver.resolve_camera_source,
                 source,
                 device_name=device_name,
+                prefer_physical=physical_only or not device_name,
                 label=str(device_name or source),
             )
-            if isinstance(resolved, int):
+            if isinstance(resolved, int) and (
+                not physical_only
+                or (meta.get("status") != "error" and not meta.get("is_virtual", False))
+            ):
                 return resolved
         except CameraProbeTimeoutError:
             logger.warning("Timed out resolving release target for [%s] (%s); falling back to raw source", camera_id, source)
@@ -164,20 +181,22 @@ async def _probe_and_recover_released_device(
     idx = int(release_target)
     try:
         dev_info = await asyncio.to_thread(
-            run_bounded_camera_probe,
-            CameraDeviceHandler.probe_device,
-            idx,
-            label=f"{device_name or source}#{idx}",
+            run_bounded_camera_probe, CameraDeviceHandler.probe_device, idx, label=f"{device_name or source}#{idx}"
         )
     except CameraProbeTimeoutError as exc:
-        release_result["device_status"] = "TIMEOUT"
-        release_result["error"] = str(exc)
+        release_result["device_status"], release_result["error"] = "TIMEOUT", str(exc)
         return None
     if not (dev_info and dev_info.get("valid", True)):
         release_result["device_status"] = "UNAVAILABLE"
         return None
-    release_result["device_status"] = "AVAILABLE"
-    release_result["probe"] = dev_info
+    if _is_physical_only_source(source) and dev_info.get("is_virtual", False):
+        release_result.update({
+            "device_status": "VIRTUAL_REJECTED",
+            "probe": dev_info,
+            "error": "Resolved device is a virtual camera; physical camera required",
+        })
+        return None
+    release_result["device_status"], release_result["probe"] = "AVAILABLE", dev_info
     mgr = pool.get_stream(camera_id) if hasattr(pool, "get_stream") else None
     if mgr is not None and getattr(mgr, "is_running", False):
         health_mgr.set_online(camera_id, fps=dev_info.get("fps", 30.0), diagnostics=dev_info)

@@ -15,7 +15,7 @@ from typing import Any, Callable, TypeVar
 
 T = TypeVar("T")
 
-DEFAULT_CAMERA_PROBE_TIMEOUT_S = 8.0
+DEFAULT_CAMERA_PROBE_TIMEOUT_S = 15.0
 _POLL_SLICE_S = 0.2
 _HARDWARE_SOURCE_ALIASES = frozenset({"real", "auto", "physical", "hardware", "webcam"})
 

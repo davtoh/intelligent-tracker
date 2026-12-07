@@ -25,6 +25,7 @@ from intelligent_tracker.camera_device_enum import (
     get_linux_device_names,
     get_windows_device_names,
     is_virtual_camera_entry,
+    read_warmup_frame,
 )
 
 logger = logging.getLogger("intelligent_tracker.camera_device")
@@ -147,6 +148,7 @@ class CameraDeviceHandler:
         width: Optional[int] = None,
         height: Optional[int] = None,
         test_read: bool = True,
+        require_physical: bool = False,
     ) -> Tuple[Optional[cv2.VideoCapture], str]:
         """Open video capture device with automatic backend fallback and dimension configuration."""
         with cls._device_lock:
@@ -154,17 +156,16 @@ class CameraDeviceHandler:
                 source = int(source)
             if isinstance(source, str):
                 return _open_string_source(source, width, height, cls.safe_release)
-
+            if require_physical:
+                entry = _lookup_device_info(cls.get_device_infos(), source)
+                if entry is not None and entry.get("is_virtual", False):
+                    return None, "VIRTUAL_REJECTED"
             backends = [preferred_backend] if preferred_backend is not None else cls.get_preferred_backends()
             for b in backends:
                 try:
                     cap = cv2.VideoCapture(source, b) if b != cv2.CAP_ANY else cv2.VideoCapture(source)
                     if cap and cap.isOpened():
-                        if not test_read:
-                            _configure_capture_resolution(cap, width, height)
-                            return cap, getattr(cap, "getBackendName", lambda: str(b))()
-                        ret, frame = cap.read()
-                        if ret and cls.validate_frame(frame):
+                        if not test_read or read_warmup_frame(cap, cls.validate_frame):
                             _configure_capture_resolution(cap, width, height)
                             return cap, getattr(cap, "getBackendName", lambda: str(b))()
                         cls.safe_release(cap, settle_delay=0.15)
