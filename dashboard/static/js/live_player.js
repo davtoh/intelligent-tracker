@@ -202,8 +202,8 @@
     if (isSameHealthyStream(videoImg, cleanBase, annotatedParam, forceReconnect)) { setStreamStatus('online'); return; }
     window.MediaEmptyState?.hideEmpty?.(videoImg, 'block');
     videoImg.src = `${cleanBase}?annotated=${annotatedParam}&t=${Date.now()}`;
-    window.MjpegReconnect?.attach?.(videoImg);
-    setStreamStatus('online');
+    window.MjpegReconnect?.attach?.(videoImg, { onLoad: () => setStreamStatus('online'), onError: () => setStreamStatus('reconnecting') });
+    setStreamStatus('reconnecting');
     if (resolvedCam) window.ProcessingModeUI?.syncCameraFocus?.(resolvedCam);
   }
 

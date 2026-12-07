@@ -226,5 +226,58 @@ class TestHardwareWatcherTimeoutAndBackoff(unittest.TestCase):
         self.assertEqual(watcher.tick(), [])  # camera is online, watcher is idle
 
 
+class TestWedgedDeviceLockAndBoundedScanTest(unittest.TestCase):
+    """Covers wedged _device_lock deadlock immunity and bounded Scan/Test probes."""
+
+    def test_video_file_open_bypasses_wedged_device_lock_and_hw_fails_fast(self) -> None:
+        """Video files open without _device_lock; hardware open/probe fail fast when lock is wedged."""
+        held = threading.Event()
+        release = threading.Event()
+
+        def hold_lock() -> None:
+            with CameraDeviceHandler._device_lock:
+                held.set()
+                release.wait(timeout=5.0)
+
+        t = threading.Thread(target=hold_lock, daemon=True)
+        t.start()
+        self.addCleanup(release.set)
+        self.assertTrue(held.wait(timeout=2.0))
+
+        mock_cap = MagicMock()
+        mock_cap.isOpened.return_value = True
+        with (
+            patch("cv2.VideoCapture", return_value=mock_cap),
+            patch("intelligent_tracker.camera_device_enum.bounded_device_lock.__defaults__", (0.05,)),
+        ):
+            cap, backend = CameraDeviceHandler.open_camera("data/videos/sample.mp4", test_read=False)
+            self.assertIs(cap, mock_cap)
+            self.assertEqual(backend, "DEFAULT")
+
+            hw_cap, hw_backend = CameraDeviceHandler.open_camera(0, test_read=False)
+            self.assertIsNone(hw_cap)
+            self.assertEqual(hw_backend, "DEVICE_LOCKED")
+            self.assertIsNone(CameraDeviceHandler.probe_device(0))
+
+        release.set()
+        t.join(timeout=2.0)
+
+    def test_discover_and_test_camera_handle_probe_timeout_without_hanging(self) -> None:
+        """Scan (/api/cameras/discover) and Test (/api/cameras/test) degrade cleanly on PROBE_TIMEOUT."""
+        from dashboard.services.camera_diagnostics import probe_camera_test_request
+        from dashboard.services.camera_route_helpers import discover_cameras_sync
+        from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError
+
+        with (
+            patch("intelligent_tracker.camera_probe_guard.run_bounded_camera_probe", side_effect=CameraProbeTimeoutError("wedged")),
+            patch("dashboard.services.camera_route_helpers.discover_all_cameras", return_value=[]),
+        ):
+            self.assertEqual(discover_cameras_sync(None, True, False, False), [])
+            req = SimpleNamespace(source="real", preset=None, ip=None, device_name=None)
+            res = probe_camera_test_request(req, pool=None)
+            self.assertFalse(res["success"])
+            self.assertEqual(res["error_code"], "PROBE_TIMEOUT")
+
+
 if __name__ == "__main__":
     unittest.main()

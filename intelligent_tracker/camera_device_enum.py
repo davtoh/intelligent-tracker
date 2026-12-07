@@ -9,7 +9,9 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+import threading
 from typing import Any, List
 
 from intelligent_tracker._win_dshow_enum import enumerate_windows_devices
@@ -167,3 +169,14 @@ def read_warmup_frame(
             break
         time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
     return False
+
+
+@contextmanager
+def bounded_device_lock(lock: threading.RLock, timeout: float = 2.0) -> Iterator[bool]:
+    """Acquire device COM lock with a hard timeout so a wedged driver probe cannot deadlock callers."""
+    acquired = lock.acquire(timeout=max(0.05, float(timeout)))
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            lock.release()

@@ -40,18 +40,35 @@ def update_camera_from_request(pool: Any, camera_id: str, req: Any) -> bool:
 
 
 def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, include_lan_rtsp: bool) -> list[dict]:
-    """Run hardware/network discovery, skipping USB indices already owned by active streams."""
+    """Run hardware/network discovery with bounded USB probing so a wedged driver never hangs Scan."""
+    from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
+
     active_indices = pool.get_active_usb_indices() if pool else None
     active_devices = collect_active_usb_metadata(pool, active_indices) if (pool and active_indices) else None
-    cams = discover_all_cameras(
-        include_usb=include_usb,
+    usb_cams: list[Any] = []
+    if include_usb:
+        try:
+            usb_cams = run_bounded_camera_probe(
+                discover_all_cameras,
+                include_usb=True,
+                include_onvif=False,
+                include_lan_rtsp=False,
+                mock_fallback=False,
+                active_indices=active_indices,
+                active_devices=active_devices,
+                label="discover-usb",
+            )
+        except CameraProbeTimeoutError as exc:
+            logger.warning("USB camera discovery timed out or skipped due to wedged driver: %s", exc)
+    net_cams = discover_all_cameras(
+        include_usb=False,
         include_onvif=include_onvif,
         include_lan_rtsp=include_lan_rtsp,
-        mock_fallback=True,
+        mock_fallback=not usb_cams,
         active_indices=active_indices,
         active_devices=active_devices,
     )
-    return [c.to_dict() for c in cams]
+    return [c.to_dict() for c in [*usb_cams, *net_cams]]
 
 
 def release_camera_handles() -> dict[str, Any]:
@@ -63,6 +80,15 @@ def release_camera_handles() -> dict[str, Any]:
         "success": True,
         "message": "Camera device handles and DirectShow graphs safely released with driver cooldown.",
     }
+
+
+def run_bounded_hw_call(source: Any, label: str, fn: Any, *args: Any, **kwargs: Any) -> Any:
+    """Run hardware-targeting callbacks through CameraProbeGuard; call directly for files/network."""
+    from intelligent_tracker.camera_probe_guard import is_hardware_camera_source, run_bounded_camera_probe
+
+    if is_hardware_camera_source(source):
+        return run_bounded_camera_probe(fn, *args, label=label, **kwargs)
+    return fn(*args, **kwargs)
 
 
 def build_update_response(pool: Any, camera_id: str, success: bool) -> tuple[int, dict[str, Any]]:

@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from intelligent_tracker.camera_device_enum import (
+    bounded_device_lock,
     enumerate_camera_devices,
     get_darwin_device_names,
     get_linux_device_names,
@@ -151,11 +152,14 @@ class CameraDeviceHandler:
         require_physical: bool = False,
     ) -> Tuple[Optional[cv2.VideoCapture], str]:
         """Open video capture device with automatic backend fallback and dimension configuration."""
-        with cls._device_lock:
-            if isinstance(source, str) and source.isdigit():
-                source = int(source)
-            if isinstance(source, str):
-                return _open_string_source(source, width, height, cls.safe_release)
+        if isinstance(source, str) and source.isdigit():
+            source = int(source)
+        if isinstance(source, str):
+            return _open_string_source(source, width, height, cls.safe_release)
+        with bounded_device_lock(cls._device_lock) as acquired:
+            if not acquired:
+                logger.warning("Device lock busy (wedged hardware probe); refusing open for device #%s", source)
+                return None, "DEVICE_LOCKED"
             if require_physical:
                 entry = _lookup_device_info(cls.get_device_infos(), source)
                 if entry is not None and entry.get("is_virtual", False):
@@ -222,7 +226,9 @@ class CameraDeviceHandler:
     @classmethod
     def probe_device(cls, index: int) -> Optional[Dict[str, Any]]:
         """Probe a single camera index safely without driver locking."""
-        with cls._device_lock:
+        with bounded_device_lock(cls._device_lock) as acquired:
+            if not acquired:
+                return None
             cap, backend_name = cls.open_camera(index, test_read=True)
             if not cap or not cap.isOpened():
                 return None
@@ -255,7 +261,7 @@ class CameraDeviceHandler:
             skip.update(active_devices.keys())
         backend_default = _default_backend_name()
         infos = cls.get_device_infos()
-        with cls._device_lock:
+        with bounded_device_lock(cls._device_lock) as acquired:
             discovered = []
             for idx in range(max_devices):
                 if idx in skip:
@@ -274,6 +280,8 @@ class CameraDeviceHandler:
                         "backend": meta.get("backend", backend_default),
                         "valid": True, "in_use": True, "is_virtual": is_virt,
                     })
+                    continue
+                if not acquired:
                     continue
                 dev_info = cls.probe_device(idx)
                 if dev_info:
@@ -302,7 +310,9 @@ class CameraDeviceHandler:
                 else []
             )
             candidates = list(dict.fromkeys([*physical_first, *range(max_devices)]))
-        with cls._device_lock:
+        with bounded_device_lock(cls._device_lock) as acquired:
+            if not acquired:
+                return None
             for pos, idx in enumerate(candidates):
                 if idx in skip:
                     entry = _lookup_device_info(infos, idx)
