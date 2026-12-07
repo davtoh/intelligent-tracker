@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026-12-07] docs: Sync Documentation & Architecture Contracts (SWEEP-02..06)
+- **Type**: docs
+- **Summary**: Synced enterprise_hub_integration.rst (configs/app_settings.yaml), deployment.rst and vms.rst (RollingDvrWriter default + 4x4 Matrix Multi-View), CURRENT_ARCHITECTURE.md (branch/HEAD, <350L counts, cleared resolved BUG-10..30, Session 5 Steps 2-3 contracts), and AGENTS.md (<10 KB refreshed line counts).
+- **Files** (6):
+  - `.TODO/regress_audit_session5_followups.md`
+  - `AGENTS.md`
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+  - `documentation/deployment.rst`
+  - `documentation/enterprise_hub_integration.rst`
+  - `documentation/vms.rst`
+- **Verification**: sphinx -W (0 warnings); unittest discover tests (exit 0)
+
 ## [2026-12-06] refactor: Complete dashboard architectural defects, runtime traces, and test catalog cleanup
 - **Type**: refactor
 - **Files** (3):
@@ -130,18 +142,3 @@
   - `dashboard/static/js/scrubber_library_bridge.js`
   - ... (+9 more)
 - **Verification**: 1307/1307 full unittest discover tests OK; 0 surface mismatches; 0 audit defects
-
-## [2026-11-28] feat: Step 4: Review Queue Pagination/Triage, Filtered Historical Heatmaps & AST Guard
-- **Type**: feat
-- **Summary**: Completed Step 4 of tracking_studio_alerts_and_recording_parity_master_roadmap: paginated/filtered #review queue with real DB total_pending badges, bulk-dismiss, and toast deep-linking (OBS-043, OBS-048); filtered historical DB heatmaps in #analytics (OBS-023); METHOD_KWARG_MISMATCH AST guard in system-diagnostics (fixing real kwarg bugs in entity_tagger.py and video_scenario_reeval_service.py).
-- **Files** (11):
-  - `intelligent_tracker/repositories/learning_repo.py`
-  - `dashboard/routers/review.py`
-  - `dashboard/routers/analytics.py`
-  - `dashboard/services/heatmap_history_service.py`
-  - `dashboard/services/entity_tagger.py`
-  - `dashboard/services/video_scenario_reeval_service.py`
-  - `dashboard/static/js/review_queue_controls.js`
-  - `dashboard/static/review_and_rsac.js`
-  - ... (+3 more)
-- **Verification**: spa_nine_tab_cdp_probe PASS, mini_ci --fast PASS, sphinx -W PASS

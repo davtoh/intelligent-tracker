@@ -32,6 +32,7 @@ Architecture Overview
     |  - 1x1 Focused View (Single Cam Canvas + Click-to-Tag + Heatmap)                  |
     |  - 2x2 Quad Multi-View Grid                                                       |
     |  - 3x3 Matrix Multi-View Grid                                                     |
+    |  - 4x4 Matrix Multi-View Grid                                                     |
     |  - Auto-Discovery Modal (USB + ONVIF UDP 3702 + LAN RTSP 554/8554)                |
     |  - Video Studio (Frame-stepping scrubber, 1x/2x/4x/8x playback, Batch Analytics)  |
     |  - Full System State Snapshot (.zip export / import)                              |
@@ -64,6 +65,7 @@ Key Capabilities
    - **1x1 Focused View**: High-resolution interactive stream with real-time bounding box canvas, click-to-tag entity enrollment, and spatial density heatmap overlay.
    - **2x2 Quad View**: 4-camera concurrent monitoring matrix with individual status indicators, FPS badges, and active track counters.
    - **3x3 Matrix View**: 9-camera operational overview for control room monitoring. Clicking any tile instantly switches to focused 1x1 view.
+   - **4x4 Matrix View**: 16-camera high-density operational overview for large multi-camera deployments. Clicking any tile instantly switches to focused 1x1 view.
 
 5. **Video Studio & Playback Scrubber**:
    - Upload recorded footage (``.mp4``, ``.avi``, ``.mkv``, ``.mov``) via web UI or REST API into ``data/videos/``.
@@ -130,7 +132,7 @@ Camera Management & Discovery
      - Retrieve vendor RTSP URL builder templates.
    * - ``POST``
      - ``/api/cameras/{id}/record/start``
-     - Start live MP4 recording for a camera stream via ``PipelineVideoWriter``.
+     - Start live MP4 recording for a camera stream via ``RollingDvrWriter`` by default (when ``dvr.enabled=True``) with ``PipelineVideoWriter`` fallback.
    * - ``POST``
      - ``/api/cameras/{id}/record/stop``
      - Stop and finalize active MP4 recording for a camera stream.

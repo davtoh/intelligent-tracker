@@ -145,7 +145,7 @@ To support least-privilege multi-operator administration and instant browser tim
 Hub-to-Edge Delegated RBAC Tokens (``TRACKER_SHARED_SECRET``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-All mutating administrative and configuration endpoints require the ``ADMIN`` role, while read-only monitoring, telemetry, and DVR playback routes are accessible to ``VIEW`` clients (default anonymous role unless ``auth.require_login_for_view`` is enabled in ``configs/admin.yaml``).
+All mutating administrative and configuration endpoints require the ``ADMIN`` role, while read-only monitoring, telemetry, and DVR playback routes are accessible to ``VIEW`` clients (default anonymous role unless ``auth.require_login_for_view`` is enabled in ``configs/app_settings.yaml``).
 
 When an Enterprise Hub proxies or embeds an edge operator session, it mints a short-lived HMAC-SHA256 delegated bearer token signed with ``TRACKER_SHARED_SECRET``:
 

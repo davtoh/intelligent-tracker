@@ -21,13 +21,13 @@
 
 ---
 
-## Phase 3: Sync Documentation & Architecture Contracts (`SWEEP-02`–`SWEEP-06`) *(Active)*
+## Phase 3: Sync Documentation & Architecture Contracts (`SWEEP-02`–`SWEEP-06`)
 
-- [ ] **documentation/enterprise_hub_integration.rst**: Replace nonexistent `configs/admin.yaml` on line 148 with `configs/app_settings.yaml` to match `dashboard/services/admin_config_service.py:15` (`SWEEP-02`).
-- [ ] **docs/architecture/CURRENT_ARCHITECTURE.md**: Update snapshot header (`Branch`, `HEAD`, line counts for `_event_formatters.py` `269L` and `video_jobs.py` `285L`), clear resolved `BUG-10`..`BUG-30` entries from §5, and add completed Session 5 Step 2 & Step 3 modules to §13 (`SWEEP-03`).
-- [ ] **documentation/deployment.rst**: Update `/record/start` description on line 184 to note default `RollingDvrWriter` (`dvr.enabled=True`) with `PipelineVideoWriter` fallback (`SWEEP-04`).
-- [ ] **documentation/vms.rst**: Update `/record/start` writer description on line 133 (`SWEEP-04`) and add `4x4` Matrix Multi-View to the grid modes overview on lines 31–38 (`SWEEP-05`).
-- [ ] **AGENTS.md**: Refresh stale parenthetical near-cap line counts (`cameras.py 319L`, `video_jobs.py 285L`, `_event_formatters.py 269L`, `scrubber_library_bridge.js 347L`, `studio_overlays.js 249L`) while keeping the file strictly under `10 KB` (`SWEEP-06`).
+- [x] **documentation/enterprise_hub_integration.rst**: Replace nonexistent `configs/admin.yaml` on line 148 with `configs/app_settings.yaml` to match `dashboard/services/admin_config_service.py:15` (`SWEEP-02`).
+- [x] **docs/architecture/CURRENT_ARCHITECTURE.md**: Update snapshot header (`Branch`, `HEAD`, line counts for `_event_formatters.py` `269L` and `video_jobs.py` `285L`), clear resolved `BUG-10`..`BUG-30` entries from §5, and add completed Session 5 Step 2 & Step 3 modules to §13 (`SWEEP-03`).
+- [x] **documentation/deployment.rst**: Update `/record/start` description on line 184 to note default `RollingDvrWriter` (`dvr.enabled=True`) with `PipelineVideoWriter` fallback (`SWEEP-04`).
+- [x] **documentation/vms.rst**: Update `/record/start` writer description on line 133 (`SWEEP-04`) and add `4x4` Matrix Multi-View to the grid modes overview on lines 31–38 (`SWEEP-05`).
+- [x] **AGENTS.md**: Refresh stale parenthetical near-cap line counts (`cameras.py 319L`, `video_jobs.py 285L`, `_event_formatters.py 269L`, `scrubber_library_bridge.js 347L`, `studio_overlays.js 249L`) while keeping the file strictly under `10 KB` (`SWEEP-06`).
 
 ---
 
