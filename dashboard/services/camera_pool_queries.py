@@ -41,6 +41,9 @@ def _resolve_health_status(cam_id: str, cfg: dict[str, Any], is_running: bool, m
             health_status = "paused"
         elif health_status not in ("error", "offline"):
             health_status = "hibernating"
+    elif cfg.get("enabled", True) and not is_running and health_status == "online":
+        # Never report phantom 'online' when no StreamManager is running and stream is not hibernating.
+        health_status = "offline"
     return health_status, health, is_hib
 
 

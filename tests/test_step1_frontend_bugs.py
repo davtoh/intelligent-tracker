@@ -250,6 +250,36 @@ class TestStep1FrontendBugs(unittest.TestCase):
         out = _run_node_vm([STATIC_DIR / "js" / "telemetry.js"], script)
         self.assertEqual(out["wsUrl"], "ws://test.local/ws/cam_1?token=tok_xyz")
 
+    def test_telemetry_ws_backs_off_on_1013_and_stops_on_1008(self) -> None:
+        script = r"""
+        const sockets = [], timers = []; let nextTid = 1;
+        sandbox.WebSocket = function (u) {
+          const ws = { url: u, close() {} };
+          sockets.push(ws); return ws;
+        };
+        sandbox.setTimeout = (fn, delay) => { const id = nextTid++; timers.push({ id, fn, delay, cleared: false }); return id; };
+        sandbox.clearTimeout = (id) => { const t = timers.find(x => x.id === id); if (t) t.cleared = true; };
+        sandbox.TelemetryGateway.initWebSocket('usb_0', () => {}, () => {});
+        const delays = [];
+        for (let i = 0; i < 5; i++) {
+          sockets[i].onclose({ code: 1013 });
+          const scheduled = timers[timers.length - 1];
+          delays.push(scheduled.delay);
+          scheduled.fn();
+        }
+        sockets[5].onmessage({ data: JSON.stringify({ status: 'online' }) });
+        sockets[5].onclose({ code: 1013 });
+        const resetDelay = timers[timers.length - 1].delay;
+        timers[timers.length - 1].fn();
+        const before1008 = timers.length;
+        sockets[6].onclose({ code: 1008 });
+        console.log(JSON.stringify({ delays, resetDelay, scheduledAfter1008: timers.length - before1008 }));
+        """
+        out = _run_node_vm([STATIC_DIR / "js" / "telemetry.js"], script)
+        self.assertEqual(out["delays"], [2000, 4000, 8000, 16000, 30000])
+        self.assertEqual(out["resetDelay"], 2000)
+        self.assertEqual(out["scheduledAfter1008"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

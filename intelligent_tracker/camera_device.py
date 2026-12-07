@@ -287,36 +287,35 @@ class CameraDeviceHandler:
         max_devices: int = 6,
         prefer_physical: bool = True,
         active_indices: Optional[Collection[int]] = None,
+        candidate_indices: Optional[Collection[int]] = None,
     ) -> Optional[int]:
         """Find first working camera index; never falls through to virtual when prefer_physical=True."""
         skip = set(active_indices or ())
         infos = cls.get_device_infos()
+        if candidate_indices is not None:
+            candidates = list(dict.fromkeys(int(i) for i in candidate_indices))
+        else:
+            physical_first = (
+                [int(d["index"]) for d in infos if 0 <= int(d["index"]) < max_devices and not d.get("is_virtual", False)]
+                if (prefer_physical and infos)
+                else []
+            )
+            candidates = list(dict.fromkeys([*physical_first, *range(max_devices)]))
         with cls._device_lock:
-            working_devices = []
-            for idx in range(max_devices):
+            for pos, idx in enumerate(candidates):
                 if idx in skip:
                     entry = _lookup_device_info(infos, idx)
-                    if entry is not None:
-                        working_devices.append({**entry, "in_use": True, "valid": True})
+                    if entry is not None and (not prefer_physical or not entry.get("is_virtual", False)):
+                        logger.info("Selected camera #%d (%s)", idx, entry.get("name", ""))
+                        return idx
                     continue
                 dev_info = cls.probe_device(idx)
-                if dev_info:
-                    working_devices.append(dev_info)
-                if sys.platform.startswith("win"):
+                if dev_info and (not prefer_physical or not dev_info.get("is_virtual", False)):
+                    logger.info("Selected camera #%d (%s)", dev_info.get("index"), dev_info.get("name"))
+                    return dev_info.get("index")
+                if sys.platform.startswith("win") and pos + 1 < len(candidates):
                     time.sleep(0.1)
-
-            if not working_devices:
-                return None
-            if prefer_physical:
-                physical = [d for d in working_devices if not d.get("is_virtual", False)]
-                if not physical:
-                    return None
-                chosen = physical[0]
-                logger.info("Selected physical camera #%d (%s)", chosen.get("index"), chosen.get("name"))
-                return chosen.get("index")
-            chosen = working_devices[0]
-            logger.info("Selected camera #%d (%s)", chosen.get("index"), chosen.get("name"))
-            return chosen.get("index")
+            return None
 
     @classmethod
     def resolve_source(

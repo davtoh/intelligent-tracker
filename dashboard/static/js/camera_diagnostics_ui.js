@@ -78,7 +78,14 @@
       'release',
       '⏳ Releasing...',
       '🔓 Release Device Lock',
-      (data) => showToast(`Camera lock released: ${data.release_result?.status || 'Done'}`, 'success')
+      (data) => {
+        if (data.retry?.status === 'online') {
+          showToast('Camera lock released and stream restarted.', 'success');
+          refreshRecoveredLiveCamera(currentDiagCameraId);
+        } else {
+          showToast(`Camera lock released: ${data.release_result?.status || 'Done'}`, 'success');
+        }
+      }
     );
     bindDiagActionButton(
       document.getElementById('diag-btn-probe-channel'),

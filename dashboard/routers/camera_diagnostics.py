@@ -82,10 +82,20 @@ def _resolve_release_target(
     if isinstance(resolved_live, int):
         return resolved_live
     if str(source).strip().lower() in ("real", "auto", "physical") or device_name:
+        from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
         from intelligent_tracker.camera_resolver import CameraPathResolver
-        resolved, _ = CameraPathResolver.resolve_camera_source(source, device_name=device_name)
-        if isinstance(resolved, int):
-            return resolved
+
+        try:
+            resolved, _ = run_bounded_camera_probe(
+                CameraPathResolver.resolve_camera_source,
+                source,
+                device_name=device_name,
+                label=str(device_name or source),
+            )
+            if isinstance(resolved, int):
+                return resolved
+        except CameraProbeTimeoutError:
+            logger.warning("Timed out resolving release target for [%s] (%s); falling back to raw source", camera_id, source)
     return source
 
 
@@ -137,6 +147,47 @@ def _run_channel_probe(
     return probe_result
 
 
+async def _probe_and_recover_released_device(
+    pool: CameraPool,
+    camera_id: str,
+    source: str | int,
+    device_name: Optional[str],
+    release_target: str | int,
+    release_result: Dict[str, Any],
+    health_mgr: CameraHealthManager,
+) -> Optional[Dict[str, Any]]:
+    """Probe released hardware index and recover running or offline StreamManager state."""
+    if not (isinstance(release_target, int) or str(release_target).isdigit()):
+        return None
+    from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
+
+    idx = int(release_target)
+    try:
+        dev_info = await asyncio.to_thread(
+            run_bounded_camera_probe,
+            CameraDeviceHandler.probe_device,
+            idx,
+            label=f"{device_name or source}#{idx}",
+        )
+    except CameraProbeTimeoutError as exc:
+        release_result["device_status"] = "TIMEOUT"
+        release_result["error"] = str(exc)
+        return None
+    if not (dev_info and dev_info.get("valid", True)):
+        release_result["device_status"] = "UNAVAILABLE"
+        return None
+    release_result["device_status"] = "AVAILABLE"
+    release_result["probe"] = dev_info
+    mgr = pool.get_stream(camera_id) if hasattr(pool, "get_stream") else None
+    if mgr is not None and getattr(mgr, "is_running", False):
+        health_mgr.set_online(camera_id, fps=dev_info.get("fps", 30.0), diagnostics=dev_info)
+        return None
+    if hasattr(pool, "_coordinator") and hasattr(pool, "save_cameras"):
+        from dashboard.services.camera_source_bootstrap import retry_camera_connection
+        return await asyncio.to_thread(retry_camera_connection, pool, camera_id)
+    return None
+
+
 @router.post("/{camera_id}/release")
 async def release_camera_device(
     camera_id: str,
@@ -153,24 +204,16 @@ async def release_camera_device(
     health_mgr = CameraHealthManager()
     release_target = await asyncio.to_thread(_resolve_release_target, pool, camera_id, source, device_name)
     release_result = await asyncio.to_thread(health_mgr.release_device_lock, release_target)
-
-    if isinstance(release_target, int) or str(release_target).isdigit():
-        idx = int(release_target)
-        dev_info = await asyncio.to_thread(CameraDeviceHandler.probe_device, idx)
-        if dev_info:
-            health_mgr.set_online(camera_id, fps=dev_info.get("fps", 30.0), diagnostics=dev_info)
-            release_result["device_status"] = "AVAILABLE"
-            release_result["probe"] = dev_info
-        else:
-            release_result["device_status"] = "UNAVAILABLE"
-
-    return {
-        "status": "success",
-        "camera_id": camera_id,
-        "source": source,
-        "resolved_source": release_target,
-        "release_result": release_result,
+    retry_result = await _probe_and_recover_released_device(
+        pool, camera_id, source, device_name, release_target, release_result, health_mgr,
+    )
+    response: Dict[str, Any] = {
+        "status": "success", "camera_id": camera_id, "source": source,
+        "resolved_source": release_target, "release_result": release_result,
     }
+    if retry_result is not None:
+        response["retry"] = retry_result
+    return response
 
 
 @router.post("/{camera_id}/probe")

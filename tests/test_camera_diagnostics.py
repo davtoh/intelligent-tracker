@@ -106,13 +106,16 @@ class TestCameraDiagnostics(unittest.TestCase):
 
     def test_api_camera_release(self):
         """Verify POST /api/cameras/{id}/release executes targeted hardware unlock."""
-        with patch("intelligent_tracker.camera_tool.release_camera_by_index", return_value={"status": "released", "probed_status": "AVAILABLE"}):
-            with patch("intelligent_tracker.camera_device.CameraDeviceHandler.probe_device", return_value={"fps": 30.0, "valid": True}):
-                resp = self.client.post("/api/cameras/usb_0/release")
-                self.assertEqual(resp.status_code, 200)
-                data = resp.json()
-                self.assertEqual(data.get("status"), "success")
-                self.assertIn("release_result", data)
+        with (
+            patch("intelligent_tracker.camera_tool.release_camera_by_index", return_value={"status": "released", "probed_status": "AVAILABLE"}),
+            patch("intelligent_tracker.camera_device.CameraDeviceHandler.probe_device", return_value={"fps": 30.0, "valid": True}),
+            patch("dashboard.services.camera_source_bootstrap.retry_camera_connection", return_value={"status": "online", "camera_id": "usb_0", "stream_active": True}),
+        ):
+            resp = self.client.post("/api/cameras/usb_0/release")
+            self.assertEqual(resp.status_code, 200)
+            data = resp.json()
+            self.assertEqual(data.get("status"), "success")
+            self.assertIn("release_result", data)
 
         # Missing camera returns 404
         resp_404 = self.client.post("/api/cameras/missing_cam_xyz/release")

@@ -6,7 +6,10 @@
 (function () {
   'use strict';
 
+  const WS_BASE_RETRY_MS = 2000;
+  const WS_MAX_RETRY_MS = 30000;
   let wsReconnectTimer = null;
+  let wsReconnectAttempt = 0;
   let activeWs = null;
 
   function escapeHtml(str) {
@@ -26,20 +29,25 @@
     }
   }
 
-  function closeWebSocket() {
-    clearReconnectTimer();
-    if (activeWs) {
-      activeWs.onclose = null;
-      activeWs.onerror = null;
-      try { activeWs.close(); } catch (err) {
-        console.debug('[Telemetry] WebSocket shutdown close ignored error:', err);
-      }
-      activeWs = null;
+  function _detachActiveSocket() {
+    if (!activeWs) return;
+    activeWs.onclose = null;
+    activeWs.onerror = null;
+    try { activeWs.close(); } catch (err) {
+      console.debug('[Telemetry] WebSocket shutdown close ignored error:', err);
     }
+    activeWs = null;
   }
 
-  function initWebSocket(cameraId, onMessage, onStatusChange) {
-    closeWebSocket();
+  function closeWebSocket() {
+    clearReconnectTimer();
+    wsReconnectAttempt = 0;
+    _detachActiveSocket();
+  }
+
+  function _connectWebSocket(cameraId, onMessage, onStatusChange) {
+    clearReconnectTimer();
+    _detachActiveSocket();
     if (!cameraId) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const rawToken = globalThis['MULTIVIEW_TOKEN'] || document.querySelector?.('meta[name="multiview-token"]')?.content || '';
@@ -53,13 +61,22 @@
     }
     activeWs.onopen = () => onStatusChange?.(true);
     activeWs.onmessage = (event) => {
+      wsReconnectAttempt = 0;
       try { onMessage?.(JSON.parse(event.data)); } catch (err) { console.error('WS parse error:', err); }
     };
-    activeWs.onclose = () => {
+    activeWs.onclose = (event) => {
       onStatusChange?.(false);
-      wsReconnectTimer = setTimeout(() => initWebSocket(cameraId, onMessage, onStatusChange), 2000);
+      if (event?.code === 1008) return;
+      const delay = Math.min(WS_MAX_RETRY_MS, WS_BASE_RETRY_MS * Math.pow(2, Math.min(wsReconnectAttempt, 4)));
+      wsReconnectAttempt += 1;
+      wsReconnectTimer = setTimeout(() => _connectWebSocket(cameraId, onMessage, onStatusChange), delay);
     };
     activeWs.onerror = () => activeWs?.close();
+  }
+
+  function initWebSocket(cameraId, onMessage, onStatusChange) {
+    wsReconnectAttempt = 0;
+    _connectWebSocket(cameraId, onMessage, onStatusChange);
   }
 
   function renderZones(zones) {

@@ -65,6 +65,21 @@ class TestCameraPathResolver(unittest.TestCase):
                 self.assertEqual(meta.get("device_name"), "Logitech C920")
                 self.assertEqual(meta.get("resolved_by"), "physical_registry_fallback")
 
+    def test_resolve_camera_source_real_fails_fast_when_only_virtual_devices_present(self):
+        """Verify 'real' fails fast without probing OpenCV indices when only virtual cameras exist."""
+        virtual_infos = [
+            {"index": 0, "name": "OBS Virtual Camera", "is_virtual": True},
+            {"index": 1, "name": "GoPro Webcam", "is_virtual": True},
+        ]
+        with (
+            patch("intelligent_tracker.camera_device.CameraDeviceHandler.get_device_infos", return_value=virtual_infos),
+            patch("intelligent_tracker.camera_device.CameraDeviceHandler.find_first_working_camera") as mock_find,
+        ):
+            src, meta = CameraPathResolver.resolve_camera_source("real")
+            self.assertEqual(src, "")
+            self.assertEqual(meta.get("error_code"), "NO_PHYSICAL_CAMERA_AVAILABLE")
+            mock_find.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
