@@ -137,10 +137,12 @@ class AnalyticsEngine:
             out = self.heatmap.draw(out, alpha=0.45)
         if draw_zones:
             for zone in self.zones.values():
-                out = zone.draw(out)
+                if getattr(zone, "active", True):
+                    out = zone.draw(out)
         if draw_tripwires:
             for tw in self.tripwires.values():
-                out = tw.draw(out)
+                if getattr(tw, "active", True):
+                    out = tw.draw(out)
         if draw_tracks and tracks:
             draw_track_overlays(out, tracks)
         if draw_hud:

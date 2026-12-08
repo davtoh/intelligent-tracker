@@ -127,6 +127,7 @@ def _build_zones_data(analytics: Any) -> list[dict[str, Any]]:
             "capacity_limit": getattr(z, "capacity_limit", None),
             "dwell_threshold": z.dwell_threshold,
             "is_breached": getattr(z, "_threshold_breached", False),
+            "active": bool(getattr(z, "active", True)),
             "polygon": z.polygon.tolist() if hasattr(z.polygon, "tolist") else list(z.polygon),
         }
         for z in list(analytics.zones.values())
@@ -142,6 +143,7 @@ def _build_tripwires_data(analytics: Any) -> list[dict[str, Any]]:
             "name": tw.name,
             "in_count": tw.in_count,
             "out_count": tw.out_count,
+            "active": bool(getattr(tw, "active", True)),
             "line": list(tw.line_segment),
         }
         for tw in list(analytics.tripwires.values())

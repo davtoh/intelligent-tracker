@@ -14,6 +14,7 @@ class ZoneUpdateRequest(BaseModel):
     dwell_threshold: Optional[float] = Field(None, ge=0.0, description="Updated dwell threshold in seconds")
     capacity_limit: Optional[int] = Field(None, ge=1, description="Updated occupant capacity limit")
     color: Optional[List[int]] = Field(None, min_length=3, description="Updated BGR or RGB color list")
+    active: Optional[bool] = Field(None, description="Optional active/inactive toggle state")
 
 
 class TripwireUpdateRequest(BaseModel):
@@ -25,6 +26,7 @@ class TripwireUpdateRequest(BaseModel):
     )
     bidirectional: Optional[bool] = Field(None, description="Updated bidirectional crossing flag")
     color: Optional[List[int]] = Field(None, min_length=3, description="Updated BGR or RGB color list")
+    active: Optional[bool] = Field(None, description="Optional active/inactive toggle state")
 
 
 class VideoReevalRequest(BaseModel):

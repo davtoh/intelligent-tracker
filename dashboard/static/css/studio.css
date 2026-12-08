@@ -232,3 +232,20 @@
   font-size: 0.7rem;
   color: var(--text-subtle);
 }
+
+.studio-item-card .item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.studio-item-card.is-inactive {
+  opacity: 0.62;
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+}
+
+.studio-inactive-badge {
+  background: rgba(71, 85, 105, 0.65);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}

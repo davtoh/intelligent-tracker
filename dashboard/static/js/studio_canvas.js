@@ -138,10 +138,10 @@
     const vis = saved.overlayVisibility || {};
     const transform = { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, renderW: canvas.width, renderH: canvas.height };
     if (overlay && vis.zones !== false && Array.isArray(saved.zones) && saved.zones.length > 0) {
-      overlay.drawZones?.(ctx, saved.zones, transform);
+      overlay.drawZones?.(ctx, saved.zones, transform, { showInactive: true });
     }
     if (overlay && vis.tripwires !== false && Array.isArray(saved.tripwires) && saved.tripwires.length > 0) {
-      overlay.drawTripwires?.(ctx, saved.tripwires.map((tw) => ({ ...tw, line: tw.line || tw.line_segment })), transform);
+      overlay.drawTripwires?.(ctx, saved.tripwires.map((tw) => ({ ...tw, line: tw.line || tw.line_segment })), transform, { showInactive: true });
     }
     drawSavedHomographyQuad(ctx, saved, mode);
     if (overlay?.renderScene) {

@@ -36,6 +36,8 @@ def _draw_zones_layer(annotated: np.ndarray, analytics: Any, overlays: Dict[str,
     if not (overlays.get("zones", True) and analytics):
         return
     for zone in list(analytics.zones.values()):
+        if not getattr(zone, "active", True):
+            continue
         pts = zone.polygon.reshape((-1, 1, 2)).astype(np.int32)
         z_col = (0, 0, 255) if getattr(zone, "_threshold_breached", False) else zone.color
         overlay = annotated.copy()
@@ -58,6 +60,8 @@ def _draw_tripwires_layer(annotated: np.ndarray, analytics: Any, overlays: Dict[
     if not (overlays.get("tripwires", True) and analytics):
         return
     for tw in list(analytics.tripwires.values()):
+        if not getattr(tw, "active", True):
+            continue
         p1, p2 = tw.line_segment
         ip1, ip2 = (int(round(p1[0])), int(round(p1[1]))), (int(round(p2[0])), int(round(p2[1])))
         cv2.line(annotated, ip1, ip2, tw.color, 2)

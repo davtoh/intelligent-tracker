@@ -28,14 +28,10 @@ class SpatialMixin:
     _lock: Any
 
     def save_zone(
-        self,
-        camera_id: str,
-        name: str,
-        polygon: List[Union[List[float], Tuple[float, float]]],
-        category_filter: str = "",
-        dwell_threshold: float = 5.0,
-        capacity_limit: Optional[int] = None,
-        color: Union[str, List[int], Tuple[int, ...]] = "",
+        self, camera_id: str, name: str, polygon: List[Union[List[float], Tuple[float, float]]],
+        category_filter: str = "", dwell_threshold: float = 5.0,
+        capacity_limit: Optional[int] = None, color: Union[str, List[int], Tuple[int, ...]] = "",
+        active: bool = True,
     ) -> int:
         """Create or update a spatial zone for a camera."""
         now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
@@ -47,18 +43,13 @@ class SpatialMixin:
             cur = self._conn.cursor()
             try:
                 cur.execute(
-                    """
-                    INSERT INTO spatial_zones (camera_id, name, polygon_json, category_filter, dwell_threshold, capacity_limit, color, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(camera_id, name) DO UPDATE SET
-                        polygon_json = excluded.polygon_json,
-                        category_filter = excluded.category_filter,
-                        dwell_threshold = excluded.dwell_threshold,
-                        capacity_limit = excluded.capacity_limit,
-                        color = excluded.color,
-                        updated_at = excluded.updated_at
-                    """,
-                    (camera_id, name, poly_json, category_filter, dwell_threshold, capacity_limit, color_str, now, now),
+                    "INSERT INTO spatial_zones (camera_id, name, polygon_json, category_filter, dwell_threshold, "
+                    "capacity_limit, color, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(camera_id, name) DO UPDATE SET polygon_json = excluded.polygon_json, "
+                    "category_filter = excluded.category_filter, dwell_threshold = excluded.dwell_threshold, "
+                    "capacity_limit = excluded.capacity_limit, color = excluded.color, "
+                    "active = excluded.active, updated_at = excluded.updated_at",
+                    (camera_id, name, poly_json, category_filter, dwell_threshold, capacity_limit, color_str, 1 if active else 0, now, now),
                 )
                 self._conn.commit()
                 return cur.lastrowid
@@ -84,6 +75,7 @@ class SpatialMixin:
                 for r in rows:
                     d = dict(r)
                     d["polygon"] = json.loads(d["polygon_json"])
+                    d["active"] = bool(d["active"]) if d.get("active") is not None else True
                     try:
                         d["color"] = json.loads(d["color"]) if d["color"] else [0, 200, 100]
                     except Exception:
@@ -110,12 +102,8 @@ class SpatialMixin:
                 cur.close()
 
     def save_tripwire(
-        self,
-        camera_id: str,
-        name: str,
-        line_segment: List[Union[List[float], Tuple[float, float]]],
-        bidirectional: bool = True,
-        color: Union[str, List[int], Tuple[int, ...]] = "",
+        self, camera_id: str, name: str, line_segment: List[Union[List[float], Tuple[float, float]]],
+        bidirectional: bool = True, color: Union[str, List[int], Tuple[int, ...]] = "", active: bool = True,
     ) -> int:
         """Create or update a spatial tripwire for a camera."""
         now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
@@ -127,16 +115,12 @@ class SpatialMixin:
             cur = self._conn.cursor()
             try:
                 cur.execute(
-                    """
-                    INSERT INTO spatial_tripwires (camera_id, name, line_segment_json, bidirectional, color, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(camera_id, name) DO UPDATE SET
-                        line_segment_json = excluded.line_segment_json,
-                        bidirectional = excluded.bidirectional,
-                        color = excluded.color,
-                        updated_at = excluded.updated_at
-                    """,
-                    (camera_id, name, line_json, 1 if bidirectional else 0, color_str, now, now),
+                    "INSERT INTO spatial_tripwires (camera_id, name, line_segment_json, bidirectional, color, active, "
+                    "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(camera_id, name) DO UPDATE SET line_segment_json = excluded.line_segment_json, "
+                    "bidirectional = excluded.bidirectional, color = excluded.color, active = excluded.active, "
+                    "updated_at = excluded.updated_at",
+                    (camera_id, name, line_json, 1 if bidirectional else 0, color_str, 1 if active else 0, now, now),
                 )
                 self._conn.commit()
                 return cur.lastrowid
@@ -163,6 +147,7 @@ class SpatialMixin:
                     d = dict(r)
                     d["line_segment"] = json.loads(d["line_segment_json"])
                     d["bidirectional"] = bool(d["bidirectional"])
+                    d["active"] = bool(d["active"]) if d.get("active") is not None else True
                     try:
                         d["color"] = json.loads(d["color"]) if d["color"] else [0, 255, 255]
                     except Exception:

@@ -83,14 +83,16 @@
     const zonesContainer = document.getElementById('zones-container');
     const badge = document.getElementById('zone-count-badge');
     if (!zonesContainer) return;
+    const activeZones = (Array.isArray(zones) ? zones : []).filter((z) => z && z.active !== false);
 
-    if (!zones.length) {
+    if (!activeZones.length) {
+      if (badge) badge.textContent = '0 zones';
       zonesContainer.innerHTML = '<div class="empty-state">No zones defined</div>';
       return;
     }
-    if (badge) badge.textContent = `${zones.length} zone${zones.length > 1 ? 's' : ''}`;
+    if (badge) badge.textContent = `${activeZones.length} zone${activeZones.length > 1 ? 's' : ''}`;
 
-    zonesContainer.innerHTML = zones.map(z => {
+    zonesContainer.innerHTML = activeZones.map(z => {
       const cap = z.capacity_limit || 10;
       const pct = Math.min(100, Math.round((z.occupancy / cap) * 100));
       let statusClass = '';
@@ -118,12 +120,13 @@
   function renderTripwires(tripwires) {
     const tripwiresContainer = document.getElementById('tripwires-container');
     if (!tripwiresContainer) return;
+    const activeTripwires = (Array.isArray(tripwires) ? tripwires : []).filter((tw) => tw && tw.active !== false);
 
-    if (!tripwires.length) {
+    if (!activeTripwires.length) {
       tripwiresContainer.innerHTML = '<div class="empty-state">No tripwires defined</div>';
       return;
     }
-    tripwiresContainer.innerHTML = tripwires.map(tw => `
+    tripwiresContainer.innerHTML = activeTripwires.map(tw => `
       <div class="tripwire-item">
         <span>${escapeHtml(tw.name)}</span>
         <div class="tw-counts">

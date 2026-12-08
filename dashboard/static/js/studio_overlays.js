@@ -125,14 +125,45 @@
     const initialCam = resolveLiveTargetCamera(); if (initialCam) loadCameraOverlays(initialCam);
   }
 
+  async function toggleScenarioActive(kind, cameraId, name, nextActive) {
+    if (!cameraId || !name) return false;
+    const seg = kind === 'zone' ? 'zones' : 'tripwires';
+    const url = `/api/scenarios/${seg}/${encodeURIComponent(cameraId)}/${encodeURIComponent(name)}`;
+    try {
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: Boolean(nextActive) }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        window.showToast?.(err.detail || `Failed to update ${kind}`, 'error');
+        return false;
+      }
+      const st = _getState();
+      const list = kind === 'zone' ? st.zones : st.tripwires;
+      const hit = (list || []).find((it) => it && it.name === name);
+      if (hit) hit.active = Boolean(nextActive);
+      renderScenarioListUI();
+      window.Studio?.drawOverlay?.();
+      window.showToast?.(`${kind === 'zone' ? 'Zone' : 'Tripwire'} "${name}" ${nextActive ? 'activated' : 'deactivated'}`, 'info');
+      return true;
+    } catch (err) {
+      window.showToast?.(`Error updating ${kind}: ${err.message}`, 'error');
+      return false;
+    }
+  }
+
   function bindDelegatedScenarioActions() {
     if (_delegatedListsBound) return;
     _delegatedListsBound = true;
     const handleListClick = (e) => {
       const btn = e.target?.closest?.('button[data-action]');
       if (!btn) return;
-      const { action, cameraId, name, linkId } = btn.dataset;
-      if (action === 'delete-zone') window.Studio?.deleteZone(cameraId, name);
+      const { action, cameraId, name, linkId, nextActive } = btn.dataset;
+      if (action === 'toggle-zone') toggleScenarioActive('zone', cameraId, name, nextActive === 'true');
+      else if (action === 'toggle-tripwire') toggleScenarioActive('tripwire', cameraId, name, nextActive === 'true');
+      else if (action === 'delete-zone') window.Studio?.deleteZone(cameraId, name);
       else if (action === 'rename-zone') window.StudioShapeEditor?.renameShape?.('zone', cameraId, name);
       else if (action === 'delete-tripwire') window.Studio?.deleteTripwire(cameraId, name);
       else if (action === 'rename-tripwire') window.StudioShapeEditor?.renameShape?.('tripwire', cameraId, name);
@@ -145,19 +176,25 @@
   }
 
   function renderZoneCardHtml(z, cam) {
+    const isActive = z.active !== false;
     const cap = z.capacity_limit ? `<span class="badge">Cap: ${z.capacity_limit}</span>` : '';
+    const inactiveBadge = isActive ? '' : '<span class="badge studio-inactive-badge">Inactive</span>';
     const dot = `rgb(${z.color[2]}, ${z.color[1]}, ${z.color[0]})`;
-    return `<div class="studio-item-card"><div class="item-title"><span class="color-dot" style="background: ${dot};"></span><strong>${escapeHtml(z.name)}</strong>${cap}</div>`
+    return `<div class="studio-item-card${isActive ? '' : ' is-inactive'}"><div class="item-title"><span class="color-dot" style="background: ${dot};"></span><strong>${escapeHtml(z.name)}</strong>${cap}${inactiveBadge}</div>`
       + `<div class="item-sub">${z.polygon.length} vertices | Dwell: ${z.dwell_threshold}s</div><div class="item-actions">`
+      + `<button class="btn btn-xs btn-outline studio-toggle-btn" data-action="toggle-zone" data-camera-id="${cam}" data-name="${escapeHtml(z.name)}" data-next-active="${isActive ? 'false' : 'true'}" title="${isActive ? 'Deactivate zone' : 'Activate zone'}">${isActive ? '⏸' : '▶'}</button>`
       + `<button class="btn btn-xs btn-outline" data-action="rename-zone" data-camera-id="${cam}" data-name="${escapeHtml(z.name)}" title="Rename zone">✏️</button>`
       + `<button class="btn btn-xs btn-outline-danger" data-action="delete-zone" data-camera-id="${cam}" data-name="${escapeHtml(z.name)}">🗑️</button></div></div>`;
   }
 
   function renderTripwireCardHtml(tw, cam) {
+    const isActive = tw.active !== false;
+    const inactiveBadge = isActive ? '' : '<span class="badge studio-inactive-badge">Inactive</span>';
     const dot = `rgb(${tw.color[2]}, ${tw.color[1]}, ${tw.color[0]})`;
     const seg = `(${tw.line_segment[0][0]}, ${tw.line_segment[0][1]}) -> (${tw.line_segment[1][0]}, ${tw.line_segment[1][1]})`;
-    return `<div class="studio-item-card"><div class="item-title"><span class="color-dot" style="background: ${dot};"></span><strong>${escapeHtml(tw.name)}</strong><span class="badge">${tw.bidirectional ? 'IN/OUT' : 'One-Way'}</span></div>`
+    return `<div class="studio-item-card${isActive ? '' : ' is-inactive'}"><div class="item-title"><span class="color-dot" style="background: ${dot};"></span><strong>${escapeHtml(tw.name)}</strong><span class="badge">${tw.bidirectional ? 'IN/OUT' : 'One-Way'}</span>${inactiveBadge}</div>`
       + `<div class="item-sub">${seg}</div><div class="item-actions">`
+      + `<button class="btn btn-xs btn-outline studio-toggle-btn" data-action="toggle-tripwire" data-camera-id="${cam}" data-name="${escapeHtml(tw.name)}" data-next-active="${isActive ? 'false' : 'true'}" title="${isActive ? 'Deactivate tripwire' : 'Activate tripwire'}">${isActive ? '⏸' : '▶'}</button>`
       + `<button class="btn btn-xs btn-outline" data-action="flip-tripwire" data-camera-id="${cam}" data-name="${escapeHtml(tw.name)}" title="Flip IN/OUT direction">⇄</button>`
       + `<button class="btn btn-xs btn-outline" data-action="rename-tripwire" data-camera-id="${cam}" data-name="${escapeHtml(tw.name)}" title="Rename tripwire">✏️</button>`
       + `<button class="btn btn-xs btn-outline-danger" data-action="delete-tripwire" data-camera-id="${cam}" data-name="${escapeHtml(tw.name)}">🗑️</button></div></div>`;
@@ -243,6 +280,7 @@
     renderTopologyLinksUI: renderTopologyLinksUI,
     syncLiveBevPip: syncLiveBevPip,
     filterStudioChannels: filterStudioChannels,
+    toggleScenarioActive: toggleScenarioActive,
   };
 })();
 

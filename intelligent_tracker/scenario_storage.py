@@ -26,22 +26,30 @@ logger = logging.getLogger("intelligent_tracker.scenarios")
 def sync_zone_to_world(
     world_graph: WorldGraph | None, camera_id: str, name: str,
     polygon: list[list[float] | tuple[float, float]], capacity_limit: int | None,
+    active: bool = True,
 ) -> None:
     """Register or update a ZoneNode in an attached WorldGraph."""
     if world_graph is not None and len(polygon) >= 3:
         pts = [(float(pt[0]), float(pt[1])) for pt in polygon]
-        world_graph.register_zone(ZoneNode(zone_id=name, camera_id=camera_id, name=name, points=pts, max_occupancy=capacity_limit))
+        world_graph.register_zone(
+            ZoneNode(zone_id=name, camera_id=camera_id, name=name, points=pts, max_occupancy=capacity_limit, active=bool(active))
+        )
 
 
 def sync_tripwire_to_world(
     world_graph: WorldGraph | None, camera_id: str, name: str,
     line_segment: list[list[float] | tuple[float, float]], bidirectional: bool,
+    active: bool = True,
 ) -> None:
     """Register or update a TripwireNode in an attached WorldGraph."""
     if world_graph is not None and len(line_segment) >= 2:
         p1, p2 = line_segment[0], line_segment[1]
         world_graph.register_tripwire(
-            TripwireNode(tripwire_id=name, camera_id=camera_id, name=name, pt1=(float(p1[0]), float(p1[1])), pt2=(float(p2[0]), float(p2[1])), direction="both" if bidirectional else "in")
+            TripwireNode(
+                tripwire_id=name, camera_id=camera_id, name=name,
+                pt1=(float(p1[0]), float(p1[1])), pt2=(float(p2[0]), float(p2[1])),
+                direction="both" if bidirectional else "in", active=bool(active),
+            )
         )
 
 
@@ -55,6 +63,7 @@ def _build_zone(zd: dict[str, Any]) -> ZoneROI:
     z = ZoneROI(
         polygon=zd["polygon"], name=zd["name"], dwell_threshold=zd.get("dwell_threshold", 5.0),
         capacity_limit=zd.get("capacity_limit"), color=tuple(zd.get("color", (0, 200, 100))),
+        active=bool(zd.get("active", True)),
     )
     z.category_filter = zd.get("category_filter", "")
     return z
@@ -64,6 +73,7 @@ def _build_tripwire(td: dict[str, Any]) -> Tripwire:
     return Tripwire(
         line_segment=td["line_segment"], name=td["name"],
         bidirectional=td.get("bidirectional", True), color=tuple(td.get("color", (0, 255, 255))),
+        active=bool(td.get("active", True)),
     )
 
 
@@ -115,7 +125,7 @@ def _parse_yaml_zones(cam_id: str, zones_data: list[dict[str, Any]], cam_entry: 
         z = _build_zone(zd)
         cam_entry["zones"][zd["name"]] = z
         if db:
-            db.save_zone(cam_id, zd["name"], zd["polygon"], z.category_filter, z.dwell_threshold, z.capacity_limit, z.color)
+            db.save_zone(cam_id, zd["name"], zd["polygon"], z.category_filter, z.dwell_threshold, z.capacity_limit, z.color, active=z.active)
 
 
 def _parse_yaml_tripwires(cam_id: str, tripwires_data: list[dict[str, Any]], cam_entry: dict[str, Any], db: TrackerDB | None) -> None:
@@ -123,7 +133,7 @@ def _parse_yaml_tripwires(cam_id: str, tripwires_data: list[dict[str, Any]], cam
         tw = _build_tripwire(td)
         cam_entry["tripwires"][td["name"]] = tw
         if db:
-            db.save_tripwire(cam_id, td["name"], td["line_segment"], tw.bidirectional, tw.color)
+            db.save_tripwire(cam_id, td["name"], td["line_segment"], tw.bidirectional, tw.color, active=tw.active)
 
 
 def _parse_yaml_homography(cam_id: str, h_cfg: dict[str, Any] | None, cam_entry: dict[str, Any], db: TrackerDB | None) -> None:
@@ -131,7 +141,7 @@ def _parse_yaml_homography(cam_id: str, h_cfg: dict[str, Any] | None, cam_entry:
         return
     homo = GroundPlaneHomography.from_dict({**h_cfg, "camera_id": cam_id})
     cam_entry["homography"] = homo
-    if db and homo.is_calibrated:
+    if db and homo.is_calibrated and homo.src_points is not None and homo.dst_points is not None and homo.H is not None:
         db.save_homography_calibration(
             cam_id, homo.src_points.tolist(), homo.dst_points.tolist(),
             homo.H.tolist(), homo.metric_width, homo.metric_height,
@@ -176,6 +186,7 @@ def _serialize_camera_entry(c_entry: dict[str, Any]) -> dict[str, Any]:
             "name": z.name, "dwell_threshold": z.dwell_threshold, "color": list(z.color),
             "polygon": z.polygon.tolist() if hasattr(z.polygon, "tolist") else list(z.polygon),
             "capacity_limit": getattr(z, "capacity_limit", None), "category_filter": getattr(z, "category_filter", ""),
+            "active": bool(getattr(z, "active", True)),
         }
         for z in c_entry["zones"].values()
     ]
@@ -183,6 +194,7 @@ def _serialize_camera_entry(c_entry: dict[str, Any]) -> dict[str, Any]:
         {
             "name": tw.name, "bidirectional": tw.bidirectional, "color": list(tw.color),
             "line_segment": [list(tw.line_segment[0]), list(tw.line_segment[1])],
+            "active": bool(getattr(tw, "active", True)),
         }
         for tw in c_entry["tripwires"].values()
     ]
@@ -197,7 +209,7 @@ def save_scenarios_to_yaml(target_path: str, cameras: dict[str, dict[str, Any]],
     export_data = {
         "version": "1.0",
         "cameras": {cid: _serialize_camera_entry(ce) for cid, ce in cameras.items()},
-        "spatial_transitions": [l.to_dict() for l in topology.list_links() if not l.link_id.endswith("_rev")],
+        "spatial_transitions": [link.to_dict() for link in topology.list_links() if not link.link_id.endswith("_rev")],
     }
     os.makedirs(os.path.dirname(os.path.abspath(target_path)) or ".", exist_ok=True)
     with open(target_path, "w", encoding="utf-8") as f:

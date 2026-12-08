@@ -16,10 +16,11 @@ from intelligent_tracker.repositories.alert_rules_schema import (
 )
 from intelligent_tracker.repositories.memory_schema import apply_memory_schema_migrations
 from intelligent_tracker.repositories.review_schema import _migrate_v5_review_decisions
+from intelligent_tracker.repositories.spatial_schema import migrate_v8_spatial_active
 from intelligent_tracker.repositories.video_schema import apply_video_schema_migrations
 
 logger = logging.getLogger(__name__)
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 _CORE_TABLES_DDL = (
     """CREATE TABLE IF NOT EXISTS entities (
@@ -56,12 +57,14 @@ _SPATIAL_TABLES_DDL = (
         id INTEGER PRIMARY KEY AUTOINCREMENT, camera_id TEXT NOT NULL, name TEXT NOT NULL,
         polygon_json TEXT NOT NULL, category_filter TEXT DEFAULT '',
         dwell_threshold REAL DEFAULT 5.0, capacity_limit INTEGER, color TEXT DEFAULT '',
+        active INTEGER DEFAULT 1,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(camera_id, name)
     );""",
     """CREATE TABLE IF NOT EXISTS spatial_tripwires (
         id INTEGER PRIMARY KEY AUTOINCREMENT, camera_id TEXT NOT NULL, name TEXT NOT NULL,
         line_segment_json TEXT NOT NULL, bidirectional INTEGER DEFAULT 1, color TEXT DEFAULT '',
+        active INTEGER DEFAULT 1,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(camera_id, name)
     );""",
@@ -296,6 +299,8 @@ class SchemaMixin:
             _migrate_v6_alert_rules(cursor)
         if cur_ver < 7:
             _migrate_v7_alert_promotion_and_is_alert(cursor)
+        if cur_ver < 8:
+            migrate_v8_spatial_active(cursor)
 
     def _seed_default_data(self, cursor: sqlite3.Cursor) -> None:
         """Seed default role-based categories and pet whitelist entries."""

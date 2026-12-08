@@ -42,6 +42,8 @@ def evaluate_tripwire_crossings(
             continue
         curr_c = track.centroid
         for tw in tripwires.values():
+            if not getattr(tw, "active", True):
+                continue
             ev = tw.check_crossing(tid, prev_c, curr_c, timestamp=now)
             if ev is None:
                 continue
@@ -135,15 +137,24 @@ def _evaluate_zone_access_events(
     return emitted
 
 
+def _is_zone_active(zone: ZoneROI) -> bool:
+    if getattr(zone, "active", True):
+        return True
+    if hasattr(zone, "reset_occupancy") and (zone.current_occupants or getattr(zone, "_threshold_breached", False)):
+        zone.reset_occupancy()
+    return False
+
+
 def evaluate_zone_updates(
     tracks: dict[int, Track], zones: dict[str, ZoneROI], camera_id: str, event_bus: Any | None,
-    rsac_manager: Any | None, pet_whitelist: set[str] | None,
-    active_frame: np.ndarray | None, now: float, events_log: list[Any],
-    *, media_meta: dict[str, Any] | None = None,
+    rsac_manager: Any | None, pet_whitelist: set[str] | None, active_frame: np.ndarray | None,
+    now: float, events_log: list[Any], *, media_meta: dict[str, Any] | None = None,
 ) -> list[Any]:
     """Update Zone ROIs, publish zone bus events, and evaluate RSAC/pet rules."""
     new_events: list[Any] = []
     for zone in zones.values():
+        if not _is_zone_active(zone):
+            continue
         z_events = zone.update(tracks, timestamp=now)
         if not z_events:
             continue
@@ -153,7 +164,6 @@ def evaluate_zone_updates(
             continue
         try:
             from intelligent_tracker.events import ZoneEvent as BusZoneEvent, crop_to_base64
-
             for z_ev in z_events:
                 trk = tracks.get(z_ev.track_id)
                 ev_box = z_ev.bbox or (getattr(trk, "bbox", None) if trk else None)
@@ -161,8 +171,7 @@ def evaluate_zone_updates(
                 event_bus.publish(BusZoneEvent(
                     camera_id=camera_id, zone_id=z_ev.zone_id, track_id=z_ev.track_id, action=z_ev.event_type,
                     dwell_time=z_ev.dwell_time, entry_time=z_ev.entry_time, exit_time=z_ev.exit_time,
-                    centroid=z_ev.centroid, bbox=z_ev.bbox,
-                    entity_id=getattr(trk, "entity_id", None) if trk else None,
+                    centroid=z_ev.centroid, bbox=z_ev.bbox, entity_id=getattr(trk, "entity_id", None) if trk else None,
                     entity_name=getattr(trk, "entity_name", getattr(trk, "identity_label", None)) if trk else None,
                     entity_category=getattr(trk, "entity_category", None) if trk else None,
                     timestamp=now, snapshot_base64=snap_b64, metadata=dict(media_meta or {}),
@@ -208,6 +217,9 @@ def evaluate_zone_capacity_limits(
     """Check zone occupancy capacity thresholds and emit exceeded/cleared events."""
     new_events: list[Any] = []
     for z_name, zone in zones.items():
+        if not getattr(zone, "active", True):
+            zone._threshold_breached = False
+            continue
         cap = getattr(zone, "capacity_limit", None)
         if cap is None or cap <= 0:
             continue

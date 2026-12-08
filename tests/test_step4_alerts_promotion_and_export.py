@@ -81,11 +81,11 @@ class TestAlertPromotionEngineV7(unittest.TestCase):
         self.addCleanup(self.db.close)
 
     def test_v7_migration_idempotent_and_entity_rule_crud(self) -> None:
-        self.assertEqual(self.db.get_schema_version(), 7)
+        self.assertGreaterEqual(self.db.get_schema_version(), 7)
         self.db._conn.execute("PRAGMA user_version = 6;")
         self.db._conn.commit()
         self.db._init_schema()
-        self.assertEqual(self.db.get_schema_version(), 7)
+        self.assertGreaterEqual(self.db.get_schema_version(), 7)
 
         rule = self.db.create_alert_rule(
             name="P1 Tripwire", event_type="tripwire_cross", entity_id="1",

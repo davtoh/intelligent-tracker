@@ -67,6 +67,7 @@ class ZoneNode(WorldNode):
     points: list[tuple[float, float]] = field(default_factory=list)
     restricted: bool = False
     max_occupancy: int | None = None
+    active: bool = True
     active_track_ids: set[int] = field(default_factory=set)
     active_entity_ids: set[str] = field(default_factory=set)
 
@@ -102,6 +103,7 @@ class TripwireNode(WorldNode):
     pt2: tuple[float, float] = (0.0, 0.0)
     direction: str = "both"
     crossing_count: int = 0
+    active: bool = True
 
     def __post_init__(self) -> None:
         if not self.tripwire_id and self.node_id:
