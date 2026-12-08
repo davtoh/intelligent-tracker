@@ -9,15 +9,11 @@ from intelligent_tracker.core import TailItem
 from intelligent_tracker.detectors.base import Detection, DetectorFactory
 from intelligent_tracker.detectors.coco_classes import COCO_CLASSES
 from intelligent_tracker.detectors.core_detector import Detector
-
-PRIORITY_PROVIDERS = [
-    "CUDAExecutionProvider",
-    "DmlExecutionProvider",
-    "DirectMLExecutionProvider",
-    "OpenVINOExecutionProvider",
-    "CoreMLExecutionProvider",
-    "CPUExecutionProvider",
-]
+from intelligent_tracker.onnx_session_pool import (
+    PRIORITY_PROVIDERS,
+    get_shared_onnx_session,
+    resolve_execution_providers,
+)
 
 
 def resolve_model_path(model_path: Optional[str]) -> str:
@@ -71,15 +67,7 @@ def resolve_classes(classes: Optional[Any], label_map: dict[int, str]) -> Option
 
 def get_available_execution_providers(requested=None) -> list[str]:
     """Return filtered list of execution providers supported in runtime environment."""
-    import onnxruntime as ort
-
-    if requested:
-        if isinstance(requested, (str, bytes)):
-            requested = [requested]
-        return list(requested)
-    available = set(ort.get_available_providers())
-    providers = [p for p in PRIORITY_PROVIDERS if p in available]
-    return providers if providers else ["CPUExecutionProvider"]
+    return resolve_execution_providers(requested)
 
 
 def resolve_input_size(shape, custom_input_size):
@@ -170,10 +158,10 @@ class OnnxDetector(Detector):
         providers: Optional[Any] = None,
         agnostic_nms: bool = True,
         low_conf_threshold: Optional[float] = None,
+        intra_op_num_threads: Optional[int] = None,
+        inter_op_num_threads: Optional[int] = None,
     ):
         super().__init__()
-        import onnxruntime as ort
-
         self.model_path = resolve_model_path(model_path)
         self.conf_threshold = float(conf_threshold)
         self.low_conf_threshold = float(low_conf_threshold) if low_conf_threshold is not None else None
@@ -184,10 +172,11 @@ class OnnxDetector(Detector):
         self.classes = resolve_classes(classes, self.labels)
         self.providers = get_available_execution_providers(providers)
 
-        opts = ort.SessionOptions()
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        self.session = ort.InferenceSession(
-            self.model_path, sess_options=opts, providers=self.providers
+        self.session = get_shared_onnx_session(
+            self.model_path,
+            providers=self.providers,
+            intra_op_num_threads=intra_op_num_threads,
+            inter_op_num_threads=inter_op_num_threads,
         )
         self.active_provider = self.session.get_providers()[0]
         self.input_node = self.session.get_inputs()[0]

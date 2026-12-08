@@ -60,6 +60,31 @@ class _CameraScheduleState:
     last_shed_notify_at: float | None = None
 
 
+def _default_max_concurrent_inferences() -> int:
+    """Resolve CPU-core-aware default concurrent inference slots."""
+    raw = os.getenv("SCHEDULER_MAX_CONCURRENT_INFERENCES")
+    if raw is not None and raw.strip():
+        return max(1, int(raw))
+    cores = max(1, int(os.cpu_count() or 4))
+    return max(2, min(8, cores // 2))
+
+
+def _default_global_fps_budget(max_concurrent: int) -> float:
+    """Resolve global FPS budget scaled to concurrent inference capacity."""
+    raw = os.getenv("SCHEDULER_GLOBAL_FPS_BUDGET")
+    if raw is not None and raw.strip():
+        return max(1.0, float(raw))
+    return max(30.0, float(max_concurrent) * 15.0)
+
+
+def _default_p2_full_realtime_fps() -> float:
+    """Resolve P2 background target FPS in full_realtime mode under NORMAL load."""
+    raw = os.getenv("SCHEDULER_P2_FULL_REALTIME_FPS")
+    if raw is not None and raw.strip():
+        return max(0.5, float(raw))
+    return 5.0
+
+
 def _compute_load_shed_stage(ewma_latency_ms: float, utilization: float) -> LoadShedStage:
     """Determine load-shedding stage from EWMA latency and budget utilization."""
     if ewma_latency_ms > 250.0:
@@ -72,6 +97,7 @@ def _compute_load_shed_stage(ewma_latency_ms: float, utilization: float) -> Load
 def _compute_tier_and_fps(
     mode: str, is_focused: bool, is_recording: bool, is_armed: bool,
     active_tab: str, alarm_hold_s: float, motion_active: bool, stage: LoadShedStage,
+    p2_realtime_fps: float = 5.0,
 ) -> tuple[PriorityTier, float, str]:
     """Resolve priority tier and target FPS for the current camera state."""
     if is_recording or alarm_hold_s > 0.0 or (is_focused and active_tab in ("live", "studio")):
@@ -89,8 +115,18 @@ def _compute_tier_and_fps(
         return PriorityTier.P1, max(1.0, fps), "armed_motion_burst"
 
     if mode == "full_realtime" and stage == LoadShedStage.NORMAL:
-        return PriorityTier.P2, 1.0, "background_realtime"
+        return PriorityTier.P2, p2_realtime_fps, "background_realtime"
     return PriorityTier.P2, 0.0, "background_shed_or_unfocused"
+
+
+def _evaluate_motion(
+    motion_gate: MotionGate, camera_id: str, frame: Any, is_armed: bool, ts: float,
+) -> MotionSample:
+    """Evaluate motion gate only for armed cameras."""
+    if is_armed and frame is not None:
+        return motion_gate.evaluate(camera_id, frame, now=ts)
+    active = motion_gate.is_motion_active(camera_id, now=ts) if is_armed else False
+    return MotionSample(active, 0.0, 0.0, False)
 
 
 def _prune_fps_window(window: deque[float], now: float, horizon_s: float = 2.0) -> float:
@@ -125,14 +161,26 @@ class AnalyticsScheduler:
         global_fps_budget: float | None = None,
         deferred_indexing_cb: Callable[[str, str], None] | None = None,
         idle_refinement_hook: IdleRefinementHook | None = None,
+        p2_full_realtime_fps: float | None = None,
     ) -> None:
         self.motion_gate = motion_gate if motion_gate is not None else MotionGate()
-        env_conc = int(os.getenv("SCHEDULER_MAX_CONCURRENT_INFERENCES", "2"))
-        env_fps = float(os.getenv("SCHEDULER_GLOBAL_FPS_BUDGET", "30.0"))
-        raw_conc = env_conc if max_concurrent_inferences is None else max_concurrent_inferences
-        raw_fps = env_fps if global_fps_budget is None else global_fps_budget
+        raw_conc = (
+            _default_max_concurrent_inferences()
+            if max_concurrent_inferences is None
+            else max_concurrent_inferences
+        )
         self.max_concurrent_inferences = max(1, int(raw_conc))
+        raw_fps = (
+            _default_global_fps_budget(self.max_concurrent_inferences)
+            if global_fps_budget is None
+            else global_fps_budget
+        )
         self.global_fps_budget = max(1.0, float(raw_fps))
+        self.p2_full_realtime_fps = (
+            _default_p2_full_realtime_fps()
+            if p2_full_realtime_fps is None
+            else max(0.5, float(p2_full_realtime_fps))
+        )
         self._deferred_indexing_cb = deferred_indexing_cb
         self._idle_refinement_hook = idle_refinement_hook
 
@@ -142,6 +190,12 @@ class AnalyticsScheduler:
         self._active_inferences: int = 0
         self._ewma_latency_ms: float = 0.0
         self._last_refinement_at: float | None = None
+
+    def _budget_snapshot_locked(self, ts: float) -> tuple[float, float, LoadShedStage]:
+        """Compute rolling FPS, budget utilization, and load-shed stage under lock."""
+        rolling_fps = _prune_fps_window(self._inference_timestamps, ts)
+        util = rolling_fps / self.global_fps_budget
+        return rolling_fps, util, _compute_load_shed_stage(self._ewma_latency_ms, util)
 
     def promote_alarm(self, camera_id: str, duration_s: float = 15.0, now: float | None = None) -> float:
         """Promote camera to P0 follow-up cadence for duration_s seconds."""
@@ -164,31 +218,24 @@ class AnalyticsScheduler:
         if is_replay:
             with self._lock:
                 self._cameras.setdefault(camera_id, _CameraScheduleState()).last_tier = PriorityTier.REPLAY
-            return ScheduleDecision(True, PriorityTier.REPLAY, 0.0, self.get_load_shed_stage(), False, False, 0.0, "zero_gpu_replay")
+                _, _, stage = self._budget_snapshot_locked(ts)
+            return ScheduleDecision(True, PriorityTier.REPLAY, 0.0, stage, False, False, 0.0, "zero_gpu_replay")
         if mode in ("paused", "capture_only"):
             with self._lock:
                 state = self._cameras.setdefault(camera_id, _CameraScheduleState())
-                state.last_tier = PriorityTier.P2
-                state.last_target_fps = 0.0
-                state.last_motion_active = False
-                rolling_fps = _prune_fps_window(self._inference_timestamps, ts)
-                util = max(rolling_fps / self.global_fps_budget, self._active_inferences / self.max_concurrent_inferences)
-                stage = _compute_load_shed_stage(self._ewma_latency_ms, util)
+                state.last_tier, state.last_target_fps, state.last_motion_active = PriorityTier.P2, 0.0, False
+                _, _, stage = self._budget_snapshot_locked(ts)
             return ScheduleDecision(False, PriorityTier.P2, 0.0, stage, False, False, 0.0, f"mode_{mode}")
 
-        motion = (
-            self.motion_gate.evaluate(camera_id, frame, now=ts) if (is_armed and frame is not None)
-            else MotionSample(self.motion_gate.is_motion_active(camera_id, now=ts) if is_armed else False, 0.0, 0.0, False)
-        )
+        motion = _evaluate_motion(self.motion_gate, camera_id, frame, is_armed, ts)
         deferred_reason: str | None = None
         with self._lock:
             state = self._cameras.setdefault(camera_id, _CameraScheduleState())
             alarm_rem = max(0.0, state.alarm_until - ts)
-            rolling_fps = _prune_fps_window(self._inference_timestamps, ts)
-            util = max(rolling_fps / self.global_fps_budget, self._active_inferences / self.max_concurrent_inferences)
-            stage = _compute_load_shed_stage(self._ewma_latency_ms, util)
+            _, _, stage = self._budget_snapshot_locked(ts)
             tier, target_fps, reason = _compute_tier_and_fps(
-                mode, is_focused, is_recording, is_armed, active_tab, alarm_rem, motion.motion_active, stage
+                mode, is_focused, is_recording, is_armed, active_tab, alarm_rem,
+                motion.motion_active, stage, self.p2_full_realtime_fps,
             )
             should_run = _can_grant_slot(
                 state, tier, target_fps, motion.first_trigger, self._active_inferences, self.max_concurrent_inferences, ts
@@ -223,18 +270,15 @@ class AnalyticsScheduler:
     def get_load_shed_stage(self) -> LoadShedStage:
         """Return the current global load-shedding stage."""
         with self._lock:
-            rolling_fps = _prune_fps_window(self._inference_timestamps, time.monotonic())
-            util = max(rolling_fps / self.global_fps_budget, self._active_inferences / self.max_concurrent_inferences)
-            return _compute_load_shed_stage(self._ewma_latency_ms, util)
+            _, _, stage = self._budget_snapshot_locked(time.monotonic())
+            return stage
 
     def get_camera_summary(self, camera_id: str, now: float | None = None) -> dict[str, Any]:
         """Return scheduler telemetry snapshot for a single camera."""
         ts = time.monotonic() if now is None else float(now)
         with self._lock:
             state = self._cameras.get(camera_id)
-            rolling_fps = _prune_fps_window(self._inference_timestamps, ts)
-            util = max(rolling_fps / self.global_fps_budget, self._active_inferences / self.max_concurrent_inferences)
-            stage = _compute_load_shed_stage(self._ewma_latency_ms, util)
+            _, _, stage = self._budget_snapshot_locked(ts)
             if state is None:
                 return {"priority_tier": PriorityTier.P2.value, "target_fps": 0.0, "motion_active": False, "alarm_hold_s": 0.0, "load_shed_stage": stage.value}
             return {"priority_tier": state.last_tier.value, "target_fps": state.last_target_fps, "motion_active": state.last_motion_active, "alarm_hold_s": round(max(0.0, state.alarm_until - ts), 2), "load_shed_stage": stage.value}
@@ -243,9 +287,7 @@ class AnalyticsScheduler:
         """Return global scheduler budget, latency, and load-shedding summary."""
         ts = time.monotonic() if now is None else float(now)
         with self._lock:
-            rolling_fps = _prune_fps_window(self._inference_timestamps, ts)
-            util = max(rolling_fps / self.global_fps_budget, self._active_inferences / self.max_concurrent_inferences)
-            stage = _compute_load_shed_stage(self._ewma_latency_ms, util)
+            rolling_fps, util, stage = self._budget_snapshot_locked(ts)
             return {
                 "load_shed_stage": stage.value, "rolling_fps": round(rolling_fps, 2),
                 "global_fps_budget": self.global_fps_budget, "active_inferences": self._active_inferences,
@@ -259,9 +301,7 @@ class AnalyticsScheduler:
             return False
         ts = time.monotonic() if now is None else float(now)
         with self._lock:
-            rolling_fps = _prune_fps_window(self._inference_timestamps, ts)
-            util = max(rolling_fps / self.global_fps_budget, self._active_inferences / self.max_concurrent_inferences)
-            stage = _compute_load_shed_stage(self._ewma_latency_ms, util)
+            _, util, stage = self._budget_snapshot_locked(ts)
             too_soon = self._last_refinement_at is not None and (ts - self._last_refinement_at) < 1.0
             if stage != LoadShedStage.NORMAL or util >= 0.40 or too_soon:
                 return False

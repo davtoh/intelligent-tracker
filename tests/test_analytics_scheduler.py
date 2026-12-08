@@ -78,7 +78,7 @@ class TestMotionGateAndScheduler(unittest.TestCase):
         d_p2_rt = sched.should_schedule_frame("cam_3", static_frame, now=1.0, mode="full_realtime")
         self.assertTrue(d_p2_rt.should_run)
         self.assertEqual(d_p2_rt.priority_tier, PriorityTier.P2)
-        self.assertEqual(d_p2_rt.target_fps, 1.0)
+        self.assertEqual(d_p2_rt.target_fps, 5.0)
 
     def test_p1_first_motion_sla_and_15s_alarm_promotion(self) -> None:
         sched = AnalyticsScheduler()
