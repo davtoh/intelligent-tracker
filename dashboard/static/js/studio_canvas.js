@@ -170,16 +170,15 @@
       if (!hub || hub.visible === false) return;
       const rect = window.CanvasHudOverlay?.resolveHudCardRect?.(hub, 150, 36, w, h)
         || { x: Math.round(4 + (hub.x || 0.7) * Math.max(0, w - 158)), y: Math.round(4 + (hub.y || 0.7) * Math.max(0, h - 44)), width: 150, height: 36 };
+      const colors = window.HubStyleHelper?.resolveRenderColors?.(hub, {
+        bg_color: '#0f172a', bg_opacity: 0.55, text_color: '#bae6fd', stroke_color: 'rgba(56, 189, 248, 0.48)',
+      }) || { fillStyle: 'rgba(15, 23, 42, 0.55)', strokeStyle: 'rgba(56, 189, 248, 0.48)', textColor: '#bae6fd' };
       ctx.save();
       ctx.setLineDash?.([4, 3]);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
-      ctx.lineWidth = 1;
-      ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
-      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      ctx.fillStyle = colors.fillStyle; ctx.strokeStyle = colors.strokeStyle; ctx.lineWidth = 1;
+      ctx.fillRect(rect.x, rect.y, rect.width, rect.height); ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
       ctx.setLineDash?.([]);
-      ctx.fillStyle = '#bae6fd';
-      ctx.font = '10px Inter, sans-serif';
+      ctx.fillStyle = colors.textColor; ctx.font = '10px Inter, sans-serif';
       ctx.fillText(hub.label || hubId, rect.x + 8, rect.y + 12);
       ctx.restore();
     });
@@ -189,9 +188,13 @@
     if (!ctx || !canvas) return;
     syncCanvasBox(canvas);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    window.StudioHubDrag?.syncScene?.(canvas, saved, mode);
     drawSavedScenario(ctx, canvas, saved, mode);
     drawStudioDomHubPlaceholders(ctx, canvas, saved, mode);
-    if (mode === 'idle') window.StudioShapeEditor?.drawSelection?.(ctx, canvas, saved);
+    if (mode === 'idle') {
+      window.StudioShapeEditor?.drawSelection?.(ctx, canvas, saved);
+      window.StudioHubDrag?.drawDragOutline?.(ctx, canvas);
+    }
     if (mode === 'place_hud') {
       window.StudioHudTool?.drawPreview?.(ctx, canvas, saved?.activeCamera, cursorPt);
       return;
@@ -214,9 +217,15 @@
         activePointerId = evt.pointerId;
         try { canvas.setPointerCapture(evt.pointerId); } catch (err) { console.debug('StudioCanvas capture:', err); }
       }
-      handlers.onMouseDown?.(getCanvasCoords(evt, canvas), evt);
+      const pt = getCanvasCoords(evt, canvas);
+      if (window.StudioHubDrag?.onPointerDown?.(pt, canvas)) return;
+      handlers.onMouseDown?.(pt, evt);
     };
-    const onMove = (evt) => handlers.onMouseMove?.(getCanvasCoords(evt, canvas));
+    const onMove = (evt) => {
+      const pt = getCanvasCoords(evt, canvas);
+      if (window.StudioHubDrag?.isDragging?.() && window.StudioHubDrag.onPointerMove(pt, canvas)) return;
+      handlers.onMouseMove?.(pt);
+    };
     const onUp = (evt) => {
       if (!dragging && evt.currentTarget !== canvas) return;
       dragging = false;
@@ -224,7 +233,9 @@
         try { canvas.releasePointerCapture(activePointerId); } catch (err) { console.debug('StudioCanvas release:', err); }
         activePointerId = null;
       }
-      handlers.onMouseUp?.(getCanvasCoords(evt, canvas), evt);
+      const pt = getCanvasCoords(evt, canvas);
+      if (window.StudioHubDrag?.isDragging?.() && window.StudioHubDrag.onPointerUp(pt, canvas)) return;
+      handlers.onMouseUp?.(pt, evt);
     };
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);

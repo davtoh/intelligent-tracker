@@ -31,7 +31,7 @@ Add persistent `active` state (`INTEGER DEFAULT 1`) to zones and tripwires acros
 
 ---
 
-## Milestone 2: Studio HUB Drag-Reposition & Styling (`OBS-140`) *(Active)*
+## Milestone 2: Studio HUB Drag-Reposition & Styling (`OBS-140`)
 
 ### Goal
 Enable direct canvas drag-repositioning and persistent visual styling (background color, background opacity/transparency, text color palette/custom picker) for both built-in (`canvas_hub`, `bev_hub`, `preview_hub`) and custom HUBs in `#studio`, persisted across restarts via `CameraConfigStore`.
@@ -50,7 +50,7 @@ Enable direct canvas drag-repositioning and persistent visual styling (backgroun
 
 ---
 
-## Milestone 3: Video-Scoped Metadata, HUD Timeline, `#videos` Search/Reposition & `#studio` Video Edits (`OBS-148`, `OBS-150`, `OBS-161`) + Final Sign-Off *(Deferred to Next Turn / Milestone)*
+## Milestone 3: Video-Scoped Metadata, HUD Timeline, `#videos` Search/Reposition & `#studio` Video Edits (`OBS-148`, `OBS-150`, `OBS-161`) + Final Sign-Off *(Active)*
 
 ### Goal
 Persist video-scoped metadata (`video_metadata` keyed by `transcode_root`), snapshot `overlays.hubs` + sparse `hud_timeline` during `live_capture`, enrich `GET /api/videos` & `#videos` search/group by HUD titles/labels/tags (`OBS-150`), render and reposition HUDs in `#videos` (`OBS-148`), and author video-scoped zones/tripwires/HUBs from `#studio` via `/api/video-scenarios/*` while preserving `OBS-110` live-camera isolation (`OBS-161`).

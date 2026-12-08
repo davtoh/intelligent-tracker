@@ -131,18 +131,31 @@
     const rawW = Math.min(renderW - 12, Math.max(176, Math.max(line1.length, line2.length) * 6.8 + 20));
     const rect = resolveHudCardRect(pos, rawW, 42, renderW, renderH);
     const { x: px, y: py, width: cardW, height: cardH } = rect;
+    const hub = scene.hub || window.HudHubManager?.getHub?.(scene.cameraId, 'canvas_hub');
+    const colors = window.HubStyleHelper?.resolveRenderColors?.(hub, {
+      bg_color: '#0f172a',
+      bg_opacity: 0.78,
+      text_color: '#f8fafc',
+      sub_text_color: '#94a3b8',
+      stroke_color: 'rgba(56, 189, 248, 0.55)',
+    }) || {
+      fillStyle: 'rgba(15, 23, 42, 0.78)',
+      strokeStyle: 'rgba(56, 189, 248, 0.55)',
+      textColor: '#f8fafc',
+      subTextColor: '#94a3b8',
+    };
 
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.fillStyle = colors.fillStyle;
+    ctx.strokeStyle = colors.strokeStyle;
     ctx.lineWidth = 1;
     ctx.fillRect(px, py, cardW, cardH);
     ctx.strokeRect(px, py, cardW, cardH);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = colors.textColor;
     ctx.font = 'bold 11px Inter, sans-serif';
     ctx.textBaseline = 'top';
     ctx.fillText(line1, px + 10, py + 7);
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = colors.subTextColor;
     ctx.font = '11px Inter, sans-serif';
     ctx.fillText(line2, px + 10, py + 23);
     ctx.restore();

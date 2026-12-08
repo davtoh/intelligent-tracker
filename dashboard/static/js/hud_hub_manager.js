@@ -20,21 +20,21 @@
 
   const clamp01 = (v, fb) => { const n = Number(v); return Number.isFinite(n) ? Number(Math.min(1, Math.max(0, n)).toFixed(4)) : fb; };
   const camKey = (id) => String(id || 'default');
-  const cloneMap = (hubs) => Object.fromEntries(Object.entries(hubs).map(([k, v]) => [k, { ...v }]));
+  const cloneMap = (hubs) => Object.fromEntries(Object.entries(hubs).map(([k, v]) => [k, { ...v, ...(v?.style ? { style: { ...v.style } } : {}) }]));
   const cloneDefaultHubs = () => cloneMap(DEFAULT_HUBS);
 
   function normalizeHub(id, raw, fallback) {
     const base = fallback || DEFAULT_HUBS[id] || { id, kind: 'custom', label: id, display_type: 'label', x: 0.04, y: 0.16, anchor: 'top-left', visible: true };
     const src = raw && typeof raw === 'object' ? raw : {};
+    const style = window.HubStyleHelper?.normalizeStyle ? window.HubStyleHelper.normalizeStyle(src.style, base.style) : (src.style || base.style || null);
     return {
-      id,
-      kind: DEFAULT_HUBS[id] ? id : 'custom',
+      id, kind: DEFAULT_HUBS[id] ? id : 'custom',
       label: String(src.label ?? base.label ?? id).slice(0, 80),
       display_type: DISPLAY_TYPES.includes(src.display_type) ? src.display_type : base.display_type,
-      x: clamp01(src.x, base.x),
-      y: clamp01(src.y, base.y),
+      x: clamp01(src.x, base.x), y: clamp01(src.y, base.y),
       anchor: String(src.anchor || base.anchor || 'top-left'),
       visible: src.visible !== undefined ? Boolean(src.visible) : base.visible !== false,
+      ...(style ? { style } : {}),
     };
   }
 
@@ -156,8 +156,9 @@
     const key = camKey(cameraId);
     const hubs = loadStore(key);
     const rawId = String(spec.id || '').trim();
-    const id = rawId.startsWith('custom_') ? rawId : `custom_${Date.now()}`;
-    const updated = normalizeHub(id, { ...spec, id, kind: 'custom' }, hubs[id]);
+    const isBuiltin = Boolean(DEFAULT_HUBS[rawId]);
+    const id = isBuiltin || rawId.startsWith('custom_') ? rawId : `custom_${Date.now()}`;
+    const updated = normalizeHub(id, { ...spec, id, kind: isBuiltin ? id : 'custom' }, hubs[id]);
     hubs[id] = updated;
     commitAndSync(key, hubs);
     await persistPatch(cameraId, { [id]: updated });
@@ -186,15 +187,13 @@
     const py = rect ? rect.y : Math.round(4 + clamp01(hub.y, 0.16) * Math.max(0, renderH - cardH - 8));
     const cardW = rect ? rect.width : rawW;
 
+    const strokeDef = dtype === 'title' ? 'rgba(56, 189, 248, 0.75)' : (dtype === 'tag' ? 'rgba(34, 211, 238, 0.8)' : 'rgba(148, 163, 184, 0.55)');
+    const colors = window.HubStyleHelper?.resolveRenderColors?.(hub, { bg_color: dtype === 'tag' ? '#06b6d4' : '#0f172a', bg_opacity: dtype === 'tag' ? 0.24 : 0.82, text_color: dtype === 'tag' ? '#cffafe' : '#f8fafc', stroke_color: strokeDef })
+      || { fillStyle: dtype === 'tag' ? 'rgba(6, 182, 212, 0.24)' : 'rgba(15, 23, 42, 0.82)', strokeStyle: strokeDef, textColor: dtype === 'tag' ? '#cffafe' : '#f8fafc' };
     ctx.save();
-    ctx.fillStyle = dtype === 'tag' ? 'rgba(6, 182, 212, 0.24)' : 'rgba(15, 23, 42, 0.82)';
-    ctx.strokeStyle = dtype === 'title' ? 'rgba(56, 189, 248, 0.75)' : (dtype === 'tag' ? 'rgba(34, 211, 238, 0.8)' : 'rgba(148, 163, 184, 0.55)');
-    ctx.lineWidth = dtype === 'title' ? 1.5 : 1;
-    ctx.fillRect(px, py, cardW, cardH);
-    ctx.strokeRect(px, py, cardW, cardH);
-    ctx.fillStyle = dtype === 'tag' ? '#cffafe' : '#f8fafc';
-    ctx.font = font;
-    ctx.textBaseline = 'top';
+    ctx.fillStyle = colors.fillStyle; ctx.strokeStyle = colors.strokeStyle; ctx.lineWidth = dtype === 'title' ? 1.5 : 1;
+    ctx.fillRect(px, py, cardW, cardH); ctx.strokeRect(px, py, cardW, cardH);
+    ctx.fillStyle = colors.textColor; ctx.font = font; ctx.textBaseline = 'top';
     ctx.fillText(text, px + padX, py + Math.round((cardH - 12) / 2));
     ctx.restore();
     return { id: hub.id, x: px, y: py, width: cardW, height: cardH };
@@ -270,13 +269,11 @@
       btn.title = `Toggle ${hub.label || hub.id} visibility`; btn.textContent = hub.label || hub.id;
       btn.addEventListener?.('click', () => setHubVisibility(camId, hub.id, !isHubVisible(camId, hub.id)));
       group.appendChild(btn);
-      if (hub.kind === 'custom') {
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button'; editBtn.className = 'overlay-feature-pill hub-pill-edit';
-        editBtn.setAttribute?.('data-hub-edit-id', hub.id); editBtn.title = `Edit ${hub.label || hub.id}`; editBtn.textContent = '✎';
-        editBtn.addEventListener?.('click', () => openCustomHubPopover(camId, hub.id));
-        group.appendChild(editBtn);
-      }
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button'; editBtn.className = 'overlay-feature-pill hub-pill-edit';
+      editBtn.setAttribute?.('data-hub-edit-id', hub.id); editBtn.title = `Edit ${hub.label || hub.id}`; editBtn.textContent = '✎';
+      editBtn.addEventListener?.('click', () => openCustomHubPopover(camId, hub.id));
+      group.appendChild(editBtn);
     });
   }
 
@@ -290,7 +287,8 @@
     const vis = document.getElementById('studio-custom-hub-visible');
     if (vis) vis.checked = existing ? existing.visible !== false : true;
     const delBtn = document.getElementById('btn-studio-custom-hub-delete');
-    if (delBtn) delBtn.hidden = !existing;
+    if (delBtn) delBtn.hidden = !existing || existing.kind !== 'custom';
+    window.HubStyleHelper?.populatePopoverStyle?.(existing);
     pop.hidden = false;
   }
 
@@ -309,15 +307,17 @@
       const camId = resolveStudioCamera();
       const label = (document.getElementById('studio-custom-hub-label')?.value || '').trim();
       if (!label) return;
+      const existingId = document.getElementById('studio-custom-hub-id')?.value || '';
       const saved = await upsertCustomHub(camId, {
-        id: document.getElementById('studio-custom-hub-id')?.value || '',
-        label,
+        id: existingId, label,
         display_type: document.getElementById('studio-custom-hub-type')?.value || 'label',
         visible: Boolean(document.getElementById('studio-custom-hub-visible')?.checked ?? true),
+        style: window.HubStyleHelper?.readPopoverStyle?.() || undefined,
       });
       closeCustomHubPopover();
-      activateStudioHubPlacement(saved.id);
+      if (!existingId) activateStudioHubPlacement(saved.id);
     });
+    window.HubStyleHelper?.bindPopoverStyleControls?.();
     document.getElementById('btn-studio-custom-hub-delete')?.addEventListener('click', async () => {
       const id = document.getElementById('studio-custom-hub-id')?.value || '';
       if (id) await deleteCustomHub(resolveStudioCamera(), id);
