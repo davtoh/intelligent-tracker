@@ -38,6 +38,9 @@
   function buildGridTileHtml(cam, focusedCameraId, index, useWs, statusClass, maxMjpegTiles = 4) {
     const idAttr = escapeHtml(cam.id);
     const armed = Boolean(cam.armed);
+    const aiActive = (cam.ai_active !== undefined && cam.ai_active !== null) ? Boolean(cam.ai_active) : armed;
+    const tier = escapeHtml(cam.priority_tier || 'P2');
+    const armTitle = `Background AI ${armed ? 'Armed' : 'Disarmed'} (${tier} • ${aiActive ? 'active' : 'standby'})`;
     return `
       <div class="camera-grid-tile glass-panel ${cam.id === focusedCameraId ? 'focused-tile' : ''}" data-id="${idAttr}">
         <div class="tile-header">
@@ -52,7 +55,7 @@
           <span class="tile-fps">${cam.fps ?? 0} FPS</span>
           <span class="tile-tracks">${cam.active_tracks_count || 0} tracks</span>
           <div class="tile-actions">
-            <button type="button" class="btn btn-xs btn-outline btn-tile-arm ${armed ? 'active' : ''}" data-camera-id="${idAttr}" data-armed="${armed ? 'true' : 'false'}" title="Toggle Background AI (Armed)">${armed ? '🛡 AI ON' : '🛡 AI OFF'}</button>
+            <button type="button" class="btn btn-xs btn-outline btn-tile-arm ${aiActive ? 'active' : ''}" data-camera-id="${idAttr}" data-armed="${armed ? 'true' : 'false'}" data-ai-active="${aiActive ? 'true' : 'false'}" title="${armTitle}">${aiActive ? '🛡 AI ON' : '🛡 AI OFF'}</button>
             <button type="button" class="btn btn-xs btn-outline btn-tile-record" data-camera-id="${idAttr}" title="Start/Stop MP4 Recording">⏺ Rec</button>
             <button type="button" class="btn btn-xs btn-primary btn-tile-focus" data-id="${idAttr}">🔍 View 1x1</button>
           </div>
@@ -112,10 +115,15 @@
   function applyArmedButtonUi(btn, armed, tier, aiActive) {
     if (!btn) return;
     const isArmed = Boolean(armed);
-    if (btn.dataset) btn.dataset.armed = isArmed ? 'true' : 'false';
-    btn.classList?.toggle?.('active', isArmed);
-    btn.textContent = isArmed ? '🛡 AI ON' : '🛡 AI OFF';
-    const stateLabel = aiActive ? 'active' : 'standby';
+    const isActive = (aiActive !== undefined && aiActive !== null) ? Boolean(aiActive) : isArmed;
+    if (btn.dataset) {
+      btn.dataset.armed = isArmed ? 'true' : 'false';
+      btn.dataset.aiActive = isActive ? 'true' : 'false';
+      if (tier) btn.dataset.tier = String(tier);
+    }
+    btn.classList?.toggle?.('active', isActive);
+    btn.textContent = isActive ? '🛡 AI ON' : '🛡 AI OFF';
+    const stateLabel = isActive ? 'active' : 'standby';
     btn.title = `Background AI ${isArmed ? 'Armed' : 'Disarmed'} (${tier || 'P2'} • ${stateLabel})`;
   }
 

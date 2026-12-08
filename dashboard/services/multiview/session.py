@@ -11,123 +11,38 @@ change detection, pause/resume, and clean shutdown-event teardown.
 
 import asyncio
 import contextlib
-import threading
 import time
 from typing import Any
 import uuid
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.services.multiview.limits import MultiviewLimits, get_multiview_limits
 from dashboard.services.multiview.protocol import (
-    PROTOCOL_VERSION,
     ProtocolError,
     pack_frame,
     parse_control_message,
 )
+from dashboard.services.multiview.session_helpers import (
+    _build_hello_payload,
+    _rebind_stream_leases,
+    _resolve_stream,
+    get_active_session_count,
+    handle_missing_stream,
+    release_session_slot,
+    resolve_camera_status,
+    try_acquire_session_slot,
+    update_subscription_tier,
+)
 from dashboard.services.multiview.telemetry_sender import MultiviewTelemetrySender
 
-_session_lock = threading.Lock()
-_active_sessions = 0
-
-
-def try_acquire_session_slot(max_sessions: int) -> bool:
-    """Atomically reserve a concurrent session slot if below ``max_sessions``."""
-    global _active_sessions
-    with _session_lock:
-        if _active_sessions >= max(0, int(max_sessions)):
-            return False
-        _active_sessions += 1
-        return True
-
-
-def release_session_slot() -> None:
-    """Release a previously acquired concurrent session slot."""
-    global _active_sessions
-    with _session_lock:
-        if _active_sessions > 0:
-            _active_sessions -= 1
-
-
-def get_active_session_count() -> int:
-    """Return current number of active multiview WebSocket sessions."""
-    with _session_lock:
-        return _active_sessions
-
-
-def resolve_camera_status(camera_id: str, mgr: Any, pool: Any = None) -> str:
-    """Resolve canonical multiview status for ``camera_id``."""
-    if pool is not None:
-        cfg = getattr(pool, "camera_configs", {}).get(camera_id)
-        if isinstance(cfg, dict) and not cfg.get("enabled", True):
-            return "disabled"
-    if getattr(mgr, "is_hibernating", False):
-        return "hibernating"
-    health = CameraHealthManager().get_health(camera_id)
-    if getattr(mgr, "_source_error", False) or health.status == "error":
-        return "error"
-    if health.status in ("reconnecting", "hibernating", "disabled", "offline"):
-        return health.status
-    if getattr(mgr, "is_running", False) or health.status == "online":
-        return "online"
-    return "offline"
-
-
-def _resolve_stream(camera_id: str, pool: Any, stream_manager: Any) -> tuple[Any | None, str]:
-    """Look up StreamManager for ``camera_id`` without aliasing primary_stream."""
-    if pool is not None:
-        mgr = pool.get_stream(camera_id)
-        if mgr is not None:
-            return mgr, ""
-        cfg = getattr(pool, "camera_configs", {}).get(camera_id)
-        if isinstance(cfg, dict) and not cfg.get("enabled", True):
-            return None, "disabled"
-        return None, "unknown_camera"
-    if stream_manager is not None and getattr(stream_manager, "camera_id", None) == camera_id:
-        return stream_manager, ""
-    return None, "unknown_camera"
-
-
-def _build_hello_payload(limits: MultiviewLimits) -> dict[str, Any]:
-    """Construct the initial server->client ``hello`` control message."""
-    return {
-        "v": 1,
-        "type": "hello",
-        "protocol": PROTOCOL_VERSION,
-        "limits": {
-            "max_subscriptions": limits.max_subscriptions,
-            "max_sessions": limits.max_sessions,
-            "send_timeout_s": limits.send_timeout_s,
-        },
-        "layouts": {
-            k: {"max_fps": v[0], "max_width": v[1]}
-            for k, v in limits.layout_caps.items()
-        },
-    }
-
-
-def _rebind_stream_leases(session: Any, cam_id: str, old_mgr: Any, new_mgr: Any) -> Any:
-    """Migrate subscriber lease and frame waiter from a restarted StreamManager to ``new_mgr``."""
-    width = session._desired[2] if session._desired else 640
-    fps = session._desired[1] if session._desired else 15
-    if getattr(old_mgr, "thumbnail_cache", None) is not None:
-        old_mgr.thumbnail_cache.release_lease(session._session_id)
-    if session._loop is not None and session._frame_event is not None:
-        with contextlib.suppress(Exception):
-            old_mgr.unregister_frame_waiter(session._loop, session._frame_event)
-    with contextlib.suppress(Exception):
-        old_mgr.remove_subscriber(session._sub_id(cam_id))
-    tier = width
-    if getattr(new_mgr, "thumbnail_cache", None) is not None:
-        tier = new_mgr.thumbnail_cache.acquire_lease(session._session_id, width, fps)
-    new_mgr.add_subscriber(session._sub_id(cam_id), annotated=False)
-    if session._loop is not None and session._frame_event is not None:
-        new_mgr.register_frame_waiter(session._loop, session._frame_event)
-    session._active[cam_id] = (new_mgr, tier)
-    session._last_sent_seq.pop(cam_id, None)
-    session._sender.clear_camera(cam_id)
-    return new_mgr
+__all__ = [
+    "MultiviewSession",
+    "get_active_session_count",
+    "release_session_slot",
+    "resolve_camera_status",
+    "try_acquire_session_slot",
+]
 
 
 class MultiviewSession:
@@ -152,6 +67,8 @@ class MultiviewSession:
         self._desired: tuple[list[str], int, int] | None = None
         self._last_sent_seq: dict[str, int] = {}
         self._last_status: dict[str, str] = {}
+        self._missing_since: dict[str, float] = {}
+        self._restart_grace_s: float = float(getattr(self._limits, "restart_grace_s", 1.5))
         self._paused = False
         self._stopped = False
         self._slow_skips = 0
@@ -275,11 +192,7 @@ class MultiviewSession:
             cache = getattr(mgr, "thumbnail_cache", None)
             if cache is not None:
                 tier = cache.acquire_lease(self._session_id, width, fps)
-            if cam_id not in self._active:
-                mgr.add_subscriber(self._sub_id(cam_id), annotated=False)
-                if self._loop is not None and self._frame_event is not None:
-                    mgr.register_frame_waiter(self._loop, self._frame_event)
-            self._active[cam_id] = (mgr, tier)
+            update_subscription_tier(self, cam_id, mgr, tier)
 
         if self._frame_event is not None and not self._paused:
             self._frame_event.set()
@@ -288,6 +201,7 @@ class MultiviewSession:
     def _release_camera(self, cam_id: str) -> None:
         entry = self._active.pop(cam_id, None)
         self._last_sent_seq.pop(cam_id, None)
+        self._missing_since.pop(cam_id, None)
         self._sender.clear_camera(cam_id)
         if entry is None:
             return
@@ -320,11 +234,9 @@ class MultiviewSession:
         """Emit status/rebind updates, throttled telemetry, and latest unseen thumbnail."""
         resolved, _ = _resolve_stream(cam_id, self._pool, self._stream_manager)
         if resolved is None:
-            if self._last_status.get(cam_id) != "offline":
-                self._last_status[cam_id] = "offline"
-                self._sender.enqueue_json({"v": 1, "type": "source_status", "camera_id": cam_id, "status": "offline", "reason": "removed"})
-            self._release_camera(cam_id)
+            handle_missing_stream(self, cam_id)
             return
+        self._missing_since.pop(cam_id, None)
 
         rebound = resolved is not mgr
         if rebound:

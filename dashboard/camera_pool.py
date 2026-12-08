@@ -160,21 +160,11 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
         )
 
     def update_camera(
-        self,
-        camera_id: str,
-        name: str | None = None,
-        source: Any | None = None,
-        cam_type: str | None = None,
-        enabled: bool | None = None,
-        detector: str | None = None,
-        tracker: str | None = None,
-        confidence: float | None = None,
-        classes: list[str] | None = None,
-        tracked_categories: list[str] | None = None,
-        device_name: str | None = None,
-        details: dict[str, Any] | None = None,
-        armed: bool | None = None,
-        agnostic_nms: bool | None = None,
+        self, camera_id: str, name: str | None = None, source: Any | None = None,
+        cam_type: str | None = None, enabled: bool | None = None, detector: str | None = None,
+        tracker: str | None = None, confidence: float | None = None, classes: list[str] | None = None,
+        tracked_categories: list[str] | None = None, device_name: str | None = None,
+        details: dict[str, Any] | None = None, armed: bool | None = None, agnostic_nms: bool | None = None,
     ) -> bool:
         """Update an existing camera configuration and hot-reload its stream if needed."""
         with self._lock:
@@ -187,7 +177,6 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
             if not found or cfg is None:
                 return False
         self.save_cameras()
-
         with self._lock:
             stream_mgr = self._coordinator.streams.get(camera_id)
         if armed is not None and stream_mgr is not None:
@@ -197,7 +186,8 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
                 stream_mgr.is_armed = bool(armed)
             self._coordinator.sync_processing_mode()
         from dashboard.services.camera_source_bootstrap import needs_recovery_restart
-        if needs_restart or needs_recovery_restart(camera_id, cfg, source, stream_mgr):
+        armed_only = armed is not None and not needs_restart and all(v is None for v in (name, source, cam_type, enabled, device_name, details))
+        if needs_restart or needs_recovery_restart(camera_id, cfg, source, stream_mgr, armed_only=armed_only):
             self._coordinator.restart_stream(camera_id, cfg)
         return True
 

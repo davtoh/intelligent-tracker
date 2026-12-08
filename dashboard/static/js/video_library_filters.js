@@ -292,14 +292,39 @@
     bridge.__filtersWrapped = true;
   }
 
+  function resolveFileMetadata(filename) {
+    if (!filename) return null;
+    const match = allFiles.find((f) => f && f.filename === filename);
+    return match || global.VideoLibrary?.getVideoMeta?.(filename) || null;
+  }
+
+  function ensureTargetVisible(filename) {
+    const meta = resolveFileMetadata(filename);
+    if (!meta) return null;
+    const visible = filterVideos(allFiles, state);
+    if (!visible.some((f) => f && f.filename === filename)) reset();
+    return meta;
+  }
+
+  let targetEventsBound = false;
+  function bindTargetEvents() {
+    if (targetEventsBound || typeof global.addEventListener !== 'function') return;
+    targetEventsBound = true;
+    const onRequest = (ev) => { ensureTargetVisible(ev?.detail?.filename); };
+    global.addEventListener('video-select-request', onRequest, true);
+    global.addEventListener('video-seek-request', onRequest, true);
+  }
+
   function init() {
     wrapVideoLibrary();
     wrapLibraryBridge();
     bindControls();
+    bindTargetEvents();
   }
 
   const api = {
     init, getState: () => ({ ...state }), setState, reset,
+    resolveFileMetadata, ensureTargetVisible,
     resolveTranscodeRoot, resolveEntryEpoch, formatLocalDateKey,
     filterVideos, sortVideos, groupVideos, enhanceCardMetadataHtml,
     applyCurrentFilters, setAllFiles: (files, ctx) => {

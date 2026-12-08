@@ -21,6 +21,7 @@ from dashboard.services.video_analytics_service import (
     submit_async_analytics_job,
 )
 from dashboard.services.video_job_route_helpers import (
+    active_recording_conflict,
     require_active_job_manager,
     run_sync_transcode,
     submit_async_transcode,
@@ -79,6 +80,9 @@ async def transcode_video(
     if force and auth.role != Role.ADMIN:
         raise HTTPException(status_code=403, detail="Admin privileges required to force re-transcode")
     safe_name = os.path.basename(filename)
+    rec_conflict = active_recording_conflict(safe_name, pool, sm)
+    if rec_conflict is not None:
+        return rec_conflict
     path = os.path.join(VIDEOS_DIR, safe_name)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="Video file not found")
@@ -151,11 +155,16 @@ async def analyze_video(
     async_mode: Optional[bool] = Query(None, description="Run analysis asynchronously in background"),
     scenario_camera_id: Optional[str] = Query(None, description="Optional scenario camera ID for spatial zones/tripwires"),
     req: Optional[VideoAnalyzeRequest] = None,
+    pool=Depends(get_camera_pool),
+    sm=Depends(get_stream_manager),
     request: Request = None,  # type: ignore[assignment]
 ):
     """Run offline occurrence indexer and entity analytics on a video recording."""
     auth = _resolve_request_auth(request)
     safe_name = os.path.basename(filename)
+    rec_conflict = active_recording_conflict(safe_name, pool, sm)
+    if rec_conflict is not None:
+        return rec_conflict
     path = os.path.join(VIDEOS_DIR, safe_name)
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="Video file not found")

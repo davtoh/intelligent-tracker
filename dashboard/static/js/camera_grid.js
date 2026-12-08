@@ -47,7 +47,7 @@
     const grid = document.getElementById('multi-grid-container');
     const tiles = Array.from(grid?.querySelectorAll?.('.camera-grid-tile') || []);
     const tile = tiles.find((t) => t.getAttribute?.('data-id') === camId);
-    if (status !== 'online') window.GridTileOverlay?.clearTileOverlay?.(tile);
+    if (status !== 'online' && status !== 'hibernating') window.GridTileOverlay?.clearTileOverlay?.(tile);
     const badge = tile?.querySelector?.('.tile-status-badge');
     if (badge) {
       const norm = normalizeTileStatus(status);
@@ -301,7 +301,7 @@
       renderMultiGridView(multiGridContainer, singleVideoWrapper, cameras, focusedCameraId, onFocus);
       window.GridTileOverlay?.startAlertsPoll?.();
     }
-    window.CameraRecording?.hydrateFromCameraList?.(cameras);
+    window.CameraRecording?.hydrateFromCameraList?.(cameras, { preserveActive: true });
   }
 
   function focusCamera(cameraId, activeCameras, onFocus) {

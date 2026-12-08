@@ -198,7 +198,12 @@
       const gen = state.generation;
       try {
         const resp = await global.fetch(state.playlistUrl, { cache: 'no-store' });
-        if (!resp || !resp.ok) throw new Error(`Playlist HTTP ${resp ? resp.status : 'network'}`);
+        if (!resp || !resp.ok) {
+          const err = new Error(`Playlist HTTP ${resp ? resp.status : 'network'}`);
+          err.status = resp ? resp.status : 0;
+          throw err;
+        }
+        state.consecutiveErrors = 0;
         const text = await resp.text();
         if (gen !== state.generation || !state.attached) return null;
         const parsed = parseM3u8(text, state.playlistUrl);
@@ -217,10 +222,15 @@
         }
         return parsed;
       } catch (err) {
-        if (onError) onError(err);
+        state.consecutiveErrors = (state.consecutiveErrors || 0) + 1;
+        const isEarly404 = Boolean(err && Number(err.status) === 404);
+        const retryDelayMs = isEarly404
+          ? Math.min(pollIntervalMs * Math.pow(2, Math.min(state.consecutiveErrors - 1, 4)), 15000)
+          : pollIntervalMs;
+        if (onError) onError(err, { status: err?.status || 0, attempt: state.consecutiveErrors, retryDelayMs });
         if (state.attached) {
           clearPollTimer();
-          state.pollTimer = scheduleTimeout(() => { pollPlaylist(); }, pollIntervalMs);
+          state.pollTimer = scheduleTimeout(() => { pollPlaylist(); }, retryDelayMs);
         }
         return null;
       }
@@ -238,8 +248,9 @@
           state.sourceBuffer = sb;
           sb.addEventListener('updateend', () => {
             state.isAppending = false;
+            if (!sb.updating) syncMediaDuration();
             flushAppendQueue();
-            if (!state.isAppending && state.appendQueue.length === 0) syncMediaDuration();
+            if (!state.isAppending && !sb.updating && state.appendQueue.length === 0) syncMediaDuration();
           });
           pollPlaylist();
         } catch (err) {

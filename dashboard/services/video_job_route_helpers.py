@@ -108,18 +108,26 @@ def run_sync_transcode(
     }
 
 
+def active_recording_conflict(safe_name: str, pool: Any = None, sm: Any = None) -> Optional[JSONResponse]:
+    """Return HTTP 409 when an active DVR recording currently owns ``safe_name``."""
+    active_rec = find_active_recording_for_file(safe_name, pool, sm)
+    if active_rec is None:
+        return None
+    return JSONResponse(status_code=409, content={
+        "error": "conflict",
+        "message": f"Video '{safe_name}' is actively recording on camera '{active_rec['camera_id']}'.",
+        "active_recording": active_rec,
+    })
+
+
 def transcode_conflict_or_cached(
     job_mgr: Any, safe_name: str, output_filename: str, output_path: str,
     force: bool, pool: Any = None, sm: Any = None,
 ) -> Optional[JSONResponse]:
     """Return 409 conflict or 200 cached response if transcode does not need to run."""
-    active_rec = find_active_recording_for_file(safe_name, pool, sm)
-    if active_rec is not None:
-        return JSONResponse(status_code=409, content={
-            "error": "conflict",
-            "message": f"Video '{safe_name}' is actively recording on camera '{active_rec['camera_id']}'.",
-            "active_recording": active_rec,
-        })
+    rec_conflict = active_recording_conflict(safe_name, pool, sm)
+    if rec_conflict is not None:
+        return rec_conflict
     active_job = job_mgr.get_active_job_for_file(safe_name)
     if active_job is not None:
         return JSONResponse(status_code=409, content={

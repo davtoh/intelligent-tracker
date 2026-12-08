@@ -246,11 +246,33 @@ def register_disabled_world_node(coordinator: Any, camera_id: str, cfg: dict[str
     ))
 
 
+def _is_source_healthy_or_rewinding(stream_mgr: Any) -> bool:
+    """Return True when ``stream_mgr`` is running with a healthy or looping video source."""
+    if stream_mgr is None or not getattr(stream_mgr, "is_running", False):
+        return False
+    vs = getattr(stream_mgr, "video_source", None)
+    if vs is None:
+        return True
+    is_looping_file = bool(getattr(vs, "is_file", False) and getattr(vs, "loop_video", False))
+    if is_looping_file:
+        return True
+    read_guard = getattr(vs, "read_guard", None)
+    guard_healthy = bool(getattr(read_guard, "is_healthy", True)) if read_guard is not None else True
+    return bool(getattr(vs, "is_connected", False)) and guard_healthy
+
+
 def needs_recovery_restart(
-    camera_id: str, cfg: dict[str, Any], source: Any | None, stream_mgr: Any
+    camera_id: str,
+    cfg: dict[str, Any],
+    source: Any | None,
+    stream_mgr: Any,
+    *,
+    armed_only: bool = False,
 ) -> bool:
     """Return True when an enabled camera is errored/offline and should restart on re-save."""
     if not cfg.get("enabled", True):
+        return False
+    if armed_only and _is_source_healthy_or_rewinding(stream_mgr):
         return False
     health_status = CameraHealthManager().get_health(camera_id).status
     stream_inactive = stream_mgr is None or not getattr(stream_mgr, "is_running", False)
