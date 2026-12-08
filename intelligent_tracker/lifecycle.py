@@ -202,16 +202,20 @@ class StreamLifecycleManager:
     def hibernate_all_idle(self) -> Dict[str, Any]:
         """
         Audits all registered camera streams and forces any idle channel
-        (zero active subscribers) into verified deep hibernation.
+        (zero active subscribers, not actively recording) into deep hibernation.
         """
         streams = _snapshot_pool_streams(self.camera_pool)
         with self._lock:
             if not self.camera_pool:
-                return {"success": False, "hibernated_count": 0}
-            targets = [(cid, sm) for cid, sm in streams.items() if sm.subscriber_count == 0]
+                return {"success": False, "hibernated_count": 0, "skipped_recording": []}
+            idle_pairs = [(cid, sm) for cid, sm in streams.items() if sm.subscriber_count == 0]
 
-        hibernated = []
-        for cid, sm in targets:
+        hibernated: List[str] = []
+        skipped_recording: List[str] = []
+        for cid, sm in idle_pairs:
+            if getattr(sm, "is_recording", False) is True:
+                skipped_recording.append(cid)
+                continue
             sm._is_hibernating = True
             if sm.video_source and hasattr(sm.video_source, "pause"):
                 sm.video_source.pause()
@@ -229,6 +233,7 @@ class StreamLifecycleManager:
             "success": True,
             "hibernated_count": len(hibernated),
             "channels": hibernated,
+            "skipped_recording": skipped_recording,
         }
 
     def get_diagnostics(self) -> Dict[str, Any]:

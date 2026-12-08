@@ -33,15 +33,15 @@
 
 ---
 
-## Step 3: `Full Realtime` Throughput Scaling & Process Monitor Active Controls *(Active)*
-- [ ] **Goal**:
-  - [ ] **Scaled `Full Realtime` Inference (`OBS-141`)**: Replace fixed `SCHEDULER_MAX_CONCURRENT_INFERENCES = 2` with CPU-core-aware concurrency and raised `full_realtime` `P2` FPS floor (`analytics_scheduler.py`), share ONNX detector/Re-ID sessions with explicit `intra_op_num_threads`/`inter_op_num_threads` tuning (`onnx_detector.py`, `onnx_extractor.py`, `dual.py`), decouple synchronous per-track `DualModel` Re-ID cadence inside `FrameProcessor.step()`, and reduce single-thread `StreamWorker` encode/write bottlenecks.
-  - [ ] **Process Monitor Active Controls (`OBS-145`)**: Add stop DVR Ring Buffer actions (reusing `POST /api/cameras/{id}/record/stop` + orphan `DvrService` finalize endpoint) and Live AI Scheduler pause/hibernate/evict controls (`POST /api/system/processing-mode`, `/evict`, `/hibernate_all`) inside `process_monitor.js` gated behind `ADMIN` RBAC and explicit confirmation warning dialogs.
-- [ ] **Verifier**: `diagnose.py tests tests/test_step3_session6_perf_and_process_controls.py` + `diagnose.py probe run spa_nine_tab_cdp_probe` + `diagnose.py surface --verify --strict` + resolve `OBS-141`, `OBS-145`.
+## Step 3: `Full Realtime` Throughput Scaling & Process Monitor Active Controls
+- [x] **Goal**:
+  - [x] **Scaled `Full Realtime` Inference (`OBS-141`)**: Replace fixed `SCHEDULER_MAX_CONCURRENT_INFERENCES = 2` with CPU-core-aware concurrency and raised `full_realtime` `P2` FPS floor (`analytics_scheduler.py`), share ONNX detector/Re-ID sessions with explicit `intra_op_num_threads`/`inter_op_num_threads` tuning (`onnx_detector.py`, `onnx_extractor.py`, `dual.py`), decouple synchronous per-track `DualModel` Re-ID cadence inside `FrameProcessor.step()`, and reduce single-thread `StreamWorker` encode/write bottlenecks.
+  - [x] **Process Monitor Active Controls (`OBS-145`)**: Add stop DVR Ring Buffer actions (reusing `POST /api/cameras/{id}/record/stop` + orphan `DvrService` finalize endpoint) and Live AI Scheduler pause/hibernate/evict controls (`POST /api/system/processing-mode`, `/evict`, `/hibernate_all`) inside `process_monitor.js` gated behind `ADMIN` RBAC and explicit confirmation warning dialogs.
+- [x] **Verifier**: `diagnose.py tests tests/test_step3_session6_perf_and_process_controls.py` + `diagnose.py probe run spa_nine_tab_cdp_probe` + `diagnose.py surface --verify --strict` + resolve `OBS-141`, `OBS-145`.
 
 ---
 
-## Step 4: Persistent Studio Config (`Active/Inactive` Zones, HUB Styling) & Video-Scoped Studio/Metadata *(Deferred to Next Turn / Milestone)*
+## Step 4: Persistent Studio Config (`Active/Inactive` Zones, HUB Styling) & Video-Scoped Studio/Metadata *(Active)*
 - [ ] **Goal**:
   - [ ] **Active / Inactive Zones & Tripwires (`OBS-162`)**: Add idempotent `active INTEGER DEFAULT 1` column migration on `spatial_zones` and `spatial_tripwires` (`schema_manager.py`), propagate `active` through `ZoneROI`/`Tripwire`, schemas, `spatial_repo.py`, `scenario_edits.py`, `scenario_storage.py`, and gate `zone_stats.py` evaluation (clearing stale occupancy on deactivation) with Studio toggle buttons and dimmed canvas rendering while hiding inactive items from `#live` view filters.
   - [ ] **Studio HUB Drag-Reposition & Styling (`OBS-140`)**: Support direct canvas drag handles and style editing (background color, transparency/opacity, text color palette/picker) on built-in and custom HUBs in `#studio` persisted across restarts via `camera_config_store.py`.

@@ -1,5 +1,6 @@
 """Rolling CMAF/fMP4 DVR HLS endpoints and live video seek route (ADR-24)."""
 
+import asyncio
 import time
 from typing import Any
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from dashboard.dependencies import get_camera_pool
 from dashboard.services.cached_replay_provider import reset_bundle_loop_state
 from dashboard.services.dvr_service import DvrService, get_dvr_service
+from dashboard.services.recording_dvr_bridge import stop_or_finalize_dvr_session
 
 router = APIRouter(tags=["dvr"])
 
@@ -66,6 +68,19 @@ async def serve_dvr_hls_asset(dvr_id: str, asset: str, svc: DvrService = Depends
             headers={"Cache-Control": "no-cache, no-store"},
         )
     return FileResponse(path=str(payload), media_type=media_type)
+
+
+@router.post("/api/dvr/{dvr_id}/finalize")
+async def finalize_dvr_ring(
+    dvr_id: str,
+    pool=Depends(get_camera_pool),
+    svc: DvrService = Depends(_resolve_dvr_service),
+):
+    """Stop an active recording or finalize an orphan/detached DVR ring buffer (ADMIN + CSRF)."""
+    try:
+        return await asyncio.to_thread(stop_or_finalize_dvr_session, dvr_id, svc, pool)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/api/cameras/{camera_id}/seek")

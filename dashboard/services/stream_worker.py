@@ -16,6 +16,7 @@ from dashboard.services.async_inference_worker import AsyncInferenceWorker
 from dashboard.services.cached_replay_provider import CachedReplayProvider
 from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.services.recording_transcode_helper import get_active_recording_provenance
+from dashboard.services.multiview.thumbnail_cache import maybe_update_manager_thumbnail
 from dashboard.services.stream_worker_io import AsyncThumbnailDispatcher, resolve_raw_frame_ref
 from dashboard.services.stream_telemetry import (
     _build_tripwires_data, _build_zones_data, _extract_recent_alerts,
@@ -35,6 +36,7 @@ __all__ = [
     "_extract_recent_alerts",
     "_extract_track_telemetry",
     "_resolve_detector_telemetry",
+    "maybe_update_manager_thumbnail",
 ]
 
 

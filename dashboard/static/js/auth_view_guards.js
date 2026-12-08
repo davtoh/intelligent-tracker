@@ -77,6 +77,13 @@
     '#btn-admin-save-dvr',
     '#btn-admin-apply-profile',
     '#btn-admin-execute-wipe',
+    // Process Monitor active controls (OBS-145)
+    '#pm-btn-mode-focus',
+    '#pm-btn-mode-realtime',
+    '#pm-btn-mode-pause',
+    '#pm-btn-hibernate-all',
+    '.pm-dvr-stop-action',
+    '.pm-evict-cam-action',
   ];
 
   const LOCK_TITLE = 'Admin login required (VIEW mode)';

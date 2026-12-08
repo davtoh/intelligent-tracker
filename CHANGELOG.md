@@ -1,5 +1,18 @@
 # Changelog
 
+## [2026-12-08] refactor: Scale Full Realtime throughput and add Process Monitor active controls
+- **Type**: refactor
+- **Files** (14):
+  - `dashboard/routers/dvr.py`
+  - `dashboard/services/dvr_service.py`
+  - `dashboard/services/process_monitor_service.py`
+  - `dashboard/services/recording_dvr_bridge.py`
+  - `dashboard/services/stream_worker.py`
+  - `dashboard/static/css/process_monitor.css`
+  - `dashboard/static/js/auth_view_guards.js`
+  - `dashboard/static/js/process_monitor.js`
+  - ... (+6 more)
+
 ## [2026-12-08] feat: Session 6 Step 2: Live/Studio HUDs, BEV Telemetry & Tripwires, CPU% & CSS Containment
 - **Type**: feat
 - **Summary**: Fixed DVR PiP bounds clamping, split row containment, 2x2 DVR timeshift exit, contain-box HUD reposition parity, Studio P0 vision/telemetry & tripwire projection, Studio/Live overlay decoupling, primed psutil host CPU%, Process Monitor close/header layout, #journey suggest z-index, mobile header row layout, and .video-meta-badge ellipsis containment (OBS-134..139, OBS-142, OBS-149, OBS-157..159).

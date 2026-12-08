@@ -167,6 +167,20 @@ class DvrService:
                         pass
         return updated
 
+    def get_session_for_finalize(self, dvr_id: str) -> dict[str, Any] | None:
+        """Return session metadata and writer reference for lock-free finalization, or None."""
+        with self._lock:
+            entry = self._sessions.get(dvr_id)
+            if entry is None:
+                return None
+            return {
+                "dvr_id": entry["dvr_id"],
+                "camera_id": entry.get("camera_id", ""),
+                "filename": entry.get("filename", ""),
+                "active": bool(entry.get("active", False)),
+                "writer": entry.get("writer"),
+            }
+
     def clear(self) -> None:
         """Clear all registered sessions (for isolated test cleanup)."""
         with self._lock:

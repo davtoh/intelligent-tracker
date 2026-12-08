@@ -211,6 +211,23 @@
   color: #fcd34d;
 }
 
+.pm-ai-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pm-ai-controls[hidden] {
+  display: none;
+}
+
+.pm-ai-controls .is-active {
+  border-color: rgba(6, 182, 212, 0.75);
+  background: rgba(6, 182, 212, 0.18);
+  color: #cffafe;
+}
+
 .pm-host-strip {
   display: flex;
   flex-wrap: wrap;
