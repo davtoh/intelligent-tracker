@@ -8,22 +8,22 @@
 ---
 
 ## Step 1: RBAC Step-Down, Multiview Stability, Wall-Clock DVR, Active-DVR `#videos` & Concurrency Hardening
-- [ ] **Child Plan**: `.TODO/step_1_session6_rbac_multiview_dvr_and_concurrency.md` (`--parent session6_rbac_multiview_dvr_studio_and_perf_master_roadmap --milestone 1`).
-- [ ] **Goal**: Enforce signed `VIEW` step-down cookies on logout in `superuser`/`--debug` mode, full `VIEW` DOM control locks, and `/ws/multiview` auth (`OBS-152`); fix slow-client multiview stalls, tier-switch `_last_sent_seq` resets, stream-restart grace recovery, `ai_active` tile badges, and `#btn-record-start` grid sync (`OBS-143`, `OBS-144`); pace CFR rawvideo DVR against wall clock (`OBS-146`); release `VideoSource._cap`, SQLite, and FFmpeg `stdin.write`/disk sync out of locks, fix stale `mono_ts`, RTSP read spin, duplicate probe traces, and camera `overlays` persistence (`AUD-14`–`22`, `TRC-024`–`031`); fix active-DVR `#videos` live refresh/tab-return (`OBS-156`), filtered `#btn-live-dvr-open-studio`/`video-seek-request` + `is_recording` `/detections` skip (`OBS-155`), and `409 Conflict` + UI disable guards on `/analyze` and `/transcode` (`OBS-147`).
-- [ ] **Verifier**:
-  - [ ] `diagnose.py audit --path intelligent_tracker dashboard --max-lines 350 --max-fn-lines 40` (zero regressions on near-cap files: `capture_worker.py` `349L`, `multiview/session.py` `349L`, `scrubber_library_bridge.js` `347L`, `scrubber_overlay.js` `344L`, `camera_diagnostics.py` `343L`, `camera_grid.js` `342L`, `dvr_ring.py` `339L`, `video_scrubber.js` `339L`, `async_inference_worker.py` `336L`, `video_library.js` `471L`)
-  - [ ] `diagnose.py tests tests/test_step1_session6_rbac_recording_and_locks.py tests/test_step1_session6_multiview_and_dvr_ui.py`
-  - [ ] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
-  - [ ] `diagnose.py probe run multiview_churn_and_recording_probe`
-  - [ ] `diagnose.py probe run spa_nine_tab_cdp_probe`
-  - [ ] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active tactical defects)
-  - [ ] `diagnose.py surface --verify --strict`
-  - [ ] `MPLBACKEND=Agg python -m unittest discover tests` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
-- [ ] **Review Gate**: Fresh reviewer verifies diff, zero expansion of near-cap files, all tests/probes passing, and resolves `OBS-143`, `OBS-144`, `OBS-146`, `OBS-147`, `OBS-152`, `OBS-155`, `OBS-156` before marking Step 1 complete.
+- [x] **Child Plan**: `.TODO/step_1_session6_rbac_multiview_dvr_and_concurrency.md` (`--parent session6_rbac_multiview_dvr_studio_and_perf_master_roadmap --milestone 1`).
+- [x] **Goal**: Enforce signed `VIEW` step-down cookies on logout in `superuser`/`--debug` mode, full `VIEW` DOM control locks, and `/ws/multiview` auth (`OBS-152`); fix slow-client multiview stalls, tier-switch `_last_sent_seq` resets, stream-restart grace recovery, `ai_active` tile badges, and `#btn-record-start` grid sync (`OBS-143`, `OBS-144`); pace CFR rawvideo DVR against wall clock (`OBS-146`); release `VideoSource._cap`, SQLite, and FFmpeg `stdin.write`/disk sync out of locks, fix stale `mono_ts`, RTSP read spin, duplicate probe traces, and camera `overlays` persistence (`AUD-14`–`22`, `TRC-024`–`031`); fix active-DVR `#videos` live refresh/tab-return (`OBS-156`), filtered `#btn-live-dvr-open-studio`/`video-seek-request` + `is_recording` `/detections` skip (`OBS-155`), and `409 Conflict` + UI disable guards on `/analyze` and `/transcode` (`OBS-147`).
+- [x] **Verifier**:
+  - [x] `diagnose.py audit --path intelligent_tracker dashboard --max-lines 350 --max-fn-lines 40` (zero regressions on near-cap files: `capture_worker.py` `349L`, `multiview/session.py` `349L`, `scrubber_library_bridge.js` `347L`, `scrubber_overlay.js` `344L`, `camera_diagnostics.py` `343L`, `camera_grid.js` `342L`, `dvr_ring.py` `339L`, `video_scrubber.js` `339L`, `async_inference_worker.py` `336L`, `video_library.js` `471L`)
+  - [x] `diagnose.py tests tests/test_step1_session6_rbac_recording_and_locks.py tests/test_step1_session6_multiview_and_dvr_ui.py`
+  - [x] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
+  - [x] `diagnose.py probe run multiview_churn_and_recording_probe`
+  - [x] `diagnose.py probe run spa_nine_tab_cdp_probe`
+  - [x] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active tactical defects)
+  - [x] `diagnose.py surface --verify --strict`
+  - [x] `MPLBACKEND=Agg python -m unittest discover tests` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
+- [x] **Review Gate**: Fresh reviewer verifies diff, zero expansion of near-cap files, all tests/probes passing, and resolves `OBS-143`, `OBS-144`, `OBS-146`, `OBS-147`, `OBS-152`, `OBS-155`, `OBS-156` before marking Step 1 complete.
 
 ---
 
-## Step 2: Live/Studio HUDs, BEV Telemetry & Tripwires, Process Monitor UI/CPU & CSS Containment *(Deferred to Next Turn / Milestone)*
+## Step 2: Live/Studio HUDs, BEV Telemetry & Tripwires, Process Monitor UI/CPU & CSS Containment *(Active)*
 - [ ] **Goal**:
   - [ ] **Live DVR Swap Clamp & Reposition Coordinate Parity (`OBS-157`, `OBS-158`, `OBS-159`)**: Clamp PiP edge coordinates against `#video-wrapper` bounds, add `grid-template-rows: minmax(0, 1fr)` on split layout, exit DVR timeshift cleanly when switching `1x1 -> 2x2`, mount `#live-hud-reposition-layer` on the active `#live-stream-pane` `computeContainBox()` rect with layout/resize/fullscreen listeners, and unify CSS-px vs. source-px HUD anchor math across `#live` and `#studio`.
   - [ ] **Studio BEV Live Telemetry & Tripwires (`OBS-136`, `OBS-137`)**: Keep focused camera vision active on `#studio`, wire Studio channel-select WS/telemetry syncing, and project Tripwires in Camera BEV (`bev_minimap.js`) and `/api/topology/world-map` (`world/minimap.py`).

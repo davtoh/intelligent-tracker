@@ -58,15 +58,15 @@
 
 ## Milestone 3: Seam Probes, Full Regression, Observation Resolution & Sign-Off
 
-- [ ] **.diagnostics/probes/dvr_concurrency_and_rbac_probe.py**: Extend probe assertions to cover `superuser` logout `it_view_stepdown` cookie enforcement, `/ws/multiview` auth under `require_login_for_view`, and `HTTP 409 Conflict` for active-DVR `/analyze` and `/transcode`.
-- [ ] **.diagnostics/probes/multiview_churn_and_recording_probe.py**: Create workspace seam probe verifying `3x3 -> 1x1 -> 4x4 -> 2x2` subscription churn frame delivery, slow-client skip without stall, stream-restart grace recovery, and `1x` wall-clock DVR recording duration ratio (`±10%`).
-- [ ] **Verifier (Full Sign-Off Gate)**:
-  - [ ] `diagnose.py surface --verify --strict` (`0` mismatches)
-  - [ ] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active defects)
-  - [ ] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
-  - [ ] `diagnose.py probe run multiview_churn_and_recording_probe`
-  - [ ] `diagnose.py probe run spa_nine_tab_cdp_probe`
-  - [ ] `MPLBACKEND=Agg python -m unittest discover tests`
-  - [ ] `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
-- [ ] **Observations & Architecture Closure**: Only after all tests and probes pass cleanly, resolve `OBS-143`, `OBS-144`, `OBS-146`, `OBS-147`, `OBS-152`, `OBS-155`, `OBS-156` via `diagnose.py observations resolve --id <ID> --resolution "..." --commit <sha> --path .` (verifying `diagnose.py observations list --path .`), and update `docs/architecture/CURRENT_ARCHITECTURE.md`.
-- [ ] **CHANGELOG.md**: Record milestone completion via `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" changelog add`
+- [x] **.diagnostics/probes/dvr_concurrency_and_rbac_probe.py**: Extend probe assertions to cover `superuser` logout `it_view_stepdown` cookie enforcement, `/ws/multiview` auth under `require_login_for_view`, and `HTTP 409 Conflict` for active-DVR `/analyze` and `/transcode`.
+- [x] **.diagnostics/probes/multiview_churn_and_recording_probe.py**: Create workspace seam probe verifying `3x3 -> 1x1 -> 4x4 -> 2x2` subscription churn frame delivery, slow-client skip without stall, stream-restart grace recovery, and `1x` wall-clock DVR recording duration ratio (`±10%`).
+- [x] **Verifier (Full Sign-Off Gate)**:
+  - [x] `diagnose.py surface --verify --strict` (`0` mismatches)
+  - [x] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active defects)
+  - [x] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
+  - [x] `diagnose.py probe run multiview_churn_and_recording_probe`
+  - [x] `diagnose.py probe run spa_nine_tab_cdp_probe`
+  - [x] `MPLBACKEND=Agg python -m unittest discover tests`
+  - [x] `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
+- [x] **Observations & Architecture Closure**: Only after all tests and probes pass cleanly, resolve `OBS-143`, `OBS-144`, `OBS-146`, `OBS-147`, `OBS-152`, `OBS-155`, `OBS-156` via `diagnose.py observations resolve --id <ID> --resolution "..." --commit <sha> --path .` (verifying `diagnose.py observations list --path .`), and update `docs/architecture/CURRENT_ARCHITECTURE.md`.
+- [x] **CHANGELOG.md**: Record milestone completion via `python "<config_dir>/skills/system-diagnostics/scripts/diagnose.py" changelog add`

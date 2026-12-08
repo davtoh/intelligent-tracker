@@ -11,13 +11,16 @@
   let activeUrl = '';
   let activeFilename = '';
   let activeCameraId = '';
+  let activeDvrId = '';
   let activeVideoEl = null;
   let activeDurationSec = 0;
   let manifestPollTimer = null;
   let initialized = false;
 
-  const scheduleTimeout = (fn, ms) => global.setTimeout(fn, ms);
-  const cancelTimeout = (id) => { if (id != null) global.clearTimeout(id); };
+  const scheduleTimeout = (fn, ms) => (typeof global.setTimeout === 'function' ? global.setTimeout(fn, ms) : null);
+  const cancelTimeout = (id) => {
+    if (id != null && typeof global.clearTimeout === 'function') global.clearTimeout(id);
+  };
 
   function isDvrSource(url, options = {}) {
     if (options && (options.isRecording || options.dvrId || options.dvrPlaylistUrl)) {
@@ -48,8 +51,8 @@
     if (typeof document !== 'undefined' && global.ScrubberPlaybackState?.updateTimelineUI) {
       global.ScrubberPlaybackState.updateTimelineUI(
         videoEl,
-        document.getElementById('video-timeline-slider'),
-        document.getElementById('video-time-display'),
+        document.getElementById('scrubber-timeline-slider'),
+        document.getElementById('scrubber-time-display'),
         { fallbackState: null, useFallbackOnly: false },
       );
     }
@@ -62,10 +65,16 @@
     }
   }
 
-  async function pollLiveManifest(camId) {
-    if (!camId || activeCameraId !== camId || !activePlayer || typeof global.fetch !== 'function') return;
+  function resolveDvrId(playlistUrl, options = {}) {
+    if (options?.dvrId || options?.dvr_id) return String(options.dvrId || options.dvr_id);
+    const match = String(playlistUrl || '').match(/\/api\/dvr\/([^/?#]+)\//);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  async function pollLiveManifest(dvrId) {
+    if (!dvrId || activeDvrId !== dvrId || !activePlayer || typeof global.fetch !== 'function') return;
     try {
-      const resp = await global.fetch(`/api/cameras/${encodeURIComponent(camId)}/dvr/manifest`, { cache: 'no-store' });
+      const resp = await global.fetch(`/api/dvr/${encodeURIComponent(dvrId)}/manifest`, { cache: 'no-store' });
       if (resp && resp.ok) {
         const data = await resp.json().catch(() => null);
         const dur = Number(data?.total_duration_sec ?? data?.duration_sec ?? 0);
@@ -74,8 +83,8 @@
     } catch (err) {
       console.debug('[DvrLibraryBridge] manifest poll skipped:', err);
     }
-    if (activeCameraId === camId && activePlayer) {
-      manifestPollTimer = scheduleTimeout(() => { pollLiveManifest(camId); }, 4000);
+    if (activeDvrId === dvrId && activePlayer) {
+      manifestPollTimer = scheduleTimeout(() => { pollLiveManifest(dvrId); }, 4000);
     }
   }
 
@@ -93,6 +102,7 @@
     activeUrl = '';
     activeFilename = '';
     activeCameraId = '';
+    activeDvrId = '';
     activeDurationSec = 0;
   }
 
@@ -110,6 +120,7 @@
     activeVideoEl = videoEl;
     activeFilename = String(filename || '');
     activeCameraId = String(options?.cameraId || options?.camera_id || '');
+    activeDvrId = resolveDvrId(playlistUrl, options);
     activePlayer = global.DvrMsePlayer.create(videoEl, {
       pollIntervalMs: 2000,
       onPlaylistUpdate: (parsed) => {
@@ -127,8 +138,8 @@
     if (options?.startedAt != null || options?.recordedAt != null) {
       global.ScrubberPlaybackState?.setBaseEpoch?.(options.startedAt ?? options.recordedAt);
     }
-    if (activeCameraId) {
-      manifestPollTimer = scheduleTimeout(() => { pollLiveManifest(activeCameraId); }, 4000);
+    if (activeDvrId) {
+      manifestPollTimer = scheduleTimeout(() => { pollLiveManifest(activeDvrId); }, 4000);
     }
     return true;
   }

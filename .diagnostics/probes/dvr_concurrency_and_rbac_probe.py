@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Diagnostic Probe: dvr_concurrency_and_rbac_probe.
 
-Verifies Session 5 Step 1 runtime seams in an isolated TemporaryDirectory:
+Verifies Session 5/6 runtime seams in an isolated TemporaryDirectory:
 1. GET /entities/{id} strips raw np.ndarray embeddings and returns JSON-safe signature metadata.
 2. StreamRecordingController keeps _lock free during start, RollingDvrWriter.dvr_manifest() avoids
    per-frame disk glob, and failed remux persists zero orphan live_capture video_runs rows.
 3. Live recording metadata deduplicates sightings & alerts by inference_frame_seq.
-4. Non-/api/ media/data RBAC, ADMIN-only debug/trace routes, and WS toggle_heatmap RBAC.
+4. Non-/api/ media/data RBAC, ADMIN-only debug/trace routes, WS toggle_heatmap RBAC,
+   superuser logout it_view_stepdown cookie enforcement, /ws/multiview auth under
+   require_login_for_view, and HTTP 409 Conflict for active-DVR /analyze and /transcode.
 """
 
+import asyncio
 import json
 import os
 import sys
@@ -175,8 +178,97 @@ def _check_rbac_and_ws(tmpdir: Path, failures: list[str]) -> None:
         set_admin_config_service(None)
 
 
+def _check_superuser_stepdown(tmpdir: Path, failures: list[str]) -> None:
+    """Verify superuser logout sets it_view_stepdown cookie and login clears it."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from dashboard.routers import auth as auth_router_mod
+    from dashboard.services import auth_service as auth_svc_mod
+    from dashboard.services.admin_config_service import AdminConfigService, set_admin_config_service
+    from dashboard.services.auth_middleware import RbacAuthMiddleware
+    from dashboard.services.dvr_service import DvrService
+
+    orig_svc = auth_svc_mod._default_auth_service
+    auth_svc_mod._default_auth_service = auth_svc_mod.AuthService()
+    admin_cfg = AdminConfigService(settings_path=tmpdir / "stepdown_settings.yaml", dvr_service=DvrService())
+    set_admin_config_service(admin_cfg)
+    try:
+        app = FastAPI()
+        app.add_middleware(RbacAuthMiddleware)
+        app.include_router(auth_router_mod.router)
+        env = {"IT_AUTH_MODE": "superuser", "TRACKER_ADMIN_PASSWORD": "probe-password"}
+        with patch.dict(os.environ, env, clear=False):
+            client = TestClient(app)
+            if client.get("/api/auth/status").json().get("role") != "ADMIN":
+                failures.append("Superuser initial /api/auth/status did not return ADMIN")
+            out = client.post("/api/auth/logout")
+            if out.status_code != 200 or auth_svc_mod.VIEW_STEPDOWN_COOKIE_NAME not in out.cookies:
+                failures.append(f"Superuser logout did not set {auth_svc_mod.VIEW_STEPDOWN_COOKIE_NAME} cookie")
+            st_view = client.get("/api/auth/status").json()
+            if st_view.get("role") != "VIEW" or st_view.get("auth_method") != "view_stepdown":
+                failures.append(f"Expected VIEW/view_stepdown after logout, got {st_view}")
+            login = client.post("/api/auth/login", json={"password": "probe-password", "username": "probe"})
+            if login.status_code != 200 or client.get("/api/auth/status").json().get("role") != "ADMIN":
+                failures.append("Superuser login did not clear view step-down and restore ADMIN")
+    finally:
+        auth_svc_mod._default_auth_service = orig_svc
+        set_admin_config_service(None)
+
+
+def _check_multiview_ws_auth(tmpdir: Path, failures: list[str]) -> None:
+    """Verify /ws/multiview rejects unauthenticated clients under require_login_for_view."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from dashboard.routers import multiview as multiview_router_mod
+    from dashboard.services.admin_config_service import AdminConfigService, set_admin_config_service
+    from dashboard.services.auth_middleware import RbacAuthMiddleware
+    from dashboard.services.dvr_service import DvrService
+
+    admin_cfg = AdminConfigService(settings_path=tmpdir / "mv_auth_settings.yaml", dvr_service=DvrService())
+    admin_cfg.update_settings({"auth": {"require_login_for_view": True}})
+    set_admin_config_service(admin_cfg)
+    try:
+        app = FastAPI()
+        app.add_middleware(RbacAuthMiddleware)
+        app.include_router(multiview_router_mod.router)
+        with (
+            patch.dict(os.environ, {"IT_AUTH_MODE": "enforce"}, clear=False),
+            patch("dashboard.routers.multiview.authorize_websocket", return_value=(True, "ok")),
+        ):
+            blocked = False
+            try:
+                with TestClient(app).websocket_connect("/ws/multiview"):
+                    pass
+            except WebSocketDisconnect:
+                blocked = True
+            if not blocked:
+                failures.append("Unauth /ws/multiview was not rejected under require_login_for_view")
+    finally:
+        set_admin_config_service(None)
+
+
+def _check_active_dvr_409_conflict(failures: list[str]) -> None:
+    """Verify HTTP 409 Conflict for active-DVR /analyze and /transcode before os.path.exists."""
+    from dashboard.routers import video_jobs as video_jobs_router
+
+    rec = {"camera_id": "cam_probe", "recording_id": "r1", "filename": "live_active.mp4"}
+    with (
+        patch("dashboard.services.video_job_route_helpers.find_active_recording_for_file", return_value=rec),
+        patch("dashboard.routers.video_jobs.os.path.exists", return_value=False),
+    ):
+        resp_a = asyncio.run(video_jobs_router.analyze_video("live_active.mp4", pool=None, sm=None))
+        resp_t = asyncio.run(video_jobs_router.transcode_video("live_active.mp4", force=False, pool=None, sm=None))
+    if resp_a.status_code != 409:
+        failures.append(f"Active-DVR /analyze expected 409, got {resp_a.status_code}")
+    if resp_t.status_code != 409:
+        failures.append(f"Active-DVR /transcode expected 409, got {resp_t.status_code}")
+
+
 def run_probe() -> dict[str, Any]:
-    """Run all Session 5 Step 1 DVR concurrency & RBAC seam checks."""
+    """Run all Session 5/6 DVR concurrency & RBAC seam checks."""
     from intelligent_tracker.database import TrackerDB
 
     failures: list[str] = []
@@ -189,6 +281,9 @@ def run_probe() -> dict[str, Any]:
             _check_dvr_manifest_no_glob(tmpdir, failures)
             _check_live_capture_dedup(failures)
             _check_rbac_and_ws(tmpdir, failures)
+            _check_superuser_stepdown(tmpdir, failures)
+            _check_multiview_ws_auth(tmpdir, failures)
+            _check_active_dvr_409_conflict(failures)
         finally:
             db.close()
 
@@ -196,7 +291,7 @@ def run_probe() -> dict[str, Any]:
     summary = (
         f"DVR concurrency & RBAC probe: {len(failures)} failure(s)"
         if failures
-        else "DVR concurrency & RBAC probe passed (NumPy serializer, lock/glob/remux, sighting dedup, RBAC/WS)."
+        else "DVR concurrency & RBAC probe passed (NumPy serializer, lock/glob/remux, sighting dedup, RBAC/WS, step-down, /ws/multiview, active-DVR 409)."
     )
     return {"status": status, "summary": summary, "details": {"failures": failures}}
 

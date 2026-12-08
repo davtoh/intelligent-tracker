@@ -1,11 +1,11 @@
 # Intelligent Tracker — Current Architecture & Alignment Audit
 
-> **Snapshot Basis**: Branch `feature/debug-session-6-applications` (`HEAD` `eeecbbb`, post-Session 5 Steps 1–4 `100% COMPLETED`: `session5_concurrency_rbac_dvr_layouts_and_hub_ux_master_roadmap`, plus `regress_audit_session5_followups` M1–M3).
+> **Snapshot Basis**: Branch `feature/debug-session-6-applications` (post-Session 6 Step 1 `step_1_session6_rbac_multiview_dvr_and_concurrency` M1–M3 `100% COMPLETED`: RBAC `it_view_stepdown` logout cookie & `/ws/multiview` auth, wall-clock CFR DVR pacing, lock-free FFmpeg/`_cap`/SQLite I/O, multiview tier-churn/slow-client/restart-grace stability, and active-DVR `#videos` 409 & MSE live-sync contracts).
 > **Measured Static & Test Baseline**:
-> - `diagnose.py arch-map` = `0` upward imports from `intelligent_tracker/` to `dashboard/` or `scripts/`; `511` files (`97,172` lines); `1` hard ceiling (`intelligent_tracker/high_objects.py` `523L`) and `4` soft warnings (`dashboard/static/js/video_library.js` `471L`, `intelligent_tracker/interactive.py` `451L`, `scripts/cdp_inspect.py` `436L`, `intelligent_tracker/rsac.py` `402L`).
-> - `diagnose.py surface --verify` = `0` mismatches (`177` API routes, `22` HTML / `589` IDs, `102` JS / `1,218` globals, `34` CSS / `0` `!important`, `0` dead buttons/labels).
-> - `diagnose.py scan` = `0` active defects (`127` resolved, `111` dismissed); `14/15` workspace probes `ok` (`debug_session` `error` due to `29` open observations `OBS-134`–`162`: `20` triaged findings + `9` open ideas); `8` active trace issues (`TRC-024`–`031`).
-> - Audit mode was read-only on production code: `--pull http://127.0.0.1:8000` (live app not running during audit), full `unittest`, and `sphinx` were not run in this audit turn and remain gated in Step 1 sign-off.
+> - `diagnose.py arch-map` = `0` upward imports from `intelligent_tracker/` to `dashboard/` or `scripts/`; `1` legacy hard ceiling (`intelligent_tracker/high_objects.py` `523L`).
+> - `diagnose.py surface --verify --strict` = `0` mismatches (`177` API routes, `22` HTML / `589` IDs, `103` JS / `1,235` globals, `34` CSS / `0` `!important`, `0` dead buttons/labels).
+> - `diagnose.py scan --path intelligent_tracker dashboard scripts` = `0` active defects (`129` resolved, `67` dismissed); `dvr_concurrency_and_rbac_probe`, `multiview_churn_and_recording_probe`, and `spa_nine_tab_cdp_probe` all `ok`; `OBS-143`, `OBS-144`, `OBS-146`, `OBS-147`, `OBS-152`, `OBS-155`, `OBS-156` resolved (`20` remaining open/triaged observations for Steps 2–4).
+> - Full regression (`MPLBACKEND=Agg python -m unittest discover tests`, `1560` tests) and Sphinx docs (`python -m sphinx -W --keep-going documentation/ documentation/_build/html/`) verified passing.
 > **Reference Target**: [Ideal World Architecture & Target Blueprint](IDEAL_WORLD_ARCHITECTURE.md) (`ADRs 01–26`, Layers 1–5).
 
 ### Pre-Run Verification One-Liners

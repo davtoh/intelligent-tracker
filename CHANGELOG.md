@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026-12-08] fixed: Session 6 Step 1: RBAC VIEW step-down, multiview churn stability, wall-clock CFR DVR & active-DVR contracts
+- **Type**: fixed
+- **Summary**: Extended dvr_concurrency_and_rbac_probe, added multiview_churn_and_recording_probe, fixed dvr_library_bridge manifest/DOM IDs and VM setTimeout guards, passed surface/scan/CDP/1560-test/Sphinx sign-off, and resolved OBS-143, OBS-144, OBS-146, OBS-147, OBS-152, OBS-155, OBS-156.
+- **Files** (4):
+  - `.diagnostics/probes/dvr_concurrency_and_rbac_probe.py`
+  - `.diagnostics/probes/multiview_churn_and_recording_probe.py`
+  - `dashboard/static/js/dvr_library_bridge.js`
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+
 ## [2026-12-07] docs: Sync Documentation & Architecture Contracts (SWEEP-02..06)
 - **Type**: docs
 - **Summary**: Synced enterprise_hub_integration.rst (configs/app_settings.yaml), deployment.rst and vms.rst (RollingDvrWriter default + 4x4 Matrix Multi-View), CURRENT_ARCHITECTURE.md (branch/HEAD, <350L counts, cleared resolved BUG-10..30, Session 5 Steps 2-3 contracts), and AGENTS.md (<10 KB refreshed line counts).
@@ -127,18 +136,3 @@
   - `dashboard/static/js/alerts_admin.js`
   - ... (+7 more)
 - **Verification**: 43/43 targeted tests, strict surface check (0 mismatches), audit PASS (<350L), Sphinx -W PASS
-
-## [2026-12-01] Fixed: Step 1 Milestone 3: Cross-Tab Seek, Timeline Filter Persistence, Analytics View Routing & Recording Reload
-- **Type**: Fixed
-- **Summary**: Fixed cross-tab Clip/Journey paused seek-after-load (OBS-059/067/072), preserved #timeline entity/zone filters across tab switches (OBS-060), routed Processing Analytics View notifications to exact video/run_id (OBS-096), extracted video_library_refresh.js for live recording completion reload (OBS-064), and resolved M2/M3 line-budget and E2E regressions.
-- **Files** (17):
-  - `.TODO/session3_regressions_overlays_hardware_and_dvr_master_roadmap.md`
-  - `.TODO/step_1_p0_regressions_studio_leaks_and_seek.md`
-  - `.diagnostics/probes/spa_nine_tab_cdp_probe.py`
-  - `dashboard/static/app.js`
-  - `dashboard/static/js/app_navigation.js`
-  - `dashboard/static/js/camera_recording.js`
-  - `dashboard/static/js/gallery_timeline.js`
-  - `dashboard/static/js/scrubber_library_bridge.js`
-  - ... (+9 more)
-- **Verification**: 1307/1307 full unittest discover tests OK; 0 surface mismatches; 0 audit defects
