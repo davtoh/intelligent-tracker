@@ -9,7 +9,7 @@
 
   let _getState = () => ({});
   let _delegatedListsBound = false;
-  let _liveScenario = { cameraId: null, homography: null, zones: [] };
+  let _liveScenario = { cameraId: null, homography: null, zones: [], tripwires: [] };
   let _liveScenarioFetchId = null;
 
   const VALID_OVERLAY_KEYS = [
@@ -32,9 +32,9 @@
       const res = await fetch(`/api/scenarios/${encodeURIComponent(camId)}`);
       if (!res.ok) return;
       const data = await res.json();
-      _liveScenario = { cameraId: camId, homography: data.homography || null, zones: data.zones || [] };
+      _liveScenario = { cameraId: camId, homography: data.homography || null, zones: data.zones || [], tripwires: data.tripwires || [] };
       const pip = document.getElementById('live-bev-pip-canvas');
-      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true });
+      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true, tripwires: _liveScenario.tripwires });
     } catch (err) {
       console.warn('Failed loading live BEV scenario:', err);
     } finally {
@@ -47,36 +47,35 @@
     if (!pip) return;
     const camId = resolveLiveTargetCamera();
     const want = enabled === undefined ? Boolean(_getState().overlays?.bev_minimap) : Boolean(enabled);
-    const hubVisible = window.HudHubManager?.isHubVisible?.(camId, 'bev_hub') !== false;
-    const show = want && hubVisible && !window.LivePlayer?.isBurnedAnnotationMode?.();
+    const show = want && !window.LivePlayer?.isBurnedAnnotationMode?.();
     pip.hidden = !show;
     if (!show) return;
     window.HudHubManager?.syncDomHubs?.(camId);
     if (!camId) { window.BEVMinimap?.render(pip, null, [], null, { skipBadge: true }); return; }
-    if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true }); return; }
+    if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true, tripwires: _liveScenario.tripwires }); return; }
     const state = _getState();
-    if (state.activeCamera && state.activeCamera === camId) { window.BEVMinimap?.render(pip, state.homography, state.zones, camId, { skipBadge: true }); return; }
+    if (state.activeCamera && state.activeCamera === camId) { window.BEVMinimap?.render(pip, state.homography, state.zones, camId, { skipBadge: true, tripwires: state.tripwires }); return; }
     window.BEVMinimap?.render(pip, null, [], camId, { skipBadge: true });
     ensureLiveScenario(camId);
   }
 
   function init(getState) { _getState = getState; }
 
-  async function loadCameraOverlays(cameraId) {
+  async function loadCameraOverlays(cameraId, opts = {}) {
     if (!cameraId) return;
     const state = _getState();
+    const liveCam = resolveLiveTargetCamera();
+    const isLive = opts.source !== 'studio' && (!liveCam || cameraId === liveCam);
     try {
       const res = await fetch(`/api/cameras/${encodeURIComponent(cameraId)}/overlays`);
       if (res.ok) {
         const data = await res.json();
-        state.overlays = Object.assign(state.overlays || {}, data);
+        if (isLive) state.overlays = Object.assign(state.overlays || {}, data);
         if (data?.hud_position) window.CanvasHudOverlay?.setHudPosition?.(cameraId, data.hud_position);
-        if (data?.hubs) window.HudHubManager?.setHubs?.(cameraId, data.hubs);
-        updateOverlayCheckboxes();
+        if (data?.hubs) window.HudHubManager?.setHubs?.(cameraId, data.hubs, { syncDom: isLive, refreshPills: opts.source === 'studio' || isLive });
+        if (isLive) updateOverlayCheckboxes();
       }
-    } catch (err) {
-      console.warn('Failed loading overlays:', err);
-    }
+    } catch (err) { console.warn('Failed loading overlays:', err); }
   }
 
   async function updateOverlays(updates) {
@@ -121,8 +120,8 @@
         });
       });
     }
-    document.getElementById('active-camera-select')?.addEventListener('change', (e) => { if (e.target?.value) loadCameraOverlays(e.target.value); });
-    document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { const v = e.target?.value; if (v && !v.startsWith('video:') && e.target.selectedOptions?.[0]?.parentElement?.label !== 'Recorded Videos') loadCameraOverlays(v); });
+    document.getElementById('active-camera-select')?.addEventListener('change', (e) => { if (e.target?.value) loadCameraOverlays(e.target.value, { source: 'live' }); });
+    document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { const v = e.target?.value; if (v && !v.startsWith('video:') && e.target.selectedOptions?.[0]?.parentElement?.label !== 'Recorded Videos') loadCameraOverlays(v, { source: 'studio' }); });
     const initialCam = resolveLiveTargetCamera(); if (initialCam) loadCameraOverlays(initialCam);
   }
 

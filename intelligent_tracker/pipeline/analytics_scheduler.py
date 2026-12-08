@@ -74,9 +74,12 @@ def _compute_tier_and_fps(
     active_tab: str, alarm_hold_s: float, motion_active: bool, stage: LoadShedStage,
 ) -> tuple[PriorityTier, float, str]:
     """Resolve priority tier and target FPS for the current camera state."""
-    if is_recording or alarm_hold_s > 0.0 or (is_focused and active_tab == "live"):
+    if is_recording or alarm_hold_s > 0.0 or (is_focused and active_tab in ("live", "studio")):
         fps = 8.0 if stage == LoadShedStage.CRITICAL else 15.0
-        reason = "alarm_hold" if alarm_hold_s > 0.0 else ("recording" if is_recording else "focused_live")
+        reason = (
+            "alarm_hold" if alarm_hold_s > 0.0
+            else ("recording" if is_recording else ("focused_studio" if active_tab == "studio" else "focused_live"))
+        )
         return PriorityTier.P0, fps, reason
 
     if is_armed:

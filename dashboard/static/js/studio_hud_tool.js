@@ -11,11 +11,13 @@
   const SNAP_THRESHOLD = 0.045;
   let _dragging = false;
   let _previewPos = null;
+  let _hoverPos = null;
   let _activeHubId = 'canvas_hub';
 
   function setActiveHub(hubId) {
     _activeHubId = String(hubId || 'canvas_hub');
     _previewPos = null;
+    _hoverPos = null;
     return _activeHubId;
   }
 
@@ -77,8 +79,12 @@
   }
 
   function onMouseMove(pt, canvas) {
-    if (!_dragging) return null;
-    _previewPos = pointToNormalized(pt, canvas);
+    const next = pointToNormalized(pt, canvas);
+    if (!_dragging) {
+      _hoverPos = next;
+      return null;
+    }
+    _previewPos = next;
     return _previewPos;
   }
 
@@ -87,6 +93,7 @@
     const finalPos = pt ? pointToNormalized(pt, canvas) : _previewPos;
     _dragging = false;
     _previewPos = finalPos;
+    _hoverPos = null;
     return savePosition(cameraId, finalPos, hubId);
   }
 
@@ -96,14 +103,18 @@
     const hub = window.HudHubManager?.getHub?.(cameraId, _activeHubId);
     const pos = _previewPos
       || (cursorPt ? pointToNormalized(cursorPt, canvas) : null)
+      || _hoverPos
       || (hub ? { x: hub.x, y: hub.y, anchor: hub.anchor } : null)
       || window.CanvasHudOverlay?.getHudPosition?.(cameraId)
       || { x: SNAP_MARGIN, y: SNAP_MARGIN, anchor: 'top-left' };
     const title = hub?.label || 'Canvas HUD';
 
-    const cardW = 180, cardH = 42;
-    const px = Math.min(Math.max(4, Math.round(pos.x * w)), Math.max(4, w - cardW - 4));
-    const py = Math.min(Math.max(4, Math.round(pos.y * h)), Math.max(4, h - cardH - 4));
+    const rawW = Math.min(w - 12, Math.max(180, Math.round(title.length * 7 + 72)));
+    const rect = window.CanvasHudOverlay?.resolveHudCardRect?.(pos, rawW, 42, w, h);
+    const cardW = rect ? rect.width : rawW;
+    const cardH = rect ? rect.height : 42;
+    const px = rect ? rect.x : Math.round(4 + clampNormalized(pos.x) * Math.max(0, w - cardW - 8));
+    const py = rect ? rect.y : Math.round(4 + clampNormalized(pos.y) * Math.max(0, h - cardH - 8));
 
     ctx.save();
     ctx.setLineDash([5, 4]);
@@ -134,6 +145,7 @@
     onMouseMove,
     onMouseUp,
     drawPreview,
+    clearHover: () => { _hoverPos = null; },
     isDragging: () => _dragging,
   };
 })();

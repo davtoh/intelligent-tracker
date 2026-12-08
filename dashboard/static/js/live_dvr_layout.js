@@ -23,13 +23,30 @@
 
   function scheduleResizeSync() {
     const resize = () => {
-      try { global.InteractiveCanvas?.resize?.(); } catch (_e) { /* ignore */ }
+      try {
+        if (global.InteractiveCanvas?.syncSize) {
+          global.InteractiveCanvas.syncSize(el('live-stream-img'), el('interactive-canvas'));
+        } else {
+          global.InteractiveCanvas?.resize?.();
+        }
+      } catch (_e) { /* ignore */ }
     };
     if (typeof global.requestAnimationFrame === 'function') {
       global.requestAnimationFrame(resize);
     } else {
       resize();
     }
+  }
+
+  function emitLayoutChanged() {
+    if (typeof global.dispatchEvent !== 'function') return;
+    const detail = getState();
+    try {
+      const ev = typeof CustomEvent === 'function'
+        ? new CustomEvent('live-dvr-layout-changed', { detail })
+        : { type: 'live-dvr-layout-changed', detail };
+      global.dispatchEvent(ev);
+    } catch (_e) { /* ignore */ }
   }
 
   function setAttr(node, name, val) {
@@ -118,6 +135,7 @@
     syncSwitcherControls();
     syncHudHubs();
     scheduleResizeSync();
+    emitLayoutChanged();
   }
 
   function resolvePaneVisibility() {
@@ -157,6 +175,7 @@
     syncSwitcherControls();
     syncHudHubs();
     scheduleResizeSync();
+    emitLayoutChanged();
     return getState();
   }
 

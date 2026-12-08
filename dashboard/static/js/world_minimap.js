@@ -9,16 +9,12 @@
   let fetchInFlight = false;
   let lastEditorCamId = null;
   let dragPreview = null;
-  let lastRenderCtx = { canvas: null, activeCameraId: null, homography: null, zones: [] };
+  let lastRenderCtx = { canvas: null, activeCameraId: null, homography: null, zones: [], tripwires: [] };
   const viewport = { zoom: 1, panX: 0, panY: 0, viewMode: 'world', bevQuadMode: 'all' };
 
   function normalizeBounds(bounds) {
-    if (Array.isArray(bounds) && bounds.length >= 4) {
-      return [Number(bounds[0] ?? 0), Number(bounds[1] ?? 0), Number(bounds[2] ?? 20), Number(bounds[3] ?? 20)];
-    }
-    if (bounds && typeof bounds === 'object') {
-      return [Number(bounds.min_x ?? 0), Number(bounds.min_y ?? 0), Number(bounds.max_x ?? 20), Number(bounds.max_y ?? 20)];
-    }
+    if (Array.isArray(bounds) && bounds.length >= 4) return [Number(bounds[0] ?? 0), Number(bounds[1] ?? 0), Number(bounds[2] ?? 20), Number(bounds[3] ?? 20)];
+    if (bounds && typeof bounds === 'object') return [Number(bounds.min_x ?? 0), Number(bounds.min_y ?? 0), Number(bounds.max_x ?? 20), Number(bounds.max_y ?? 20)];
     return [0, 0, 20, 20];
   }
 
@@ -132,6 +128,7 @@
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke();
       ctx.restore();
     });
+    window.WorldMinimapInteractions?.drawWorldTripwires?.(ctx, data?.tripwires, toCanvasXY, bounds, width, height, pad);
   }
 
   function setBevQuadMode(mode) {
@@ -256,14 +253,14 @@
   }
 
   function hasWorldContent(data) {
-    return Boolean(data && ((data.cameras?.length || 0) > 0 || (data.zones?.length || 0) > 0 || (data.entities?.length || 0) > 0));
+    return Boolean(data && ((data.cameras?.length || 0) > 0 || (data.zones?.length || 0) > 0 || (data.tripwires?.length || 0) > 0 || (data.entities?.length || 0) > 0));
   }
 
-  function renderActiveView(canvas, activeCameraId, homography, zones) {
+  function renderActiveView(canvas, activeCameraId, homography, zones, tripwires) {
     if (!canvas) return;
     syncViewToggleUi();
     if (viewport.viewMode === 'camera') {
-      window.BEVMinimap?.render(canvas, homography, zones, activeCameraId);
+      window.BEVMinimap?.render(canvas, homography, zones, activeCameraId, { tripwires });
       return;
     }
     if (hasWorldContent(cachedWorldMap)) {
@@ -271,36 +268,31 @@
       renderWorldMap(canvas, getEffectiveWorldMap(), activeCameraId);
       return;
     }
-    window.BEVMinimap?.render(canvas, homography, zones, activeCameraId, { skipBadge: true });
+    window.BEVMinimap?.render(canvas, homography, zones, activeCameraId, { skipBadge: true, tripwires });
   }
 
-  async function fetchAndRender(canvas, activeCameraId, homography, zones, force = false) {
+  async function fetchAndRender(canvas, activeCameraId, homography, zones, force = false, tripwires = []) {
     if (!canvas) return;
-    lastRenderCtx = { canvas, activeCameraId, homography, zones };
-    if (viewport.viewMode === 'camera') { renderActiveView(canvas, activeCameraId, homography, zones); return; }
+    lastRenderCtx = { canvas, activeCameraId, homography, zones, tripwires };
+    if (viewport.viewMode === 'camera') { renderActiveView(canvas, activeCameraId, homography, zones, tripwires); return; }
     if (dragPreview) { renderWorldMap(canvas, getEffectiveWorldMap(), activeCameraId); return; }
     const tabEl = typeof document !== 'undefined' ? document.getElementById('tab-studio') : null;
     if (!force && tabEl && !tabEl.classList?.contains('active')) return;
     const now = Date.now();
     if (!fetchInFlight && (force || now - lastFetchMs > 180 || !cachedWorldMap)) {
-      fetchInFlight = true;
-      lastFetchMs = now;
+      fetchInFlight = true; lastFetchMs = now;
       try {
         const res = await fetch('/api/topology/world-map');
         if (res.ok) { cachedWorldMap = await res.json(); populatePoseEditor(cachedWorldMap, activeCameraId); }
-      } catch (err) {
-        console.debug('World map fetch fallback:', err);
-      } finally {
-        fetchInFlight = false;
-      }
+      } catch (err) { console.debug('World map fetch fallback:', err); } finally { fetchInFlight = false; }
     }
-    renderActiveView(canvas, activeCameraId, homography, zones);
+    renderActiveView(canvas, activeCameraId, homography, zones, tripwires);
   }
 
   function rerender(canvasOverride, cameraIdOverride) {
     const c = canvasOverride || lastRenderCtx.canvas || document.getElementById('bev-minimap-canvas');
     const camId = cameraIdOverride || lastRenderCtx.activeCameraId;
-    renderActiveView(c, camId, lastRenderCtx.homography, lastRenderCtx.zones);
+    renderActiveView(c, camId, lastRenderCtx.homography, lastRenderCtx.zones, lastRenderCtx.tripwires);
   }
 
   async function savePose(cameraId, posePayload) {

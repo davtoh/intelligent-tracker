@@ -10,6 +10,7 @@
   position: absolute;
   inset: 0;
   z-index: 22;
+  box-sizing: border-box;
   background: rgba(2, 6, 23, 0.28);
   border: 1px dashed rgba(56, 189, 248, 0.55);
   pointer-events: auto;

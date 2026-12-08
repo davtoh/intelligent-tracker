@@ -212,5 +212,20 @@
     });
   }
 
-  window.WorldMinimapInteractions = { bind, hitTestMinimap, getCanvasPoint, focusCamera };
+  function drawWorldTripwires(ctx, tripwires, toCanvasXY, bounds, width, height, pad) {
+    (tripwires || []).forEach((tw) => {
+      const pts = tw.global_line || [];
+      if (pts.length < 2) return;
+      const [x1, y1] = toCanvasXY(pts[0][0], pts[0][1], bounds, width, height, pad);
+      const [x2, y2] = toCanvasXY(pts[1][0], pts[1][1], bounds, width, height, pad);
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#fef08a'; ctx.font = '10px sans-serif';
+      if (tw.name) ctx.fillText(tw.name, Math.round((x1 + x2) / 2) + 4, Math.round((y1 + y2) / 2) - 4);
+      ctx.restore();
+    });
+  }
+
+  window.WorldMinimapInteractions = { bind, hitTestMinimap, getCanvasPoint, focusCamera, drawWorldTripwires };
 })();

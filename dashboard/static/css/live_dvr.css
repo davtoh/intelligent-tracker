@@ -71,9 +71,18 @@
 .video-card:fullscreen #video-wrapper[data-dvr-layout="split"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 8px;
   align-items: stretch;
   justify-items: stretch;
+}
+
+#video-wrapper:not([data-dvr-layout="pip"]) .live-dvr-pane {
+  position: relative;
+  left: auto;
+  top: auto;
+  right: auto;
+  bottom: auto;
 }
 
 #video-wrapper[data-dvr-layout="split"] .live-dvr-pane {

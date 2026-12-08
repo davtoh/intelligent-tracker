@@ -119,12 +119,13 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (targetTabId === 'tab-alerts') {
       window.AnalyticsView?.loadAlerts();
     } else if (targetTabId === 'tab-studio') {
+      const sSel = document.getElementById('studio-camera-select')?.value;
+      const studioCam = (sSel && !sSel.startsWith('video:')) ? sSel : activeCameraId;
+      if (studioCam && window.StudioMedia?.syncStudioCameraTelemetry) window.StudioMedia.syncStudioCameraTelemetry(studioCam);
+      else if (studioCam) connectCameraTelemetry(studioCam);
       window.Studio?.renderBEV?.();
-    } else if (targetTabId === 'tab-journey') {
-      document.getElementById('journey-search-query')?.focus();
-    } else if (targetTabId === 'tab-review') {
-      if (!opts.skipReviewAutoLoad) window.ReviewAndRSAC?.loadQueue('pending');
-    }
+    } else if (targetTabId === 'tab-journey') { document.getElementById('journey-search-query')?.focus(); }
+    else if (targetTabId === 'tab-review') { if (!opts.skipReviewAutoLoad) window.ReviewAndRSAC?.loadQueue('pending'); }
   }
 
   function handleHashRoute() {
@@ -183,43 +184,31 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function connectCameraTelemetry(camId) {
+    if (!camId || activeLiveWsCamId === camId) return;
+    activeLiveWsCamId = camId;
+    pendingLiveWsCamId = null;
+    window.TelemetryGateway?.initWebSocket(camId, onTelemetryReceived, onWsStatusChange);
+  }
+
   function onTelemetryReceived(data) {
-    if (data?.camera_id && activeCameraId && data.camera_id !== activeCameraId) return;
+    if (data?.camera_id) { window.latestTelemetryByCamera = window.latestTelemetryByCamera || {}; window.latestTelemetryByCamera[data.camera_id] = data; }
+    const sSel = document.getElementById('studio-camera-select')?.value;
+    const studioCam = sSel && !sSel.startsWith('video:') ? sSel : null;
+    const isStudioMatch = Boolean(state.activeTab === 'tab-studio' && studioCam && data?.camera_id === studioCam);
+    const isLiveMatch = !data?.camera_id || !activeCameraId || data.camera_id === activeCameraId;
+    if (!isLiveMatch && !isStudioMatch) return;
     window.latestTelemetry = data;
+    try { window.dispatchEvent?.(typeof CustomEvent === 'function' ? new CustomEvent('telemetry-updated', { detail: data }) : { type: 'telemetry-updated', detail: data }); } catch (_e) { /* ignore */ }
+    if (!isLiveMatch) return;
     state.tracks = data.active_tracks || [];
     state.zones = data.zones || state.zones;
     state.tripwires = data.tripwires || state.tripwires;
     if (data.heatmap !== undefined) state.heatmap = data.heatmap;
-    if (Array.isArray(data.source_resolution) && data.source_resolution.length >= 2) {
-      state.sourceRes = data.source_resolution;
-    } else if (typeof data.resolution === 'string' && data.resolution.includes('x')) {
-      const [rw, rh] = data.resolution.split('x').map(Number);
-      if (rw > 0 && rh > 0) state.sourceRes = [rw, rh];
-    }
     let totalCrossed = 0;
-    if (data.tripwires) {
-      data.tripwires.forEach(tw => { totalCrossed += (tw.in_count + tw.out_count); });
-      window.AnalyticsView?.updateChart(totalCrossed);
-    }
+    if (data.tripwires) data.tripwires.forEach((tw) => { totalCrossed += (tw.in_count + tw.out_count); });
     window.TelemetryGateway?.updateKpiDisplays(data, state.tracks.length, totalCrossed, activeCameraId);
-
-    if (data.zones) window.TelemetryGateway?.renderZones(data.zones);
-    if (data.tripwires) window.TelemetryGateway?.renderTripwires(data.tripwires);
-    const unreadCount = typeof data.unread_alert_count === 'number'
-      ? data.unread_alert_count
-      : (Array.isArray(data.recent_alerts) ? data.recent_alerts.filter((a) => !a?.is_read).length : null);
-    if (unreadCount !== null) {
-      if (window.AppUIHelpers?.syncAlertBadges) {
-        window.AppUIHelpers.syncAlertBadges(unreadCount);
-      } else if (alertBadge) {
-        alertBadge.textContent = String(unreadCount);
-      }
-    }
-    if (data.recent_alerts) {
-      window.TelemetryGateway?.renderMiniAlerts(data.recent_alerts);
-      window.ReviewAndRSAC?.checkAlertEvents(data.recent_alerts);
-    }
-
+    window.AppUIHelpers?.syncLiveTelemetryDisplays?.(data, state, totalCrossed, alertBadge);
     syncCanvas();
   }
 
@@ -319,15 +308,15 @@ document.addEventListener('DOMContentLoaded', () => {
   window.AnalyticsView?.initHeatmap();
 
   if (window.location.hash) handleHashRoute();
-  if (state.activeTab === 'tab-live' && activeCameraId) {
-    activeLiveWsCamId = activeCameraId;
-    window.TelemetryGateway?.initWebSocket(activeCameraId, onTelemetryReceived, onWsStatusChange);
+  if ((state.activeTab === 'tab-live' || state.activeTab === 'tab-studio') && activeCameraId) {
+    connectCameraTelemetry(activeCameraId);
   }
 
   // Global interfaces
   window.App = {
     switchCamera: switchCamera,
     getActiveCameraId: () => activeCameraId,
+    connectCameraTelemetry,
     navigate: (tab, sourceRef, opts) => (
       window.AppNavigation?.navigate
         ? window.AppNavigation.navigate(tab, sourceRef, opts)

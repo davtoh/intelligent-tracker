@@ -195,6 +195,16 @@
   color: var(--text-main);
 }
 
+.journey-search-panel {
+  position: relative;
+  z-index: 30;
+}
+
+.journey-filters-bar {
+  position: relative;
+  z-index: 10;
+}
+
 .journey-autocomplete-wrap {
   position: relative;
 }

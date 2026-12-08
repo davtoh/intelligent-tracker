@@ -245,6 +245,8 @@
   }
 
   function renderMultiGridView(multiGridContainer, singleVideoWrapper, cameras, focusedCameraId, onFocus) {
+    window.LiveDvrScrubber?.jumpToLive?.();
+    window.LiveDvrLayout?.applyTimeshift?.(false);
     window.LivePlayer?.detachLiveStream?.(document.getElementById('live-stream-img'), { keepGrid: true });
     singleVideoWrapper.style.display = 'none';
     const effectiveLayout = getEffectiveLayout();

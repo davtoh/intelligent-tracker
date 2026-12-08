@@ -31,6 +31,15 @@ def _snapshot_pool_streams(pool: Any) -> Dict[str, Any]:
     return dict(getattr(pool, "streams", None) or {})
 
 
+def _get_or_init_process(cached: Optional[psutil.Process]) -> tuple[psutil.Process, psutil.Process]:
+    """Return a primed psutil.Process handle, initializing and priming on first call."""
+    if cached is not None:
+        return cached, cached
+    proc = psutil.Process(os.getpid())
+    proc.cpu_percent(interval=None)
+    return proc, proc
+
+
 class StreamLifecycleManager:
     """
     Central orchestrator for stream lifecycles, background threads,
@@ -51,6 +60,12 @@ class StreamLifecycleManager:
         self._running = False
         self._stop_event = threading.Event()
         self._sampler_thread: Optional[threading.Thread] = None
+        self._process: Optional[psutil.Process] = None
+        try:
+            self._process = psutil.Process(os.getpid())
+            self._process.cpu_percent(interval=None)
+        except Exception:
+            self._process = None
 
         if autostart_sampler:
             self.start_sampler()
@@ -103,7 +118,7 @@ class StreamLifecycleManager:
             return None
 
         try:
-            process = psutil.Process(os.getpid())
+            self._process, process = _get_or_init_process(self._process)
             mem_mb = process.memory_info().rss / (1024 * 1024)
             cpu_pct = process.cpu_percent(interval=None)
         except Exception:
@@ -219,7 +234,7 @@ class StreamLifecycleManager:
     def get_diagnostics(self) -> Dict[str, Any]:
         """Compile a comprehensive live diagnostics dictionary of threads and stream states."""
         try:
-            proc = psutil.Process(os.getpid())
+            self._process, proc = _get_or_init_process(self._process)
             mem_info = proc.memory_info()
             cpu_pct = proc.cpu_percent(interval=None)
             thread_count = proc.num_threads()

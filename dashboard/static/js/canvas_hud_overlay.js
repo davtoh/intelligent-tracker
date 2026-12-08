@@ -102,6 +102,18 @@
     return result;
   }
 
+  function resolveHudCardRect(pos, cardW, cardH, renderW, renderH) {
+    const clean = clampHudPosition(pos);
+    const w = Math.max(16, Number(renderW) || 640);
+    const h = Math.max(16, Number(renderH) || 480);
+    const scale = w > 800 ? w / 640 : 1;
+    const cw = Math.min(Math.max(16, w - 8), Math.round((Number(cardW) || 176) * scale));
+    const ch = Math.min(Math.max(16, h - 8), Math.round((Number(cardH) || 42) * scale));
+    const px = Math.min(Math.max(4, Math.round(clean.x * w)), Math.max(4, w - cw - 4));
+    const py = Math.min(Math.max(4, Math.round(clean.y * h)), Math.max(4, h - ch - 4));
+    return { x: px, y: py, width: cw, height: ch, scale, position: clean };
+  }
+
   function drawCanvasHud(ctx, scene = {}) {
     if (!ctx) return null;
     const transform = scene.transform || {};
@@ -116,10 +128,9 @@
     const clock = window.WallClock?.formatClock?.(scene.telemetry?.timestamp) || '';
     const line2 = `Tracks: ${trackCount}${zoneCount ? ` • Zones: ${zoneCount}` : ''}${clock ? ` • ${clock}` : ''}`;
 
-    const cardW = Math.min(renderW - 12, Math.max(176, Math.max(line1.length, line2.length) * 6.8 + 20));
-    const cardH = 42;
-    const px = Math.min(Math.max(4, Math.round(pos.x * renderW)), Math.max(4, renderW - cardW - 4));
-    const py = Math.min(Math.max(4, Math.round(pos.y * renderH)), Math.max(4, renderH - cardH - 4));
+    const rawW = Math.min(renderW - 12, Math.max(176, Math.max(line1.length, line2.length) * 6.8 + 20));
+    const rect = resolveHudCardRect(pos, rawW, 42, renderW, renderH);
+    const { x: px, y: py, width: cardW, height: cardH } = rect;
 
     ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
@@ -144,6 +155,7 @@
     getHudPosition,
     setHudPosition,
     resolveDeclutteredLabels,
+    resolveHudCardRect,
     drawCanvasHud,
   };
 })();

@@ -44,6 +44,10 @@ class TestViewAwareFocusOnlyPolicy(unittest.TestCase):
         self.assertFalse(svc.should_hibernate_camera("cam_02", subscriber_count=0, is_recording=True))
 
         svc.update(active_tab="studio")
+        self.assertFalse(svc.should_hibernate_camera("cam_01", subscriber_count=0))
+        self.assertTrue(svc.should_hibernate_camera("cam_02", subscriber_count=0))
+
+        svc.update(active_tab="videos")
         self.assertTrue(svc.should_hibernate_camera("cam_01", subscriber_count=0))
         self.assertFalse(svc.should_hibernate_camera("cam_01", subscriber_count=1))
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026-12-08] feat: Session 6 Step 2: Live/Studio HUDs, BEV Telemetry & Tripwires, CPU% & CSS Containment
+- **Type**: feat
+- **Summary**: Fixed DVR PiP bounds clamping, split row containment, 2x2 DVR timeshift exit, contain-box HUD reposition parity, Studio P0 vision/telemetry & tripwire projection, Studio/Live overlay decoupling, primed psutil host CPU%, Process Monitor close/header layout, #journey suggest z-index, mobile header row layout, and .video-meta-badge ellipsis containment (OBS-134..139, OBS-142, OBS-149, OBS-157..159).
+- **Files** (36):
+  - `.TODO/session6_rbac_multiview_dvr_studio_and_perf_master_roadmap.md`
+  - `.TODO/step_2_session6_studio_hud_bev_and_layout.md`
+  - `dashboard/services/processing_mode_service.py`
+  - `dashboard/static/app.js`
+  - `dashboard/static/css/hud_hubs.css`
+  - `dashboard/static/css/live_dvr.css`
+  - `dashboard/static/css/process_monitor.css`
+  - `dashboard/static/css/responsive.css`
+  - ... (+28 more)
+
 ## [2026-12-08] fixed: Session 6 Step 1: RBAC VIEW step-down, multiview churn stability, wall-clock CFR DVR & active-DVR contracts
 - **Type**: fixed
 - **Summary**: Extended dvr_concurrency_and_rbac_probe, added multiview_churn_and_recording_probe, fixed dvr_library_bridge manifest/DOM IDs and VM setTimeout guards, passed surface/scan/CDP/1560-test/Sphinx sign-off, and resolved OBS-143, OBS-144, OBS-146, OBS-147, OBS-152, OBS-155, OBS-156.
@@ -121,18 +135,3 @@
   - `.diagnostics/probes/cold_boot_world_probe.py`
   - `tests/test_step3_hardware_discovery_and_traces.py`
 - **Verification**: diagnose.py audit + 44 targeted tests + cold_boot_world_probe + camera_hardware + sphinx -W
-
-## [2026-12-01] feat: Step 2: Live Overlays, Pause Feed, BEV/Box Alignment & UI Polish
-- **Type**: feat
-- **Summary**: Completed Session 3 Step 2 (M1-M3): unobstructed freeze-frame Pause Feed (OBS-086), unified Canvas overlay toggling and Burned-only chip scoping (OBS-055, OBS-085, OBS-087-090), live/studio BEV projection and recorded MP4 box alignment (OBS-056, OBS-057), stable connection-status truncation popovers (OBS-094), long filename dialog wrapping (OBS-050), shared ConfirmDialog destructive action guards (OBS-091), and merged stateful Record MP4 toggle (OBS-083).
-- **Files** (15):
-  - `dashboard/static/js/confirm_dialog.js`
-  - `dashboard/static/js/telemetry.js`
-  - `dashboard/static/js/app_ui_helpers.js`
-  - `dashboard/static/app.js`
-  - `dashboard/static/js/video_jobs_ui.js`
-  - `dashboard/static/css/modals.css`
-  - `dashboard/static/js/video_batch_reports.js`
-  - `dashboard/static/js/alerts_admin.js`
-  - ... (+7 more)
-- **Verification**: 43/43 targeted tests, strict surface check (0 mismatches), audit PASS (<350L), Sphinx -W PASS

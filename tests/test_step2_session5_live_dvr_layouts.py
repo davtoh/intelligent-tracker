@@ -222,7 +222,7 @@ class TestStep2Session5BehaviorVM(unittest.TestCase):
         empty = ["", "", "", ""]
         self.assertEqual(out["pip1"], {"live": ["25%", "30%", "auto", "auto"], "dvr": empty, "liveHidden": False})
         self.assertEqual(out["swapped"], {"live": empty, "dvr": ["25%", "30%", "auto", "auto"]})
-        self.assertEqual(out["hiddenSwap"], {"live": ["25%", "30%", "auto", "auto"], "dvr": empty, "liveHidden": True})
+        self.assertEqual(out["hiddenSwap"], {"live": ["25%", "30%", "auto", "auto"], "dvr": empty, "liveHidden": False})
         self.assertEqual(out["split"], {"live": empty, "dvr": empty})
         self.assertEqual(out["single"], {"live": empty, "dvr": empty})
         self.assertEqual(out["liveOnly"], {"live": empty, "dvr": empty})

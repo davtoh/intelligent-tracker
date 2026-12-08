@@ -192,8 +192,8 @@
 
   function renderBEVMinimap(force = false) {
     const canvas = studioState.bevCanvas || document.getElementById('bev-minimap-canvas');
-    if (window.WorldTacticalMinimapView) return window.WorldTacticalMinimapView.fetchAndRender(canvas, studioState.activeCamera, studioState.homography, studioState.zones, force);
-    window.BEVMinimap?.render(canvas, studioState.homography, studioState.zones, studioState.activeCamera);
+    if (window.WorldTacticalMinimapView) return window.WorldTacticalMinimapView.fetchAndRender(canvas, studioState.activeCamera, studioState.homography, studioState.zones, force, studioState.tripwires);
+    window.BEVMinimap?.render(canvas, studioState.homography, studioState.zones, studioState.activeCamera, { tripwires: studioState.tripwires });
   }
 
   function requireActiveCamera() {
@@ -251,12 +251,8 @@
   }
 
   async function loadTopologyLinks() {
-    try {
-      const res = await fetch('/api/topology/transitions');
-      if (!res.ok) return;
-      studioState.topologyLinks = await res.json();
-      window.StudioOverlays?.renderTopologyLinksUI();
-    } catch (err) { console.warn('Failed to load topology transitions:', err); }
+    try { const res = await fetch('/api/topology/transitions'); if (!res.ok) return; studioState.topologyLinks = await res.json(); window.StudioOverlays?.renderTopologyLinksUI(); }
+    catch (err) { console.warn('Failed to load topology transitions:', err); }
   }
 
   const saveTopologyLink = (linkData) => studioRequest('/api/topology/transitions', jsonPost(linkData), 'Transition Saved', 'Spatial transition link established.', 'Transition Error', () => {
@@ -305,6 +301,7 @@
       window.ActiveSourceContext?.set?.(isVideo ? { kind: 'video', videoFilename: targetId } : { kind: 'camera', cameraId: targetId }, { skipLegacyCamera: true });
       updateStudioStatus(isVideo ? `Previewing recorded video '${targetId}' (read-only).` : `Loaded scenario profile for '${targetId}'.`);
       loadCameraScenario(targetId); applyStudioChannel(targetId, isVideo);
+      if (!isVideo) window.StudioMedia?.syncStudioCameraTelemetry?.(targetId);
     });
     document.getElementById('btn-add-transition-link')?.addEventListener('click', () => window.ScenarioModals?.openTransitionLinkModal(studioState.activeCamera));
     window.ScenarioModals?.init({
@@ -331,6 +328,7 @@
       if (studioState.activeCamera) {
         const selIsVid = document.getElementById('studio-camera-select')?.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
         (window.StudioMedia || window.StudioCanvas)?.attachStudioMedia?.(studioState.activeCamera, selIsVid || studioState.isVideo, true);
+        if (!selIsVid && !studioState.isVideo) window.StudioMedia?.syncStudioCameraTelemetry?.(studioState.activeCamera);
         drawOverlay();
       }
       renderBEVMinimap(); startMinimapLoop();
