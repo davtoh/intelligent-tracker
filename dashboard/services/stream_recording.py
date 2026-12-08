@@ -20,6 +20,15 @@ logger = logging.getLogger("intelligent_tracker.stream_recording")
 
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _VALID_EXTS = (".mp4", ".avi", ".mkv", ".mov")
+_STAT_CACHE_TTL_SEC = 0.5
+
+
+def _wall_now() -> float:
+    return time.time()
+
+
+def _stat_file_size(path: str) -> int | None:
+    return os.path.getsize(path) if os.path.exists(path) else None
 
 
 def _resolve_default_videos_dir() -> str:
@@ -93,6 +102,7 @@ class StreamRecordingController:
         self._last_meta: dict[str, Any] | None = None
         self._recorded_frames: list[dict[str, Any]] = []
         self._live_stats: dict[str, Any] = {}
+        self._stat_cache: tuple[str, float, int | None] | None = None
 
     def _current_processing_mode(self) -> tuple[Any, str | None]:
         """Return (ProcessingModeService | None, active mode string | None)."""
@@ -147,11 +157,12 @@ class StreamRecordingController:
                 "filename": safe_name, "output_path": out_path, "dvr_id": dvr_id,
                 "fps": float(fps), "annotated": False if proc_mode == "capture_only" else bool(annotated),
                 "record_layers": False if proc_mode == "capture_only" else bool(record_layers),
-                "status": "recording", "started_at": time.time(), "stopped_at": None,
+                "status": "recording", "started_at": _wall_now(), "stopped_at": None,
                 "processing_mode": proc_mode, "deferred_job_id": None,
             }
             self._recorded_frames = []
             self._live_stats = create_live_stats()
+            self._stat_cache = None
             return self.status()
 
     def write_frame(
@@ -215,12 +226,13 @@ class StreamRecordingController:
             meta.update(writer.snapshot())
         final_mode = curr_mode or meta.get("processing_mode")
         is_capture_only = final_mode == "capture_only" or meta.get("processing_mode") == "capture_only"
-        meta.update({"status": status, "is_recording": False, "stopped_at": time.time(), "processing_mode": final_mode})
+        meta.update({"status": status, "is_recording": False, "stopped_at": _wall_now(), "processing_mode": final_mode})
         if is_capture_only:
             meta["annotated"] = False
             meta["record_layers"] = False
         self._active_meta = None
         self._last_meta = meta
+        self._stat_cache = None
         return writer, dict(meta), is_capture_only, recorded_frames, stats
 
     def _post_finalize_outside_lock(
@@ -272,15 +284,23 @@ class StreamRecordingController:
 
     def status(self) -> dict[str, Any]:
         """Return active, last completed, or idle recording status snapshot."""
+        now_m = time.monotonic()
         with self._lock:
             if self._writer is not None and self._active_meta is not None:
                 return {**self._active_meta, **self._writer.snapshot(), "is_recording": self._writer.is_open}
-            if self._last_meta is not None:
-                snap = dict(self._last_meta)
-                if snap.get("output_path") and os.path.exists(snap["output_path"]):
-                    snap["size_bytes"] = os.path.getsize(snap["output_path"])
+            if self._last_meta is None:
+                return _idle_status(self.camera_id)
+            snap = dict(self._last_meta)
+            out_path = str(snap.get("output_path") or "")
+            cached = self._stat_cache
+            if out_path and cached is not None and cached[0] == out_path and (now_m - cached[1]) < _STAT_CACHE_TTL_SEC:
+                if cached[2] is not None: snap["size_bytes"] = cached[2]
                 return snap
-            return _idle_status(self.camera_id)
+        if out_path:
+            size_bytes = _stat_file_size(out_path)
+            with self._lock: self._stat_cache = (out_path, now_m, size_bytes)
+            if size_bytes is not None: snap["size_bytes"] = size_bytes
+        return snap
 
 
 class StreamRecordingMixin:
