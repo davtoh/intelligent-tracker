@@ -15,8 +15,9 @@ import numpy as np
 from dashboard.services.async_inference_worker import AsyncInferenceWorker
 from dashboard.services.cached_replay_provider import CachedReplayProvider
 from dashboard.services.camera_diagnostics import CameraHealthManager
-from dashboard.services.multiview.thumbnail_cache import maybe_update_manager_thumbnail
 from dashboard.services.recording_transcode_helper import get_active_recording_provenance
+from dashboard.services.multiview.thumbnail_cache import maybe_update_manager_thumbnail
+from dashboard.services.stream_worker_io import AsyncThumbnailDispatcher, resolve_raw_frame_ref
 from dashboard.services.stream_telemetry import (
     _build_tripwires_data, _build_zones_data, _extract_recent_alerts,
     _extract_track_telemetry, _resolve_detector_telemetry, build_stream_telemetry,
@@ -35,6 +36,7 @@ __all__ = [
     "_extract_recent_alerts",
     "_extract_track_telemetry",
     "_resolve_detector_telemetry",
+    "maybe_update_manager_thumbnail",
 ]
 
 
@@ -56,6 +58,7 @@ class StreamWorker:
         self.manager = manager
         self._processor: FrameProcessor | None = None
         self._async_worker: AsyncInferenceWorker | None = None
+        self._thumb_dispatcher = AsyncThumbnailDispatcher(manager)
 
     def _get_processor(self) -> FrameProcessor:
         """Lazily build and synchronize the canonical FrameProcessor."""
@@ -121,6 +124,7 @@ class StreamWorker:
         svc = getattr(self.manager, "_processing_mode_service", None)
         replay = CachedReplayProvider(getattr(self.manager, "db", None), self.manager.video_source, processor=processor)
         self._async_worker = async_worker = AsyncInferenceWorker(processor, replay_provider=replay, scheduler=getattr(svc, "scheduler", None), camera_id=self.manager.camera_id, is_armed=bool(getattr(self.manager, "is_armed", False)), is_armed_getter=lambda: bool(getattr(self.manager, "is_armed", False)))
+        self._thumb_dispatcher.start()
         async_worker.start()
         consecutive_empty, consecutive_errors, frame_seq, last_loop_count = 0, 0, 0, 0
         try:
@@ -144,23 +148,25 @@ class StreamWorker:
                 except Exception as exc:
                     consecutive_errors = handle_worker_exception(self.manager, exc, consecutive_errors, stage="source_enter")
         finally:
+            self._thumb_dispatcher.stop()
             async_worker.stop()
             self._async_worker = None
 
     def _process_single_frame(self, step_res: FrameStepResult) -> None:
         """Store raw frame, encode needed overlays, and broadcast telemetry."""
-        with self.manager._lock:
-            self.manager._latest_raw_frame = step_res.frame.copy()
-            raw_missing = getattr(self.manager, "_latest_raw_jpeg", None) is None
-            ann_missing = getattr(self.manager, "_latest_jpeg", None) is None
         svc = getattr(self.manager, "_processing_mode_service", None)
         is_capture_only = getattr(svc, "mode", None) == "capture_only"
         has_raw = getattr(self.manager, "has_raw_subscribers", True)
         has_ann = getattr(self.manager, "has_annotated_subscribers", True)
-        if is_capture_only or has_raw or raw_missing:
-            self._encode_raw_frame(step_res.frame)
         recorder = getattr(self.manager, "_recording_controller", None)
         is_rec = bool(recorder is not None and recorder.is_recording)
+        raw_ref = resolve_raw_frame_ref(step_res.frame, needs_copy=bool(has_raw or has_ann or is_rec))
+        with self.manager._lock:
+            self.manager._latest_raw_frame = raw_ref
+            raw_missing = getattr(self.manager, "_latest_raw_jpeg", None) is None
+            ann_missing = getattr(self.manager, "_latest_jpeg", None) is None
+        if is_capture_only or has_raw or raw_missing:
+            self._encode_raw_frame(step_res.frame)
         rec_needs_ann = bool(is_rec and getattr(recorder, "needs_annotated_frames", True))
         annotated = None
         if is_capture_only or (not has_ann and not rec_needs_ann):
@@ -175,14 +181,13 @@ class StreamWorker:
                 zones=_build_zones_data(self.manager.analytics), tripwires=_build_tripwires_data(self.manager.analytics),
             )
         thumb_src = annotated if annotated is not None else step_res.frame
-        maybe_update_manager_thumbnail(self.manager, thumb_src, step_res.frame_count, step_res.timestamp, mono_s=time.monotonic())
+        self._thumb_dispatcher.submit(thumb_src, step_res.frame_count, step_res.timestamp, mono_s=time.monotonic())
         vs = getattr(self.manager, "video_source", None)
         vs_fps = float(getattr(vs, "measured_fps", getattr(vs, "_measured_fps", 0.0)) or 0.0)
         tel_fps = vs_fps if vs_fps > 0 else (step_res.fps or 0.0)
         telemetry = self._build_telemetry(step_res.tracks, step_res.timestamp, tel_fps, step_res.frame.shape, step_res.frame_count, step_res=step_res)
         with self.manager._lock:
             self.manager._latest_telemetry = telemetry
-
         self.manager._broadcast_telemetry(telemetry)
         if callable(notify := getattr(self.manager, "notify_frame_ready", None)):
             notify()

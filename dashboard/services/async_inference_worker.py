@@ -113,10 +113,12 @@ class AsyncInferenceWorker:
         """Run one processor.step() cycle and publish result with scheduler telemetry."""
         if self._processor is None:
             return
+        start_mono = time.monotonic()
         if self._scheduler is not None:
-            self._scheduler.record_inference_start(self._camera_id, now=mono_ts)
+            self._scheduler.record_inference_start(self._camera_id, now=start_mono)
         t0 = time.perf_counter()
         duration_ms = 0.0
+        end_mono = start_mono
         try:
             result = self._processor.step(frame, timestamp=wall_ts, max_dim=self._max_dim)
         except Exception:
@@ -124,20 +126,21 @@ class AsyncInferenceWorker:
             return
         finally:
             duration_ms = (time.perf_counter() - t0) * 1000.0
+            end_mono = time.monotonic()
             if self._scheduler is not None:
                 self._scheduler.record_inference_end(
-                    self._camera_id, duration_ms, now=mono_ts
+                    self._camera_id, duration_ms, now=end_mono
                 )
         if result is None:
             return
         if self._scheduler is not None and self.is_armed:
             if getattr(result, "tracks", None) or (getattr(result, "analytics", None) or {}).get("new_events"):
-                self._scheduler.promote_alarm(self._camera_id, now=mono_ts)
+                self._scheduler.promote_alarm(self._camera_id, now=end_mono)
         self._step_seq = int(seq) if int(seq) > self._step_seq else self._step_seq + 1
         setattr(result, "inference_frame_seq", self._step_seq)
         setattr(result, "inference_timestamp", float(wall_ts))
         setattr(result, "_inference_monotonic_ts", float(mono_ts))
-        setattr(result, "_inference_done_mono_ts", float(mono_ts) + (duration_ms / 1000.0))
+        setattr(result, "_inference_done_mono_ts", float(end_mono))
         setattr(result, "_inference_duration_ms", float(duration_ms))
         with self._lock:
             self._latest_result = result

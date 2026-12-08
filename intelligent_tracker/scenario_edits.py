@@ -42,6 +42,7 @@ def _mutate_zone_fields(
     dwell_threshold: float | None,
     capacity_limit: Any,
     color: list[int] | tuple[int, ...] | None,
+    active: bool | None = None,
 ) -> None:
     """Apply geometry and config updates to a ZoneROI instance while preserving live state."""
     zone.name = new_name
@@ -57,6 +58,11 @@ def _mutate_zone_fields(
         zone.capacity_limit = int(capacity_limit) if capacity_limit is not None else None
     if color is not None and len(color) >= 3:
         zone.color = (int(color[0]), int(color[1]), int(color[2]))
+    if active is not None:
+        was_active = bool(getattr(zone, "active", True))
+        zone.active = bool(active)
+        if was_active and not zone.active and hasattr(zone, "reset_occupancy"):
+            zone.reset_occupancy()
 
 
 def _sync_live_analytics_zone(
@@ -69,6 +75,7 @@ def _sync_live_analytics_zone(
     dwell_threshold: float | None,
     capacity_limit: Any,
     color: list[int] | tuple[int, ...] | None,
+    active: bool | None = None,
 ) -> None:
     """Sync in-place zone update onto an active StreamManager.analytics instance."""
     analytics = getattr(stream_manager, "analytics", None) if stream_manager is not None else None
@@ -79,7 +86,7 @@ def _sync_live_analytics_zone(
         analytics.add_zone(zone)
         return
     if live_zone is not zone:
-        _mutate_zone_fields(live_zone, new_name, polygon, category_filter, dwell_threshold, capacity_limit, color)
+        _mutate_zone_fields(live_zone, new_name, polygon, category_filter, dwell_threshold, capacity_limit, color, active)
     if new_name != old_name:
         analytics.zones.pop(old_name, None)
         analytics.zones[new_name] = live_zone
@@ -96,6 +103,7 @@ def update_zone_in_place(
     dwell_threshold: float | None = None,
     capacity_limit: Any = _UNSET,
     color: list[int] | tuple[int, ...] | None = None,
+    active: bool | None = None,
     stream_manager: Any = None,
 ) -> ZoneROI:
     """Update an existing ZoneROI in place, persisting to SQLite, YAML, and WorldGraph."""
@@ -105,17 +113,22 @@ def update_zone_in_place(
         cap_val = None if capacity_limit is _UNSET else capacity_limit
         update_spatial_zone_sync(
             sm.db, camera_id, zone_id, name=new_name, polygon=polygon, category_filter=category_filter,
-            dwell_threshold=dwell_threshold, capacity_limit=cap_val, capacity_limit_set=capacity_limit is not _UNSET, color=color,
+            dwell_threshold=dwell_threshold, capacity_limit=cap_val, capacity_limit_set=capacity_limit is not _UNSET,
+            color=color, active=active,
         )
-    _mutate_zone_fields(zone, new_name, polygon, category_filter, dwell_threshold, capacity_limit, color)
+    _mutate_zone_fields(zone, new_name, polygon, category_filter, dwell_threshold, capacity_limit, color, active)
     if new_name != zone_id:
         zones.pop(zone_id, None)
         zones[new_name] = zone
         remove_child_from_world(getattr(sm, "world_graph", None), camera_id, "zone", zone_id)
-    _sync_live_analytics_zone(stream_manager, zone_id, new_name, zone, polygon, category_filter, dwell_threshold, capacity_limit, color)
+    _sync_live_analytics_zone(
+        stream_manager, zone_id, new_name, zone, polygon, category_filter, dwell_threshold, capacity_limit, color, active
+    )
     sm.save_to_yaml()
     poly_pts = zone.polygon.tolist() if hasattr(zone.polygon, "tolist") else list(zone.polygon)
-    sync_zone_to_world(getattr(sm, "world_graph", None), camera_id, new_name, poly_pts, zone.capacity_limit)
+    sync_zone_to_world(
+        getattr(sm, "world_graph", None), camera_id, new_name, poly_pts, zone.capacity_limit, active=zone.active
+    )
     return zone
 
 
@@ -125,6 +138,7 @@ def _mutate_tripwire_fields(
     line_segment: list[list[float]] | list[tuple[float, float]] | None,
     bidirectional: bool | None,
     color: list[int] | tuple[int, ...] | None,
+    active: bool | None = None,
 ) -> None:
     """Apply geometry and config updates to a Tripwire instance while preserving live counts."""
     tw.name = new_name
@@ -138,6 +152,8 @@ def _mutate_tripwire_fields(
         tw.bidirectional = bool(bidirectional)
     if color is not None and len(color) >= 3:
         tw.color = (int(color[0]), int(color[1]), int(color[2]))
+    if active is not None:
+        tw.active = bool(active)
 
 
 def _sync_live_analytics_tripwire(
@@ -148,6 +164,7 @@ def _sync_live_analytics_tripwire(
     line_segment: list[list[float]] | list[tuple[float, float]] | None,
     bidirectional: bool | None,
     color: list[int] | tuple[int, ...] | None,
+    active: bool | None = None,
 ) -> None:
     """Sync in-place tripwire update onto an active StreamManager.analytics instance."""
     analytics = getattr(stream_manager, "analytics", None) if stream_manager is not None else None
@@ -158,7 +175,7 @@ def _sync_live_analytics_tripwire(
         analytics.add_tripwire(tw)
         return
     if live_tw is not tw:
-        _mutate_tripwire_fields(live_tw, new_name, line_segment, bidirectional, color)
+        _mutate_tripwire_fields(live_tw, new_name, line_segment, bidirectional, color, active)
     if new_name != old_name:
         analytics.tripwires.pop(old_name, None)
         analytics.tripwires[new_name] = live_tw
@@ -173,6 +190,7 @@ def update_tripwire_in_place(
     line_segment: list[list[float]] | list[tuple[float, float]] | None = None,
     bidirectional: bool | None = None,
     color: list[int] | tuple[int, ...] | None = None,
+    active: bool | None = None,
     stream_manager: Any = None,
 ) -> Tripwire:
     """Update an existing Tripwire in place, persisting to SQLite, YAML, and WorldGraph."""
@@ -180,16 +198,18 @@ def update_tripwire_in_place(
     tw, new_name = _resolve_target_and_rename(tripwires, "Tripwire", camera_id, tripwire_id, name)
     if getattr(sm, "db", None) is not None:
         update_spatial_tripwire_sync(
-            sm.db, camera_id, tripwire_id, name=new_name, line_segment=line_segment, bidirectional=bidirectional, color=color,
+            sm.db, camera_id, tripwire_id, name=new_name, line_segment=line_segment,
+            bidirectional=bidirectional, color=color, active=active,
         )
-    _mutate_tripwire_fields(tw, new_name, line_segment, bidirectional, color)
+    _mutate_tripwire_fields(tw, new_name, line_segment, bidirectional, color, active)
     if new_name != tripwire_id:
         tripwires.pop(tripwire_id, None)
         tripwires[new_name] = tw
         remove_child_from_world(getattr(sm, "world_graph", None), camera_id, "tripwire", tripwire_id)
-    _sync_live_analytics_tripwire(stream_manager, tripwire_id, new_name, tw, line_segment, bidirectional, color)
+    _sync_live_analytics_tripwire(stream_manager, tripwire_id, new_name, tw, line_segment, bidirectional, color, active)
     sm.save_to_yaml()
     sync_tripwire_to_world(
-        getattr(sm, "world_graph", None), camera_id, new_name, [list(tw.pt1), list(tw.pt2)], tw.bidirectional
+        getattr(sm, "world_graph", None), camera_id, new_name, [list(tw.pt1), list(tw.pt2)],
+        tw.bidirectional, active=tw.active,
     )
     return tw

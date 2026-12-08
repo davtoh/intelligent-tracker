@@ -1,6 +1,7 @@
 /* hud_hubs.css — Multi-HUB Overlays, Custom HUB Popover & Draggable #live HUD Reposition Layer */
 
 #live-hud-reposition-layer[hidden],
+#video-hud-reposition-layer[hidden],
 #studio-custom-hub-popover[hidden],
 #btn-studio-custom-hub-delete[hidden] {
   display: none;
@@ -10,6 +11,7 @@
   position: absolute;
   inset: 0;
   z-index: 22;
+  box-sizing: border-box;
   background: rgba(2, 6, 23, 0.28);
   border: 1px dashed rgba(56, 189, 248, 0.55);
   pointer-events: auto;
@@ -97,4 +99,53 @@
 
 .overlay-feature-pill.hub-pill-edit {
   padding-inline: 6px;
+}
+
+.hub-style-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-style-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hub-swatch-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  cursor: pointer;
+}
+
+.hub-swatch-btn.is-active {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.hub-color-input {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hub-opacity-range {
+  width: 72px;
+  accent-color: #38bdf8;
+}
+
+.hub-opacity-val {
+  min-width: 34px;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  color: var(--text-main, #f8fafc);
 }

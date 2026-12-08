@@ -68,8 +68,23 @@
 /* Breakpoint: Mobile Header & Controls (max-width: 768px) */
 @media (max-width: 768px) {
   .app-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     height: 60px;
     padding: 0 12px;
+  }
+
+  .header-left {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .header-right {
+    min-width: 0;
+    flex-shrink: 1;
+    gap: 6px;
   }
 
   .logo-icon {

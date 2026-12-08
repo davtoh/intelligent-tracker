@@ -12,6 +12,7 @@ from intelligent_tracker.enrollment import UniversalEnrollmentManager
 from intelligent_tracker.events import EventBus, setup_event_pipeline
 from intelligent_tracker.geometry import Tripwire, ZoneROI
 from intelligent_tracker.matcher import GalleryMatcher
+from intelligent_tracker.matching._reid_cadence import resolve_reid_cadence_intervals
 from intelligent_tracker.memory import ConfidenceEngine, EventFTSIndex
 from intelligent_tracker.pipeline._detector_setup import build_detector_with_status
 from intelligent_tracker.pipeline._world_setup import register_world_children
@@ -201,10 +202,13 @@ def build_reid(
         return None, None
     try:
         extractor = ReIDExtractorFactory.create(config.reid_model)
-        hyst_k = int((config.raw_config.get("reid") or {}).get("hysteresis_k", 3))
+        reid_cfg = config.raw_config.get("reid") or {}
+        hyst_k = int(reid_cfg.get("hysteresis_k", 3))
+        locked_iv, unmatched_iv = resolve_reid_cadence_intervals(reid_cfg)
         matcher = GalleryMatcher(
             db=db, extractor=extractor, reid_threshold=config.reid_threshold,
             camera_id=config.camera_id, tracked_categories=config.tracked_categories, hysteresis_k=hyst_k,
+            reid_locked_interval_s=locked_iv, reid_unmatched_interval_s=unmatched_iv,
         )
         return extractor, matcher
     except Exception as exc:

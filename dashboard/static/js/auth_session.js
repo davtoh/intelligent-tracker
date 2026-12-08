@@ -51,21 +51,22 @@
   }
 
   function getRoleLabel() {
+    const role = String(state.role || 'VIEW').toUpperCase();
+    if (role !== 'ADMIN') return role;
     if (String(state.auth_mode).toLowerCase() === 'superuser') return 'SUPERUSER';
-    return String(state.role || 'VIEW').toUpperCase();
+    return 'ADMIN';
   }
 
   function isAdmin() {
-    return String(state.role || '').toUpperCase() === 'ADMIN'
-      || String(state.auth_mode || '').toLowerCase() === 'superuser';
+    return String(state.role || '').toUpperCase() === 'ADMIN';
   }
 
   function isSameOriginApi(input) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     if (!url) return false;
-    if (url.startsWith('/api/')) return true;
+    if (url.startsWith('/') && !url.startsWith('//')) return true;
     if (typeof global.location !== 'undefined' && global.location && global.location.origin) {
-      return url.startsWith(`${global.location.origin}/api/`);
+      return url.startsWith(`${global.location.origin}/`);
     }
     return false;
   }
@@ -145,6 +146,9 @@
         node.title = 'Admin login required (VIEW mode)';
         node.classList.add('rbac-readonly-locked');
       }
+    }
+    if (global.AuthViewGuards && typeof global.AuthViewGuards.applyViewGuards === 'function') {
+      global.AuthViewGuards.applyViewGuards(admin);
     }
   }
 

@@ -283,9 +283,13 @@
     const logoutBtn = el('btn-admin-logout');
     if (logoutBtn) {
       logoutBtn.addEventListener('click', async () => {
-        await global.AuthSession.logout();
-        renderAuthStatus();
-        showFeedback('Signed out to VIEW role.');
+        const status = await global.AuthSession.logout();
+        renderAuthStatus(status);
+        if (status && status.is_admin) {
+          showFeedback('Session remains ADMIN (server auth status).', true);
+        } else {
+          showFeedback('Signed out to VIEW role.');
+        }
       });
     }
     el('btn-admin-save-config')?.addEventListener('click', () => saveConfig());

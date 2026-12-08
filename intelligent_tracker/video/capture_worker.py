@@ -201,21 +201,19 @@ class CaptureWorkerMixin:
         )
         if not can_retry:
             logger.error("VideoSource '%s': Stream closed and reconnect exhausted.", self.source)
+            self._running = False
+            try:
+                self._queue.put_nowait(None)
+            except Exception:
+                pass
             return False, reconnect_attempts
 
         reconnect_attempts += 1
         self._reconnections += 1
         delay = compute_reconnect_backoff(
-            reconnect_attempts,
-            base_delay=self.reconnect_delay,
-            max_backoff=getattr(self, "max_reconnect_backoff", 30.0),
+            reconnect_attempts, base_delay=self.reconnect_delay, max_backoff=getattr(self, "max_reconnect_backoff", 30.0),
         )
-        logger.info(
-            "VideoSource '%s': Attempting reconnect #%d in %.1fs...",
-            self.source,
-            reconnect_attempts,
-            delay,
-        )
+        logger.info("VideoSource '%s': Attempting reconnect #%d in %.1fs...", self.source, reconnect_attempts, delay)
         if self._stop_event.wait(timeout=delay):
             return False, reconnect_attempts
         if self._open_capture():
@@ -338,12 +336,13 @@ class CaptureWorkerMixin:
                     break
         finally:
             with self._lock:
-                guard.stop()
-                if self._cap:
-                    CameraDeviceHandler.safe_release(self._cap, settle_delay=0.0)
-                    self._cap = None
+                cap, self._cap = self._cap, None
                 self._is_connected = False
+                self._running = False
                 self._ready_event.set()
+            guard.stop()
+            if cap is not None:
+                CameraDeviceHandler.safe_release(cap, settle_delay=0.0)
 
 
 __all__ = ["CaptureWorkerMixin"]

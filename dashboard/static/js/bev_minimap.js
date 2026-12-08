@@ -134,6 +134,27 @@
     });
   }
 
+  function drawProjectedTripwires(ctx, tripwires, homography, gw, gh, g2c, activeCameraId) {
+    if (!Array.isArray(tripwires) || tripwires.length === 0) return;
+    const { srcW, srcH } = resolveSourceDimensions(homography, activeCameraId);
+    tripwires.forEach((tw) => {
+      const seg = Array.isArray(tw?.line_segment) && tw.line_segment.length >= 2
+        ? tw.line_segment
+        : (Array.isArray(tw?.line) && tw.line.length >= 2 ? tw.line : (tw?.pt1 && tw?.pt2 ? [tw.pt1, tw.pt2] : null));
+      if (!seg) return;
+      const gp1 = projectWithHomography(seg[0][0], seg[0][1], homography, gw, gh, srcW, srcH);
+      const gp2 = projectWithHomography(seg[1][0], seg[1][1], homography, gw, gh, srcW, srcH);
+      const p1 = g2c(gp1.x, gp1.y), p2 = g2c(gp2.x, gp2.y);
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke();
+      [p1, p2].forEach((pt) => { ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2); ctx.fillStyle = '#facc15'; ctx.fill(); });
+      ctx.fillStyle = '#fef08a'; ctx.font = '10px Inter, sans-serif';
+      if (tw.name) ctx.fillText(tw.name, Math.round((p1.x + p2.x) / 2) + 4, Math.round((p1.y + p2.y) / 2) - 4);
+      ctx.restore();
+    });
+  }
+
   function resolveTrackGroundPos(trk, homography, gw, gh, srcW, srcH, calibrated) {
     if (calibrated && Array.isArray(trk.ground_pos) && trk.ground_pos.length >= 2) {
       return { x: Number(trk.ground_pos[0]), y: Number(trk.ground_pos[1]) };
@@ -264,6 +285,7 @@
     ctx.fillText(`BEV: ${activeCameraId || 'N/A'} (${modeTag})`, margin, 20);
 
     drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId);
+    drawProjectedTripwires(ctx, opts?.tripwires, homography, gw, gh, g2c, activeCameraId);
     drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId, opts);
   }
 

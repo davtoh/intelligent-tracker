@@ -14,6 +14,7 @@ from intelligent_tracker.world._minimap_render import (
     draw_world_zones_and_transitions,
     stagger_uncalibrated_pose,
 )
+from intelligent_tracker.world._minimap_tripwires import build_tripwires_telemetry
 from intelligent_tracker.world.coordinates import (
     CameraWorldPose,
     GlobalCoordinateMapper,
@@ -199,13 +200,14 @@ class WorldTacticalMinimap:
         cameras = self._build_cameras_telemetry(snapshot)
         cam_map = {c["camera_id"]: c for c in cameras}
         zones, centroids = self._build_zones_telemetry(snapshot, raw_cameras)
+        tripwires = build_tripwires_telemetry(snapshot, raw_cameras, self._project_camera_polygon)
         transitions = self._build_transitions_telemetry(snapshot, centroids, cam_map)
         entities = self._build_entities_telemetry(snapshot, cam_map)
-        bounds = compute_world_bounds(cameras, zones, entities, self.default_bounds)
+        bounds = compute_world_bounds(cameras, zones, entities, self.default_bounds, tripwires=tripwires)
         return {
-            "timestamp": time.time(), "bounds": bounds, "cameras": cameras,
-            "zones": zones, "transitions": transitions, "entities": entities,
-            "counts": {"cameras": len(cameras), "zones": len(zones), "transitions": len(transitions), "entities": len(entities)},
+            "timestamp": time.time(), "bounds": bounds, "cameras": cameras, "zones": zones, "tripwires": tripwires,
+            "transitions": transitions, "entities": entities,
+            "counts": {"cameras": len(cameras), "zones": len(zones), "tripwires": len(tripwires), "transitions": len(transitions), "entities": len(entities)},
         }
 
     def render_world_minimap(self, canvas_size: tuple[int, int] = (640, 480), margin: int = 40) -> np.ndarray:
@@ -214,16 +216,12 @@ class WorldTacticalMinimap:
         cw, ch = canvas_size
         canvas = np.full((ch, cw, 3), (15, 23, 42), dtype=np.uint8)
         b = telemetry["bounds"]
-        sx = (cw - 2 * margin) / max(b["width_m"], 1e-3)
-        sy = (ch - 2 * margin) / max(b["height_m"], 1e-3)
+        sx, sy = (cw - 2 * margin) / max(b["width_m"], 1e-3), (ch - 2 * margin) / max(b["height_m"], 1e-3)
 
         def to_px(gx: float, gy: float) -> tuple[int, int]:
-            return (
-                max(0, min(cw - 1, int(margin + (gx - b["min_x"]) * sx))),
-                max(0, min(ch - 1, int(margin + (gy - b["min_y"]) * sy))),
-            )
+            return (max(0, min(cw - 1, int(margin + (gx - b["min_x"]) * sx))), max(0, min(ch - 1, int(margin + (gy - b["min_y"]) * sy))))
 
         draw_world_grid(canvas, b, margin, to_px)
-        draw_world_zones_and_transitions(canvas, telemetry["zones"], telemetry["transitions"], to_px)
+        draw_world_zones_and_transitions(canvas, telemetry["zones"], telemetry["transitions"], to_px, tripwires=telemetry["tripwires"])
         draw_world_cameras_and_entities(canvas, telemetry["cameras"], telemetry["entities"], to_px)
         return canvas

@@ -10,8 +10,49 @@
   let _active = false;
   let _bound = false;
   let _drag = null;
+  let _resizeObserver = null;
 
   const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
+
+  function syncLayerToContainBox() {
+    const layer = el('live-hud-reposition-layer');
+    if (!layer?.style) return null;
+    const wrapper = el('video-wrapper');
+    const img = el('live-stream-img');
+    const pane = el('live-stream-pane');
+    const mw = Number(img?.naturalWidth) || 0, mh = Number(img?.naturalHeight) || 0;
+    const overlay = window.UnifiedCanvasOverlay;
+    if (wrapper && img && mw > 0 && mh > 0 && overlay?.computeContainBox
+        && typeof wrapper.getBoundingClientRect === 'function' && typeof img.getBoundingClientRect === 'function') {
+      const wRect = wrapper.getBoundingClientRect();
+      const eRect = img.getBoundingClientRect();
+      if (wRect.width > 0 && wRect.height > 0 && eRect.width > 0 && eRect.height > 0 && (!pane || !pane.hidden)) {
+        const box = overlay.computeContainBox(eRect, wRect, mw, mh);
+        Object.assign(layer.style, {
+          left: `${box.offsetX}px`, top: `${box.offsetY}px`,
+          width: `${box.renderW}px`, height: `${box.renderH}px`,
+          right: 'auto', bottom: 'auto',
+        });
+        return box;
+      }
+    }
+    Object.assign(layer.style, { left: '', top: '', width: '', height: '', right: '', bottom: '' });
+    return null;
+  }
+
+  function applyHandlePosition(handle, pos, layer) {
+    if (!handle?.style || !pos) return;
+    const nx = clamp01(pos.x), ny = clamp01(pos.y);
+    const lw = Number(layer?.clientWidth) || 0, lh = Number(layer?.clientHeight) || 0;
+    const hw = Number(handle.offsetWidth) || 0, hh = Number(handle.offsetHeight) || 0;
+    if (lw > 0 && lh > 0 && hw > 0 && hh > 0) {
+      handle.style.left = `${Math.min(Math.max(4, Math.round(nx * lw)), Math.max(4, lw - hw - 4))}px`;
+      handle.style.top = `${Math.min(Math.max(4, Math.round(ny * lh)), Math.max(4, lh - hh - 4))}px`;
+      return;
+    }
+    handle.style.left = `${Math.round(nx * 1000) / 10}%`;
+    handle.style.top = `${Math.round(ny * 1000) / 10}%`;
+  }
 
   function resolveCameraId() {
     return window.App?.getActiveCameraId?.() || el('active-camera-select')?.value || null;
@@ -70,10 +111,7 @@
       e.stopPropagation?.();
       const pos = clientToNormalized(e.clientX, e.clientY, layer);
       _drag.lastPos = pos;
-      if (handle.style) {
-        handle.style.left = `${Math.round(pos.x * 1000) / 10}%`;
-        handle.style.top = `${Math.round(pos.y * 1000) / 10}%`;
-      }
+      applyHandlePosition(handle, pos, layer);
       hideTrackTooltip();
     });
 
@@ -107,6 +145,7 @@
   function renderHandles() {
     const layer = el('live-hud-reposition-layer');
     if (!layer || !_active) return;
+    syncLayerToContainBox();
     const camId = resolveCameraId();
     const hubs = window.HudHubManager?.getHubs?.(camId) || {
       canvas_hub: { id: 'canvas_hub', label: 'Canvas HUB', x: 0.02, y: 0.02, anchor: 'top-left', visible: true },
@@ -118,14 +157,16 @@
       if (hub.visible === false) handle.classList?.add?.('is-hidden-hub');
       handle.setAttribute?.('data-hub-id', hub.id);
       if (handle.dataset) handle.dataset.hubId = hub.id;
-      if (handle.style) {
-        handle.style.left = `${Math.round(clamp01(hub.x) * 1000) / 10}%`;
-        handle.style.top = `${Math.round(clamp01(hub.y) * 1000) / 10}%`;
-      }
       handle.textContent = `✥ ${hub.label || hub.id} (${Math.round(hub.x * 100)}%, ${Math.round(hub.y * 100)}%)`;
       attachHandleDrag(handle, hub, layer);
       layer.appendChild(handle);
+      applyHandlePosition(handle, hub, layer);
     });
+  }
+
+  function refreshOverlayGeometry() {
+    if (!_active || _drag) return;
+    renderHandles();
   }
 
   function setActive(next) {
@@ -143,11 +184,19 @@
     _bound = true;
     el('btn-live-reposition-huds')?.addEventListener?.('click', () => toggle());
     el('active-camera-select')?.addEventListener?.('change', () => { if (_active) renderHandles(); });
-    window.addEventListener?.('hud-hubs-changed', () => { if (_active && !_drag) renderHandles(); });
+    el('live-stream-img')?.addEventListener?.('load', refreshOverlayGeometry);
+    window.addEventListener?.('hud-hubs-changed', refreshOverlayGeometry);
+    window.addEventListener?.('resize', refreshOverlayGeometry);
+    window.addEventListener?.('live-dvr-layout-changed', refreshOverlayGeometry);
+    document.addEventListener?.('fullscreenchange', refreshOverlayGeometry);
+    if (typeof ResizeObserver === 'function') {
+      _resizeObserver = new ResizeObserver(refreshOverlayGeometry);
+      [el('video-wrapper'), el('live-stream-pane')].forEach((n) => { if (n) _resizeObserver.observe(n); });
+    }
     syncButtonAndLayer();
   }
 
-  window.LiveHudReposition = { isActive, setActive, toggle, renderHandles, init };
+  window.LiveHudReposition = { isActive, setActive, toggle, renderHandles, syncLayerToContainBox, init };
 
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

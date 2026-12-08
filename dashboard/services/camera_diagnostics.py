@@ -9,9 +9,10 @@ Provides:
 - Hardware probe and targeted lock release orchestration.
 """
 
-import time
+from contextlib import nullcontext
 import logging
 import threading
+import time
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Optional, Any, Union
 
@@ -214,12 +215,15 @@ def _find_active_pool_snapshot(
     streams = snapshot_pool_streams(pool)
     if not streams:
         return None
+    pool_lock = getattr(pool, "_lock", None)
+    with pool_lock if pool_lock is not None else nullcontext():
+        configs_snap = dict(getattr(pool, "camera_configs", None) or {})
     target_str = str(target_source).strip()
     req_str = str(requested_source).strip() if requested_source is not None else target_str
     for cam_id, stream_mgr in streams.items():
         if not stream_mgr or not stream_mgr.is_running:
             continue
-        cfg = pool.camera_configs.get(cam_id, {})
+        cfg = configs_snap.get(cam_id, {})
         if not _pool_stream_matches(cfg, stream_mgr, target_str, req_str, device_name):
             continue
         resolved_dev = device_name or cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")

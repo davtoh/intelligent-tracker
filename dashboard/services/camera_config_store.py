@@ -141,7 +141,7 @@ class CameraConfigStore:
             "classes": classes, "tracked_categories": tracked_categories,
             "details": details or {}, "device_name": resolved_device_name, "created_at": time.time(),
         }
-        for key in ("agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold"):
+        for key in ("agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold", "overlays", "hubs"):
             if extra_fields.get(key) is not None:
                 entry[key] = extra_fields[key]
         with self._lock:

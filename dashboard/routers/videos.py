@@ -23,9 +23,11 @@ from dashboard.dependencies import (
     get_db,
 )
 from dashboard.routers.video_jobs import router as video_jobs_router
+from dashboard.routers.video_scenarios import router as video_scenarios_router
 from dashboard.schemas import VideoAddAsCameraRequest
 from dashboard.services.video_jobs_service import get_video_job_manager
 from dashboard.services.video_library_metadata import (
+    build_video_metadata_index,
     build_video_run_index,
     enrich_video_entry,
 )
@@ -37,8 +39,9 @@ from intelligent_tracker.video.recording_epoch import parse_recording_filename_e
 logger = logging.getLogger("intelligent_tracker.dashboard.routers.videos")
 
 router = APIRouter(tags=["Videos & Scrubber"])
-# Compose async jobs router (transcoding, analytics, job progress polling, cancellation)
+# Compose async jobs and video-scoped scenario/metadata routers
 router.include_router(video_jobs_router)
+router.include_router(video_scenarios_router)
 
 def _handle_auto_transcode(dest_path: str, safe_name: str) -> tuple[str, str, dict]:
     """Transcode uploaded video to H.264 if not web compatible."""
@@ -89,6 +92,11 @@ async def list_videos(db: Optional[TrackerDB] = Depends(get_db)):
         if db is not None and hasattr(db, "list_video_runs")
         else {}
     )
+    meta_index = (
+        await asyncio.to_thread(build_video_metadata_index, db)
+        if db is not None and hasattr(db, "list_video_metadata")
+        else {}
+    )
     files = []
     if os.path.exists(VIDEOS_DIR):
         for f in sorted(os.listdir(VIDEOS_DIR)):
@@ -96,9 +104,9 @@ async def list_videos(db: Optional[TrackerDB] = Depends(get_db)):
             if lower_name.endswith((".mp4", ".avi", ".mkv", ".mov")) and not lower_name.endswith(".part.mp4"):
                 full = os.path.join(VIDEOS_DIR, f)
                 probe = await asyncio.to_thread(VideoTranscodeService.probe_video, full)
-                files.append(enrich_video_entry(_build_video_file_entry(full, f, probe), run_index))
+                files.append(enrich_video_entry(_build_video_file_entry(full, f, probe), run_index, meta_index))
     from dashboard.services.recording_dvr_bridge import active_dvr_video_entries
-    active_entries = [enrich_video_entry(item, run_index) for item in active_dvr_video_entries()]
+    active_entries = [enrich_video_entry(item, run_index, meta_index) for item in active_dvr_video_entries()]
     if active_entries:
         active_names = {item["filename"] for item in active_entries}
         files = [item for item in files if item["filename"] not in active_names]

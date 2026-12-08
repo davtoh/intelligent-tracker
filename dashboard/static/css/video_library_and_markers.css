@@ -69,9 +69,18 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 100%;
 }
 
 .video-meta-badge {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
   font-size: 0.68rem;
   padding: 1px 6px;
   border-radius: 999px;

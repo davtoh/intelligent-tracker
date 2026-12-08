@@ -120,6 +120,33 @@
     drawerBadge.style.display = activeCount > 0 ? 'inline-block' : 'none';
   }
 
+  const RECORDING_LOCK_TOOLTIP = 'Disabled while live DVR recording is active';
+
+  function isRecordingFile(filename) {
+    if (!filename) return false;
+    return Boolean(
+      window.VideoLibraryFilters?.resolveFileMetadata?.(filename)?.is_recording
+      || window.VideoLibrary?.getVideoMeta?.(filename)?.is_recording
+      || window.DvrLibraryBridge?.isActiveRecordingFile?.(filename)
+    );
+  }
+
+  function syncRecordingActionGuards(filename, hasActiveJob) {
+    const recActive = Boolean(filename && isRecordingFile(filename));
+    const btnAnalyze = document.getElementById('btn-video-analyze');
+    const btnAdd = document.getElementById('btn-video-add-camera') || document.getElementById('btn-add-as-camera');
+    if (btnAnalyze && recActive) {
+      btnAnalyze.disabled = true;
+      btnAnalyze.title = RECORDING_LOCK_TOOLTIP;
+    } else if (btnAnalyze && !hasActiveJob) {
+      btnAnalyze.title = '';
+    }
+    if (btnAdd) {
+      btnAdd.disabled = recActive;
+      btnAdd.title = recActive ? RECORDING_LOCK_TOOLTIP : '';
+    }
+  }
+
   function syncActiveJobUI(client, filename) {
     const banner = document.getElementById('scrubber-active-job-banner');
     const badge = document.getElementById('scrubber-header-job-badge');
@@ -145,16 +172,24 @@
         btnAnalyze.textContent = activeJob.job_type === 'analytics'
           ? '⏳ Indexing Active (Click to Manage)' : '⚡ Run Batch Analytics (Transcode Active)';
       }
+      syncRecordingActionGuards(filename, true);
       return;
     }
     if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
     if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
     if (btnAnalyze) { btnAnalyze.disabled = false; btnAnalyze.textContent = '⚡ Run Batch Analytics'; }
+    syncRecordingActionGuards(filename, false);
   }
 
   function updateSidebarCards(client) {
     document.querySelectorAll('.video-file-card').forEach((card) => {
       const fn = card.getAttribute('data-file');
+      const delBtn = card.querySelector('.btn-del-video');
+      if (delBtn && fn) {
+        const recActive = isRecordingFile(fn);
+        delBtn.disabled = recActive;
+        if (recActive) delBtn.title = RECORDING_LOCK_TOOLTIP;
+      }
       const job = fn ? client.getActiveJob(fn) : null;
       let pill = card.querySelector('.video-file-card-job-pill');
       if (job) {

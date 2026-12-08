@@ -23,6 +23,7 @@ from intelligent_tracker.matching._gallery_matching import (
     match_persistent_gallery,
     resolve_entity_avatars,
 )
+from intelligent_tracker.matching._reid_cadence import ReidCadencePolicy, should_skip_by_cadence
 
 logger = logging.getLogger(__name__)
 _COASTING_STATES = frozenset({"coasting", "occluded", "predicting"})
@@ -49,9 +50,11 @@ def _should_skip_track_reid(matcher: "GalleryMatcher", track: Track, now: float)
         (track.hits < matcher.min_track_hits and getattr(track, "state", "") != "confirmed")
         or track.bbox[2] <= 4 or track.bbox[3] <= 4 or matcher.extractor is None
     )
-    if unready and locked is not None:
-        matcher.hysteresis.apply_to_track(track, locked)
-    return unready
+    if unready:
+        if locked is not None:
+            matcher.hysteresis.apply_to_track(track, locked)
+        return True
+    return should_skip_by_cadence(matcher, track, locked, now)
 
 
 def _recompute_mismatched_signatures(db: Any, extractor: Any, expected_dim: int) -> None:
@@ -145,6 +148,10 @@ class GalleryMatcher:
         self._track_features = self._feature_buffer.track_features
         self._last_sighting_time = self._feature_buffer.last_sighting_time
         self._identified_tracks = self._feature_buffer.identified_tracks
+        self._cadence = ReidCadencePolicy(
+            locked_interval_s=float(kwargs.get("reid_locked_interval_s", 0.0)),
+            unmatched_interval_s=float(kwargs.get("reid_unmatched_interval_s", 0.0)),
+        )
         self.gallery_matrix = np.empty((0, 0), dtype=np.float32)
         self.gallery_entity_ids: List[int] = []
         self.gallery_names: List[str] = []
@@ -160,6 +167,7 @@ class GalleryMatcher:
 
     def reload_gallery(self):
         """Reload and vectorize all enrolled active signatures from SQLite database."""
+        self._cadence.reset()
         if self.db is None:
             self.gallery_matrix = np.empty((0, 0), dtype=np.float32)
             self.gallery_entity_ids, self.gallery_names, self.gallery_categories = [], [], []
@@ -221,9 +229,11 @@ class GalleryMatcher:
         if self.gallery_size > 0:
             ev = self._match_persistent_gallery(track, query_vec, frame, source, now, zone_id)
             if ev is not None or getattr(track, "entity_id", None) is not None:
+                self._cadence.record_extraction(track.track_id, track.bbox, now, is_locked=(self.hysteresis.get_locked(track.track_id) is not None))
                 return ev
         if self.auto_session_gallery and getattr(track, "entity_name", None) is None:
             self._match_session_track(track, feat, query_vec, source, zone_id, now)
+        self._cadence.record_extraction(track.track_id, track.bbox, now, is_locked=(self.hysteresis.get_locked(track.track_id) is not None))
         return None
 
     def _match_session_track(
@@ -261,6 +271,7 @@ class GalleryMatcher:
         active_tids = set(tracks.keys())
         self._feature_buffer.prune_stale(active_tids, now)
         self.hysteresis.prune_stale(active_tids, now)
+        self._cadence.prune_stale(active_tids)
         self._session_manager.update_exit_telemetry(tracks)
         check_track_occlusions(tracks, timestamp=now)
 

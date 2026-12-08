@@ -23,10 +23,19 @@ def build_multiview_telemetry(cam_id: str, mgr: Any, seq: int = 0) -> dict[str, 
     if not isinstance(telemetry, dict):
         telemetry = {}
     tier = str(telemetry.get("priority_tier", "P2"))
-    is_hib = bool(getattr(mgr, "is_hibernating", False))
+    is_hib = (
+        bool(getattr(mgr, "is_hibernating", False))
+        or str(telemetry.get("status", "")).lower() == "hibernating"
+    )
     armed = bool(telemetry.get("armed", getattr(mgr, "is_armed", False)))
     is_armed = bool(telemetry.get("is_armed", armed))
-    ai_active = (not is_hib) and tier not in ("PAUSED", "CAPTURE_ONLY", "IDLE")
+    raw_target_fps = telemetry.get("target_fps")
+    if raw_target_fps is not None:
+        target_fps = float(raw_target_fps or 0.0)
+        ai_active = (not is_hib) and tier not in ("PAUSED", "CAPTURE_ONLY", "IDLE") and target_fps > 0.0
+    else:
+        ai_active = (not is_hib) and tier not in ("PAUSED", "CAPTURE_ONLY", "IDLE")
+        target_fps = float(telemetry.get("fps", 0.0) or 0.0) if ai_active else 0.0
     vs = getattr(mgr, "video_source", None)
     default_res = [int(getattr(vs, "width", 640) or 640), int(getattr(vs, "height", 480) or 480)]
     src_res = telemetry.get("source_resolution") or default_res
@@ -37,6 +46,7 @@ def build_multiview_telemetry(cam_id: str, mgr: Any, seq: int = 0) -> dict[str, 
         "seq": int(telemetry.get("frame_seq") or seq or 0),
         "tracks": list(telemetry.get("active_tracks") or []),
         "fps": float(telemetry.get("fps", 0.0) or 0.0),
+        "target_fps": 0.0 if is_hib else target_fps,
         "priority_tier": tier,
         "armed": armed,
         "is_armed": is_armed,
@@ -119,7 +129,7 @@ class MultiviewTelemetrySender:
 
 
 async def _send_frame_without_cancel(session: Any, cam_id: str, seq: int, payload: bytes) -> None:
-    """Send one binary frame without cancelling an in-flight WebSocket write mid-frame."""
+    """Send one binary frame with bounded timeout, cancelling stalled writes cleanly."""
     if session._stopped or session._send_lock is None:
         return
     async with session._send_lock:
@@ -128,6 +138,10 @@ async def _send_frame_without_cancel(session: Any, cam_id: str, seq: int, payloa
             done, _ = await asyncio.wait({task}, timeout=session._limits.send_timeout_s)
             if task not in done:
                 session._slow_skips += 1
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                    await asyncio.wait_for(task, timeout=0.05)
+                return
             await task
             session._last_sent_seq[cam_id] = seq
         except (WebSocketDisconnect, RuntimeError):

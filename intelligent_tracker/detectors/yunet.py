@@ -1,6 +1,7 @@
 """ONNX-based YuNet face detector utilizing OpenCV's cv2.FaceDetectorYN."""
 
 import os
+import threading
 from typing import Optional
 import cv2
 import numpy as np
@@ -31,6 +32,7 @@ class YuNetFaceDetector(BaseDetector):
         self.top_k = int(top_k)
         self._detector = None
         self._fallback = None
+        self._lock = threading.Lock()
 
         resolved = self._resolve_model_path(model_path)
         if resolved and hasattr(cv2, "FaceDetectorYN"):
@@ -97,8 +99,9 @@ class YuNetFaceDetector(BaseDetector):
             h, w = frame.shape[:2]
             if w < 2 or h < 2:
                 return []
-            self._detector.setInputSize((w, h))
-            _ret, faces = self._detector.detect(frame)
+            with self._lock:
+                self._detector.setInputSize((w, h))
+                _ret, faces = self._detector.detect(frame)
             if faces is None or len(faces) == 0:
                 return []
             return self._parse_face_detections(faces, w, h)

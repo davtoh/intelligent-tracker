@@ -20,21 +20,21 @@
 
   const clamp01 = (v, fb) => { const n = Number(v); return Number.isFinite(n) ? Number(Math.min(1, Math.max(0, n)).toFixed(4)) : fb; };
   const camKey = (id) => String(id || 'default');
-  const cloneMap = (hubs) => Object.fromEntries(Object.entries(hubs).map(([k, v]) => [k, { ...v }]));
+  const cloneMap = (hubs) => Object.fromEntries(Object.entries(hubs).map(([k, v]) => [k, { ...v, ...(v?.style ? { style: { ...v.style } } : {}) }]));
   const cloneDefaultHubs = () => cloneMap(DEFAULT_HUBS);
 
   function normalizeHub(id, raw, fallback) {
     const base = fallback || DEFAULT_HUBS[id] || { id, kind: 'custom', label: id, display_type: 'label', x: 0.04, y: 0.16, anchor: 'top-left', visible: true };
     const src = raw && typeof raw === 'object' ? raw : {};
+    const style = window.HubStyleHelper?.normalizeStyle ? window.HubStyleHelper.normalizeStyle(src.style, base.style) : (src.style || base.style || null);
     return {
-      id,
-      kind: DEFAULT_HUBS[id] ? id : 'custom',
+      id, kind: DEFAULT_HUBS[id] ? id : 'custom',
       label: String(src.label ?? base.label ?? id).slice(0, 80),
       display_type: DISPLAY_TYPES.includes(src.display_type) ? src.display_type : base.display_type,
-      x: clamp01(src.x, base.x),
-      y: clamp01(src.y, base.y),
+      x: clamp01(src.x, base.x), y: clamp01(src.y, base.y),
       anchor: String(src.anchor || base.anchor || 'top-left'),
       visible: src.visible !== undefined ? Boolean(src.visible) : base.visible !== false,
+      ...(style ? { style } : {}),
     };
   }
 
@@ -80,28 +80,25 @@
     const sel = typeof document !== 'undefined' ? document.getElementById('studio-camera-select') : null;
     return sel?.value || window.App?.getActiveCameraId?.() || document.getElementById('active-camera-select')?.value || null;
   }
+  const isLiveCam = (k) => { const c = window.App?.getActiveCameraId?.() || (typeof document !== 'undefined' ? document.getElementById('active-camera-select')?.value : null); return !c || c === k; };
+  const isStudioCam = (k) => { const s = typeof document !== 'undefined' ? document.getElementById('studio-camera-select')?.value : null; return !s || s === k; };
 
   const getHubs = (cameraId) => cloneMap(loadStore(cameraId));
   const getHub = (cameraId, hubId) => { const h = loadStore(cameraId)[hubId]; return h ? { ...h } : null; };
   const isHubVisible = (cameraId, hubId) => { const h = loadStore(cameraId)[hubId]; return h ? h.visible !== false : true; };
 
   function setHubs(cameraId, incoming, options = {}) {
-    const key = camKey(cameraId);
-    const hubs = loadStore(key);
+    const key = camKey(cameraId), hubs = loadStore(key);
     if (incoming && typeof incoming === 'object') {
       Object.entries(incoming).forEach(([id, entry]) => {
         if (entry === null && id.startsWith('custom_')) { delete hubs[id]; return; }
-        if (entry && typeof entry === 'object' && (DEFAULT_HUBS[id] || id.startsWith('custom_'))) {
-          hubs[id] = normalizeHub(id, entry, hubs[id]);
-        }
+        if (entry && typeof entry === 'object' && (DEFAULT_HUBS[id] || id.startsWith('custom_'))) hubs[id] = normalizeHub(id, entry, hubs[id]);
       });
     }
     saveLocal(key, hubs);
-    if (hubs.canvas_hub) {
-      window.CanvasHudOverlay?.setHudPosition?.(key, { x: hubs.canvas_hub.x, y: hubs.canvas_hub.y, anchor: hubs.canvas_hub.anchor });
-    }
-    syncDomHubs(key);
-    if (options.refreshPills !== false) renderStudioHubPills(key);
+    if (hubs.canvas_hub) window.CanvasHudOverlay?.setHudPosition?.(key, { x: hubs.canvas_hub.x, y: hubs.canvas_hub.y, anchor: hubs.canvas_hub.anchor });
+    if (options.syncDom !== false && isLiveCam(key)) syncDomHubs(key);
+    if (options.refreshPills !== false && isStudioCam(key)) renderStudioHubPills(key);
     if (options.emit !== false) emitChanged(key, hubs);
     return cloneMap(hubs);
   }
@@ -110,19 +107,22 @@
     if (!cameraId || typeof fetch !== 'function') return;
     try {
       await fetch(`/api/cameras/${encodeURIComponent(cameraId)}/overlays`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...extra, hubs: hubsPatch }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...extra, hubs: hubsPatch }),
       });
     } catch (err) { console.warn('Failed to persist HUB overlays:', err); }
   }
 
   function commitAndSync(key, hubs, redraw = true) {
     saveLocal(key, hubs);
-    syncDomHubs(key);
-    renderStudioHubPills(key);
+    if (isLiveCam(key)) syncDomHubs(key);
+    if (isStudioCam(key)) renderStudioHubPills(key);
     emitChanged(key, hubs);
-    if (redraw) { window.Studio?.drawOverlay?.(); window.InteractiveCanvas?.resize?.(); }
+    if (redraw) {
+      window.Studio?.drawOverlay?.();
+      if (window.InteractiveCanvas?.syncSize && typeof document !== 'undefined') {
+        window.InteractiveCanvas.syncSize(document.getElementById('live-stream-img'), document.getElementById('interactive-canvas'));
+      } else { window.InteractiveCanvas?.resize?.(); }
+    }
   }
 
   async function saveHubPosition(cameraId, hubId, pos) {
@@ -156,8 +156,9 @@
     const key = camKey(cameraId);
     const hubs = loadStore(key);
     const rawId = String(spec.id || '').trim();
-    const id = rawId.startsWith('custom_') ? rawId : `custom_${Date.now()}`;
-    const updated = normalizeHub(id, { ...spec, id, kind: 'custom' }, hubs[id]);
+    const isBuiltin = Boolean(DEFAULT_HUBS[rawId]);
+    const id = isBuiltin || rawId.startsWith('custom_') ? rawId : `custom_${Date.now()}`;
+    const updated = normalizeHub(id, { ...spec, id, kind: isBuiltin ? id : 'custom' }, hubs[id]);
     hubs[id] = updated;
     commitAndSync(key, hubs);
     await persistPatch(cameraId, { [id]: updated });
@@ -180,19 +181,19 @@
     const font = dtype === 'title' ? 'bold 13px Inter, sans-serif' : (dtype === 'tag' ? 'bold 10px Inter, sans-serif' : '600 11px Inter, sans-serif');
     const padX = dtype === 'title' ? 12 : (dtype === 'tag' ? 9 : 10);
     const cardH = dtype === 'title' ? 30 : (dtype === 'tag' ? 22 : 26);
-    const cardW = Math.min(renderW - 12, Math.max(72, Math.round(text.length * (dtype === 'title' ? 7.6 : 6.6)) + padX * 2));
-    const px = Math.min(Math.max(4, Math.round(hub.x * renderW)), Math.max(4, renderW - cardW - 4));
-    const py = Math.min(Math.max(4, Math.round(hub.y * renderH)), Math.max(4, renderH - cardH - 4));
+    const rawW = Math.min(renderW - 12, Math.max(72, Math.round(text.length * (dtype === 'title' ? 7.6 : 6.6)) + padX * 2));
+    const rect = window.CanvasHudOverlay?.resolveHudCardRect?.(hub, rawW, cardH, renderW, renderH);
+    const px = rect ? rect.x : Math.round(4 + clamp01(hub.x, 0.04) * Math.max(0, renderW - rawW - 8));
+    const py = rect ? rect.y : Math.round(4 + clamp01(hub.y, 0.16) * Math.max(0, renderH - cardH - 8));
+    const cardW = rect ? rect.width : rawW;
 
+    const strokeDef = dtype === 'title' ? 'rgba(56, 189, 248, 0.75)' : (dtype === 'tag' ? 'rgba(34, 211, 238, 0.8)' : 'rgba(148, 163, 184, 0.55)');
+    const colors = window.HubStyleHelper?.resolveRenderColors?.(hub, { bg_color: dtype === 'tag' ? '#06b6d4' : '#0f172a', bg_opacity: dtype === 'tag' ? 0.24 : 0.82, text_color: dtype === 'tag' ? '#cffafe' : '#f8fafc', stroke_color: strokeDef })
+      || { fillStyle: dtype === 'tag' ? 'rgba(6, 182, 212, 0.24)' : 'rgba(15, 23, 42, 0.82)', strokeStyle: strokeDef, textColor: dtype === 'tag' ? '#cffafe' : '#f8fafc' };
     ctx.save();
-    ctx.fillStyle = dtype === 'tag' ? 'rgba(6, 182, 212, 0.24)' : 'rgba(15, 23, 42, 0.82)';
-    ctx.strokeStyle = dtype === 'title' ? 'rgba(56, 189, 248, 0.75)' : (dtype === 'tag' ? 'rgba(34, 211, 238, 0.8)' : 'rgba(148, 163, 184, 0.55)');
-    ctx.lineWidth = dtype === 'title' ? 1.5 : 1;
-    ctx.fillRect(px, py, cardW, cardH);
-    ctx.strokeRect(px, py, cardW, cardH);
-    ctx.fillStyle = dtype === 'tag' ? '#cffafe' : '#f8fafc';
-    ctx.font = font;
-    ctx.textBaseline = 'top';
+    ctx.fillStyle = colors.fillStyle; ctx.strokeStyle = colors.strokeStyle; ctx.lineWidth = dtype === 'title' ? 1.5 : 1;
+    ctx.fillRect(px, py, cardW, cardH); ctx.strokeRect(px, py, cardW, cardH);
+    ctx.fillStyle = colors.textColor; ctx.font = font; ctx.textBaseline = 'top';
     ctx.fillText(text, px + padX, py + Math.round((cardH - 12) / 2));
     ctx.restore();
     return { id: hub.id, x: px, y: py, width: cardW, height: cardH };
@@ -211,30 +212,37 @@
     return drawn;
   }
 
+  const clearDomPos = (n) => { if (n?.style) Object.assign(n.style, { left: '', top: '', right: '', bottom: '' }); };
+
   function applyNormalizedDomPosition(node, hub) {
     if (!node?.style || !hub) return;
-    node.style.left = `${Math.round(clamp01(hub.x, 0.72) * 1000) / 10}%`;
-    node.style.top = `${Math.round(clamp01(hub.y, 0.68) * 1000) / 10}%`;
-    node.style.right = 'auto';
-    node.style.bottom = 'auto';
+    const nx = clamp01(hub.x, 0.72), ny = clamp01(hub.y, 0.68);
+    const parent = node.parentElement || (typeof document !== 'undefined' ? document.getElementById('video-wrapper') : null);
+    const cw = Number(parent?.clientWidth) || 0, ch = Number(parent?.clientHeight) || 0;
+    const nw = Number(node.offsetWidth) || 0, nh = Number(node.offsetHeight) || 0;
+    if (cw > 0 && ch > 0 && nw > 0 && nh > 0) {
+      const left = Math.min(Math.max(4, Math.round(nx * cw)), Math.max(4, cw - nw - 4));
+      const top = Math.min(Math.max(4, Math.round(ny * ch)), Math.max(4, ch - nh - 4));
+      Object.assign(node.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto' });
+      return;
+    }
+    Object.assign(node.style, { left: `${Math.round(nx * 1000) / 10}%`, top: `${Math.round(ny * 1000) / 10}%`, right: 'auto', bottom: 'auto' });
   }
 
   function syncDomHubs(cameraId) {
     if (typeof document === 'undefined') return;
-    const hubs = loadStore(cameraId);
+    const hubs = loadStore(cameraId || resolveStudioCamera());
     const bevPip = document.getElementById('live-bev-pip-canvas');
-    if (bevPip && hubs.bev_hub) {
-      applyNormalizedDomPosition(bevPip, hubs.bev_hub);
-      if (hubs.bev_hub.visible === false) bevPip.hidden = true;
+    if (bevPip && hubs.bev_hub) applyNormalizedDomPosition(bevPip, hubs.bev_hub);
+    const [livePane, dvrPane, wrapper] = ['live-stream-pane', 'live-dvr-pane', 'video-wrapper'].map((id) => document.getElementById(id));
+    if (wrapper?.getAttribute?.('data-dvr-layout') !== 'pip' || !hubs.preview_hub) {
+      clearDomPos(livePane); clearDomPos(dvrPane); return;
     }
-    const wrapper = document.getElementById('video-wrapper');
-    if (wrapper?.getAttribute?.('data-dvr-layout') === 'pip' && hubs.preview_hub) {
-      const primary = wrapper.getAttribute('data-dvr-primary') || 'dvr';
-      const secPane = document.getElementById(primary === 'live' ? 'live-dvr-pane' : 'live-stream-pane');
-      if (secPane) {
-        applyNormalizedDomPosition(secPane, hubs.preview_hub);
-        if (hubs.preview_hub.visible === false) secPane.hidden = true;
-      }
+    const [priPane, secPane] = (wrapper.getAttribute('data-dvr-primary') || 'dvr') === 'live' ? [livePane, dvrPane] : [dvrPane, livePane];
+    clearDomPos(priPane);
+    if (secPane) {
+      applyNormalizedDomPosition(secPane, hubs.preview_hub);
+      secPane.hidden = wrapper.getAttribute('data-dvr-preview-hidden') === 'true';
     }
   }
 
@@ -243,37 +251,29 @@
     const bar = document.getElementById('studio-overlay-control-bar');
     if (!bar) return;
     const camId = cameraId || resolveStudioCamera() || 'default';
+    if (cameraId && !isStudioCam(camId)) return;
     const hubs = loadStore(camId);
     let group = bar.querySelector?.('.studio-hub-pills-group');
     if (!group) {
       group = document.createElement('div');
       group.className = 'studio-hub-pills-group';
-      group.setAttribute?.('role', 'group');
-      group.setAttribute?.('aria-label', 'HUB overlay visibility toggles');
+      group.setAttribute?.('role', 'group'); group.setAttribute?.('aria-label', 'HUB overlay visibility toggles');
       bar.appendChild(group);
     }
     group.innerHTML = '';
     Object.values(hubs).forEach((hub) => {
       const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'overlay-feature-pill';
-      btn.setAttribute?.('data-hub-id', hub.id);
-      if (btn.dataset) btn.dataset.hubId = hub.id;
+      btn.type = 'button'; btn.className = 'overlay-feature-pill';
+      btn.setAttribute?.('data-hub-id', hub.id); if (btn.dataset) btn.dataset.hubId = hub.id;
       btn.setAttribute?.('aria-pressed', hub.visible !== false ? 'true' : 'false');
-      btn.title = `Toggle ${hub.label || hub.id} visibility`;
-      btn.textContent = hub.label || hub.id;
+      btn.title = `Toggle ${hub.label || hub.id} visibility`; btn.textContent = hub.label || hub.id;
       btn.addEventListener?.('click', () => setHubVisibility(camId, hub.id, !isHubVisible(camId, hub.id)));
       group.appendChild(btn);
-      if (hub.kind === 'custom') {
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = 'overlay-feature-pill hub-pill-edit';
-        editBtn.setAttribute?.('data-hub-edit-id', hub.id);
-        editBtn.title = `Edit ${hub.label || hub.id}`;
-        editBtn.textContent = '✎';
-        editBtn.addEventListener?.('click', () => openCustomHubPopover(camId, hub.id));
-        group.appendChild(editBtn);
-      }
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button'; editBtn.className = 'overlay-feature-pill hub-pill-edit';
+      editBtn.setAttribute?.('data-hub-edit-id', hub.id); editBtn.title = `Edit ${hub.label || hub.id}`; editBtn.textContent = '✎';
+      editBtn.addEventListener?.('click', () => openCustomHubPopover(camId, hub.id));
+      group.appendChild(editBtn);
     });
   }
 
@@ -282,25 +282,18 @@
     if (!pop) return;
     const existing = hubId ? getHub(cameraId || resolveStudioCamera(), hubId) : null;
     const setVal = (id, v) => { const n = document.getElementById(id); if (n) n.value = v; };
-    setVal('studio-custom-hub-id', existing?.id || '');
-    setVal('studio-custom-hub-label', existing?.label || '');
+    setVal('studio-custom-hub-id', existing?.id || ''); setVal('studio-custom-hub-label', existing?.label || '');
     setVal('studio-custom-hub-type', existing?.display_type || 'label');
     const vis = document.getElementById('studio-custom-hub-visible');
     if (vis) vis.checked = existing ? existing.visible !== false : true;
     const delBtn = document.getElementById('btn-studio-custom-hub-delete');
-    if (delBtn) delBtn.hidden = !existing;
+    if (delBtn) delBtn.hidden = !existing || existing.kind !== 'custom';
+    window.HubStyleHelper?.populatePopoverStyle?.(existing);
     pop.hidden = false;
   }
 
-  function closeCustomHubPopover() {
-    const pop = document.getElementById('studio-custom-hub-popover');
-    if (pop) pop.hidden = true;
-  }
-
-  function activateStudioHubPlacement(hubId) {
-    window.StudioHudTool?.setActiveHub?.(hubId);
-    window.Studio?.setMode?.('place_hud');
-  }
+  const closeCustomHubPopover = () => { const p = document.getElementById('studio-custom-hub-popover'); if (p) p.hidden = true; };
+  const activateStudioHubPlacement = (hubId) => { window.StudioHudTool?.setActiveHub?.(hubId); window.Studio?.setMode?.('place_hud'); };
 
   function bindStudioControls() {
     if (_controlsBound || typeof document === 'undefined') return;
@@ -314,21 +307,23 @@
       const camId = resolveStudioCamera();
       const label = (document.getElementById('studio-custom-hub-label')?.value || '').trim();
       if (!label) return;
+      const existingId = document.getElementById('studio-custom-hub-id')?.value || '';
       const saved = await upsertCustomHub(camId, {
-        id: document.getElementById('studio-custom-hub-id')?.value || '',
-        label,
+        id: existingId, label,
         display_type: document.getElementById('studio-custom-hub-type')?.value || 'label',
         visible: Boolean(document.getElementById('studio-custom-hub-visible')?.checked ?? true),
+        style: window.HubStyleHelper?.readPopoverStyle?.() || undefined,
       });
       closeCustomHubPopover();
-      activateStudioHubPlacement(saved.id);
+      if (!existingId) activateStudioHubPlacement(saved.id);
     });
+    window.HubStyleHelper?.bindPopoverStyleControls?.();
     document.getElementById('btn-studio-custom-hub-delete')?.addEventListener('click', async () => {
       const id = document.getElementById('studio-custom-hub-id')?.value || '';
       if (id) await deleteCustomHub(resolveStudioCamera(), id);
       closeCustomHubPopover();
     });
-    document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { if (e.target?.value) renderStudioHubPills(e.target.value); });
+    document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { if (e.target?.value && !window.Studio?.getState?.()?.isVideo) renderStudioHubPills(e.target.value); });
     renderStudioHubPills(resolveStudioCamera());
   }
 

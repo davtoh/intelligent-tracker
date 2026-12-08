@@ -44,17 +44,11 @@ def _fetch_row_and_check_rename(
 
 
 def update_spatial_zone_sync(
-    db: Any,
-    camera_id: str,
-    zone_id: str,
-    *,
-    name: str | None = None,
+    db: Any, camera_id: str, zone_id: str, *, name: str | None = None,
     polygon: list[list[float]] | list[tuple[float, float]] | None = None,
-    category_filter: str | None = None,
-    dwell_threshold: float | None = None,
-    capacity_limit: int | None = None,
-    capacity_limit_set: bool = False,
-    color: list[int] | tuple[int, ...] | str | None = None,
+    category_filter: str | None = None, dwell_threshold: float | None = None,
+    capacity_limit: int | None = None, capacity_limit_set: bool = False,
+    color: list[int] | tuple[int, ...] | str | None = None, active: bool | None = None,
 ) -> dict[str, Any]:
     """Atomically update an existing spatial_zones row without touching historical tables."""
     now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
@@ -68,13 +62,16 @@ def update_spatial_zone_sync(
             dwell = float(dwell_threshold) if dwell_threshold is not None else float(row["dwell_threshold"])
             cap = capacity_limit if capacity_limit_set else row["capacity_limit"]
             col_str = _serialize_color(color, row["color"])
+            existing_active = row["active"] if "active" in row.keys() and row["active"] is not None else 1
+            active_val = bool(active) if active is not None else bool(existing_active)
             cur.execute(
                 "UPDATE spatial_zones SET name = ?, polygon_json = ?, category_filter = ?, "
-                "dwell_threshold = ?, capacity_limit = ?, color = ?, updated_at = ? WHERE camera_id = ? AND name = ?",
-                (new_name, poly_json, cat, dwell, cap, col_str, now, camera_id, zone_id),
+                "dwell_threshold = ?, capacity_limit = ?, color = ?, active = ?, updated_at = ? "
+                "WHERE camera_id = ? AND name = ?",
+                (new_name, poly_json, cat, dwell, cap, col_str, 1 if active_val else 0, now, camera_id, zone_id),
             )
             conn.commit()
-            return {"camera_id": camera_id, "name": new_name, "polygon": json.loads(poly_json), "category_filter": cat, "dwell_threshold": dwell, "capacity_limit": cap}
+            return {"camera_id": camera_id, "name": new_name, "polygon": json.loads(poly_json), "category_filter": cat, "dwell_threshold": dwell, "capacity_limit": cap, "active": active_val}
         except Exception:
             conn.rollback()
             raise
@@ -91,6 +88,7 @@ def update_spatial_tripwire_sync(
     line_segment: list[list[float]] | list[tuple[float, float]] | None = None,
     bidirectional: bool | None = None,
     color: list[int] | tuple[int, ...] | str | None = None,
+    active: bool | None = None,
 ) -> dict[str, Any]:
     """Atomically update an existing spatial_tripwires row without touching historical tables."""
     now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
@@ -102,13 +100,15 @@ def update_spatial_tripwire_sync(
             line_json = json.dumps(line_segment) if line_segment is not None else row["line_segment_json"]
             bidir = bool(bidirectional) if bidirectional is not None else bool(row["bidirectional"])
             col_str = _serialize_color(color, row["color"])
+            existing_active = row["active"] if "active" in row.keys() and row["active"] is not None else 1
+            active_val = bool(active) if active is not None else bool(existing_active)
             cur.execute(
                 "UPDATE spatial_tripwires SET name = ?, line_segment_json = ?, bidirectional = ?, "
-                "color = ?, updated_at = ? WHERE camera_id = ? AND name = ?",
-                (new_name, line_json, 1 if bidir else 0, col_str, now, camera_id, tripwire_id),
+                "color = ?, active = ?, updated_at = ? WHERE camera_id = ? AND name = ?",
+                (new_name, line_json, 1 if bidir else 0, col_str, 1 if active_val else 0, now, camera_id, tripwire_id),
             )
             conn.commit()
-            return {"camera_id": camera_id, "name": new_name, "line_segment": json.loads(line_json), "bidirectional": bidir}
+            return {"camera_id": camera_id, "name": new_name, "line_segment": json.loads(line_json), "bidirectional": bidir, "active": active_val}
         except Exception:
             conn.rollback()
             raise

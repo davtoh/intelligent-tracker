@@ -105,12 +105,21 @@ class HardwareWatcher:
         self._next_retry_at = None
 
     def _retry_cameras(self, failing: list[str]) -> list[str]:
+        from intelligent_tracker.camera_probe_guard import _DEFAULT_GUARD
+
+        wedged = _DEFAULT_GUARD.is_wedged()
+        health = CameraHealthManager()
+        retried: list[str] = []
         for camera_id in failing:
+            if wedged and health.get_health(camera_id).error_code == "PROBE_TIMEOUT":
+                logger.debug("Skipping PROBE_TIMEOUT retry for '%s' while CameraProbeGuard is wedged.", camera_id)
+                continue
             try:
                 self._retry_fn(self._pool, camera_id)
+                retried.append(camera_id)
             except Exception as exc:
                 logger.warning("Hardware attach recovery failed for camera '%s': %s", camera_id, exc)
-        return failing
+        return retried
 
     def tick(self) -> list[str]:
         """Run one poll; return camera ids a recovery retry was attempted for."""
@@ -124,17 +133,17 @@ class HardwareWatcher:
         if previous is not None and (current - previous):
             if self._settle_delay_s > 0 and self._stop_event.wait(self._settle_delay_s):
                 return []
-            self._retry_cameras(failing)
+            retried = self._retry_cameras(failing)
             remaining = self._max_attach_retries - 1
             if remaining > 0 and self._failing_camera_ids():
                 self._pending_retries, self._attach_attempt = remaining, 1
                 self._next_retry_at = self._clock() + self._retry_backoff_s
             else:
                 self._reset_retry_state()
-            return failing
+            return retried
 
         if self._pending_retries > 0 and self._next_retry_at is not None and self._clock() >= self._next_retry_at:
-            self._retry_cameras(failing)
+            retried = self._retry_cameras(failing)
             self._pending_retries -= 1
             if self._pending_retries > 0 and self._failing_camera_ids():
                 backoff = self._retry_backoff_s * (2 ** min(self._attach_attempt, 4))
@@ -142,7 +151,7 @@ class HardwareWatcher:
                 self._next_retry_at = self._clock() + backoff
             else:
                 self._reset_retry_state()
-            return failing
+            return retried
         return []
 
     def _run(self) -> None:

@@ -100,9 +100,10 @@ class CaptureLifecycleMixin:
         if not self._running and self._cap is None:
             return
         self.signal_stop()
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=0.6)
-            self._thread = None
+        thread = self._thread
+        if thread and thread.is_alive():
+            thread.join(timeout=0.6)
+        self._thread = None
 
         while not self._queue.empty():
             try:
@@ -111,14 +112,13 @@ class CaptureLifecycleMixin:
                 break
 
         with self._lock:
-            if self._cap is not None:
-                try:
-                    CameraDeviceHandler.safe_release(self._cap, settle_delay=0.0)
-                except Exception as e:
-                    logger.debug("Exception releasing VideoSource cap: %s", e)
-                finally:
-                    self._cap = None
-                    self._is_connected = False
+            cap, self._cap = self._cap, None
+            self._is_connected = False
+        if cap is not None:
+            try:
+                CameraDeviceHandler.safe_release(cap, settle_delay=0.0)
+            except Exception as e:
+                logger.debug("Exception releasing VideoSource cap: %s", e)
         cb = getattr(self, "_atexit_cb", None)
         if cb is not None:
             try:

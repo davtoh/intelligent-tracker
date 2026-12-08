@@ -70,6 +70,56 @@ def finalize_dvr_session(meta: dict[str, Any] | None, dvr_service: Any = None) -
     svc.mark_finalized(str(dvr_id))
 
 
+def _resolve_pool_stream(pool: Any, camera_id: str) -> Any:
+    """Safely look up a StreamManager by camera_id without holding pool._lock afterward."""
+    if pool is None or not camera_id:
+        return None
+    if hasattr(pool, "get_stream"):
+        return pool.get_stream(camera_id)
+    lock = getattr(pool, "_lock", None)
+    streams = getattr(pool, "streams", None)
+    if not isinstance(streams, dict):
+        return None
+    if lock is not None:
+        with lock:
+            return streams.get(camera_id)
+    return streams.get(camera_id)
+
+
+def is_stream_dvr_owner(stream: Any, dvr_id: str) -> bool:
+    """Return True when stream is actively recording and owns the given dvr_id."""
+    if stream is None or not dvr_id or not bool(getattr(stream, "is_recording", False)):
+        return False
+    status_fn = getattr(stream, "get_recording_status", None)
+    status = status_fn() if callable(status_fn) else None
+    if isinstance(status, dict) and status.get("dvr_id"):
+        return str(status.get("dvr_id")) == str(dvr_id)
+    ctrl = getattr(stream, "_recording_controller", None)
+    meta = getattr(ctrl, "_recording_meta", None) if ctrl is not None else None
+    if isinstance(meta, dict) and meta.get("dvr_id"):
+        return str(meta.get("dvr_id")) == str(dvr_id)
+    return True
+
+
+def stop_or_finalize_dvr_session(dvr_id: str, dvr_svc: Any, pool: Any = None) -> dict[str, Any]:
+    """Stop an owned active recording or finalize an orphan/detached DVR writer outside locks."""
+    svc = dvr_svc if dvr_svc is not None else get_dvr_service()
+    session = svc.get_session_for_finalize(dvr_id) if hasattr(svc, "get_session_for_finalize") else None
+    if session is None:
+        raise LookupError(f"DVR session '{dvr_id}' not found")
+    camera_id = str(session.get("camera_id") or "")
+    stream = _resolve_pool_stream(pool, camera_id)
+    if is_stream_dvr_owner(stream, dvr_id) and callable(getattr(stream, "stop_recording", None)):
+        stream.stop_recording()
+        svc.mark_finalized(dvr_id)
+        return {"success": True, "dvr_id": dvr_id, "camera_id": camera_id, "was_orphan": False, "status": "finalized"}
+    writer = session.get("writer")
+    if writer is not None and callable(getattr(writer, "release", None)):
+        writer.release()
+    svc.mark_finalized(dvr_id)
+    return {"success": True, "dvr_id": dvr_id, "camera_id": camera_id, "was_orphan": True, "status": "finalized"}
+
+
 def active_dvr_video_entries(dvr_service: Any = None) -> list[dict[str, Any]]:
     """Build GET /api/videos entries for currently active rolling DVR recordings."""
     svc = dvr_service if dvr_service is not None else get_dvr_service()
@@ -92,7 +142,7 @@ def active_dvr_video_entries(dvr_service: Any = None) -> list[dict[str, Any]]:
             "converted_filename": None,
             "resolution": "live",
             "duration": float(session.get("duration_s") or 0.0),
-            "fps": 0,
+            "fps": float(session.get("fps") or 0.0),
             "is_recording": True,
             "camera_id": session.get("camera_id"),
             "dvr_id": session.get("dvr_id"),

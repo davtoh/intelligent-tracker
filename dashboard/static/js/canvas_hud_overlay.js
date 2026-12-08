@@ -102,6 +102,18 @@
     return result;
   }
 
+  function resolveHudCardRect(pos, cardW, cardH, renderW, renderH) {
+    const clean = clampHudPosition(pos);
+    const w = Math.max(16, Number(renderW) || 640);
+    const h = Math.max(16, Number(renderH) || 480);
+    const scale = w > 800 ? w / 640 : 1;
+    const cw = Math.min(Math.max(16, w - 8), Math.round((Number(cardW) || 176) * scale));
+    const ch = Math.min(Math.max(16, h - 8), Math.round((Number(cardH) || 42) * scale));
+    const px = Math.min(Math.max(4, Math.round(clean.x * w)), Math.max(4, w - cw - 4));
+    const py = Math.min(Math.max(4, Math.round(clean.y * h)), Math.max(4, h - ch - 4));
+    return { x: px, y: py, width: cw, height: ch, scale, position: clean };
+  }
+
   function drawCanvasHud(ctx, scene = {}) {
     if (!ctx) return null;
     const transform = scene.transform || {};
@@ -116,22 +128,34 @@
     const clock = window.WallClock?.formatClock?.(scene.telemetry?.timestamp) || '';
     const line2 = `Tracks: ${trackCount}${zoneCount ? ` • Zones: ${zoneCount}` : ''}${clock ? ` • ${clock}` : ''}`;
 
-    const cardW = Math.min(renderW - 12, Math.max(176, Math.max(line1.length, line2.length) * 6.8 + 20));
-    const cardH = 42;
-    const px = Math.min(Math.max(4, Math.round(pos.x * renderW)), Math.max(4, renderW - cardW - 4));
-    const py = Math.min(Math.max(4, Math.round(pos.y * renderH)), Math.max(4, renderH - cardH - 4));
+    const rawW = Math.min(renderW - 12, Math.max(176, Math.max(line1.length, line2.length) * 6.8 + 20));
+    const rect = resolveHudCardRect(pos, rawW, 42, renderW, renderH);
+    const { x: px, y: py, width: cardW, height: cardH } = rect;
+    const hub = scene.hub || window.HudHubManager?.getHub?.(scene.cameraId, 'canvas_hub');
+    const colors = window.HubStyleHelper?.resolveRenderColors?.(hub, {
+      bg_color: '#0f172a',
+      bg_opacity: 0.78,
+      text_color: '#f8fafc',
+      sub_text_color: '#94a3b8',
+      stroke_color: 'rgba(56, 189, 248, 0.55)',
+    }) || {
+      fillStyle: 'rgba(15, 23, 42, 0.78)',
+      strokeStyle: 'rgba(56, 189, 248, 0.55)',
+      textColor: '#f8fafc',
+      subTextColor: '#94a3b8',
+    };
 
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.fillStyle = colors.fillStyle;
+    ctx.strokeStyle = colors.strokeStyle;
     ctx.lineWidth = 1;
     ctx.fillRect(px, py, cardW, cardH);
     ctx.strokeRect(px, py, cardW, cardH);
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = colors.textColor;
     ctx.font = 'bold 11px Inter, sans-serif';
     ctx.textBaseline = 'top';
     ctx.fillText(line1, px + 10, py + 7);
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = colors.subTextColor;
     ctx.font = '11px Inter, sans-serif';
     ctx.fillText(line2, px + 10, py + 23);
     ctx.restore();
@@ -144,6 +168,7 @@
     getHudPosition,
     setHudPosition,
     resolveDeclutteredLabels,
+    resolveHudCardRect,
     drawCanvasHud,
   };
 })();

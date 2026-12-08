@@ -141,11 +141,14 @@ def _record_probe_error(
             enabled=enabled, extra={"status": "offline", "error_code": err_code},
         ))
     if err_code == "PROBE_TIMEOUT":
-        capture_runtime_exception(
-            CameraProbeTimeoutError(err_msg),
-            context={"camera_id": camera_id, "source": str(raw_source), "error_code": err_code},
-        )
-        logger.error("Camera stream [%s] '%s' probe timed out — marked offline: %s", camera_id, name, err_msg)
+        is_shutdown = _is_shutting_down() or "cancelled during shutdown" in err_msg.lower()
+        if is_shutdown:
+            logger.debug("Camera stream [%s] '%s' probe cancelled during shutdown.", camera_id, name)
+        else:
+            capture_runtime_exception(
+                CameraProbeTimeoutError(err_msg),
+                context={"camera_id": camera_id, "source": str(raw_source), "error_code": err_code},
+            )
     else:
         logger.warning("Camera stream [%s] '%s' registered offline (%s): %s", camera_id, name, err_code, raw_source)
 
@@ -206,6 +209,8 @@ def bootstrap_camera_stream(
         vs.logical_source, vs.device_name = raw_source, effective_dev_name
     mgr._processing_mode_service, mgr._in_camera_pool = coordinator.processing_mode_service, True
     mgr.is_armed = bool(cfg.get("armed", False))
+    if isinstance(cfg.get("overlays"), dict) and hasattr(mgr, "set_overlays"):
+        mgr.set_overlays(cfg["overlays"])
     with coordinator._lock:
         coordinator.streams[camera_id] = mgr
     if CameraHealthManager().get_health(camera_id).status == "error":
@@ -241,11 +246,33 @@ def register_disabled_world_node(coordinator: Any, camera_id: str, cfg: dict[str
     ))
 
 
+def _is_source_healthy_or_rewinding(stream_mgr: Any) -> bool:
+    """Return True when ``stream_mgr`` is running with a healthy or looping video source."""
+    if stream_mgr is None or not getattr(stream_mgr, "is_running", False):
+        return False
+    vs = getattr(stream_mgr, "video_source", None)
+    if vs is None:
+        return True
+    is_looping_file = bool(getattr(vs, "is_file", False) and getattr(vs, "loop_video", False))
+    if is_looping_file:
+        return True
+    read_guard = getattr(vs, "read_guard", None)
+    guard_healthy = bool(getattr(read_guard, "is_healthy", True)) if read_guard is not None else True
+    return bool(getattr(vs, "is_connected", False)) and guard_healthy
+
+
 def needs_recovery_restart(
-    camera_id: str, cfg: dict[str, Any], source: Any | None, stream_mgr: Any
+    camera_id: str,
+    cfg: dict[str, Any],
+    source: Any | None,
+    stream_mgr: Any,
+    *,
+    armed_only: bool = False,
 ) -> bool:
     """Return True when an enabled camera is errored/offline and should restart on re-save."""
     if not cfg.get("enabled", True):
+        return False
+    if armed_only and _is_source_healthy_or_rewinding(stream_mgr):
         return False
     health_status = CameraHealthManager().get_health(camera_id).status
     stream_inactive = stream_mgr is None or not getattr(stream_mgr, "is_running", False)

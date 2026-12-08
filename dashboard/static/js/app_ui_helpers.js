@@ -158,6 +158,24 @@
     }
   }
 
+  function syncLiveTelemetryDisplays(data, state, totalCrossed, alertBadge) {
+    if (Array.isArray(data.source_resolution) && data.source_resolution.length >= 2) state.sourceRes = data.source_resolution;
+    else if (typeof data.resolution === 'string' && data.resolution.includes('x')) {
+      const [rw, rh] = data.resolution.split('x').map(Number);
+      if (rw > 0 && rh > 0) state.sourceRes = [rw, rh];
+    }
+    if (data.tripwires) window.AnalyticsView?.updateChart(totalCrossed);
+    if (data.zones) window.TelemetryGateway?.renderZones(data.zones);
+    if (data.tripwires) window.TelemetryGateway?.renderTripwires(data.tripwires);
+    const unread = typeof data.unread_alert_count === 'number' ? data.unread_alert_count
+      : (Array.isArray(data.recent_alerts) ? data.recent_alerts.filter((a) => !a?.is_read).length : null);
+    if (unread !== null) {
+      syncAlertBadges(unread);
+      if (alertBadge && !document.getElementById('header-alert-badge')) alertBadge.textContent = String(unread);
+    }
+    if (data.recent_alerts) { window.TelemetryGateway?.renderMiniAlerts(data.recent_alerts); window.ReviewAndRSAC?.checkAlertEvents(data.recent_alerts); }
+  }
+
   window.showToast = showToast;
   window.AppUIHelpers = {
     escapeHtml,
@@ -168,5 +186,6 @@
     bindDrawerActionButtons,
     bindDrawerAndBackup,
     updateWsStatus,
+    syncLiveTelemetryDisplays,
   };
 })();

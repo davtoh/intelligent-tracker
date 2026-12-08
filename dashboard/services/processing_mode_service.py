@@ -20,6 +20,7 @@ VALID_PROCESSING_MODES: tuple[str, ...] = (
     "capture_only",
     "paused",
 )
+_ACTIVE_VISION_TABS: frozenset[str] = frozenset({"live", "studio"})
 
 
 class ProcessingModeService:
@@ -102,7 +103,7 @@ class ProcessingModeService:
             return False
         if not in_camera_pool:
             return True
-        if tab != "live":
+        if tab not in _ACTIVE_VISION_TABS:
             return True
         return bool(focused and camera_id != focused)
 
@@ -116,7 +117,7 @@ class ProcessingModeService:
             return False
         if mode == "full_realtime" or is_armed:
             return True
-        if tab != "live" and not is_recording:
+        if tab not in _ACTIVE_VISION_TABS and not is_recording:
             return False
         if focused and camera_id != focused and not is_recording:
             return False

@@ -68,6 +68,34 @@
             <label class="custom-hub-check">
               <input type="checkbox" id="studio-custom-hub-visible" checked /> Visible
             </label>
+            <div class="hub-style-row">
+              <label class="custom-hub-field">BG
+                <input type="color" id="studio-custom-hub-bg-color" class="hub-color-input" value="#0f172a" title="HUB background color" />
+              </label>
+              <div class="hub-style-swatches" role="group" aria-label="Background color presets">
+                <button type="button" class="hub-swatch-btn" data-style-target="bg_color" data-color="#0f172a" style="background:#0f172a" title="Slate"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="bg_color" data-color="#082f49" style="background:#082f49" title="Cyan Deep"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="bg_color" data-color="#1e1b4b" style="background:#1e1b4b" title="Indigo"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="bg_color" data-color="#14532d" style="background:#14532d" title="Emerald"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="bg_color" data-color="#450a0a" style="background:#450a0a" title="Crimson"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="bg_color" data-color="#18181b" style="background:#18181b" title="Charcoal"></button>
+              </div>
+              <label class="custom-hub-field">Opacity
+                <input type="range" id="studio-custom-hub-bg-opacity" class="hub-opacity-range" min="0" max="1" step="0.05" value="0.8" />
+                <span id="studio-custom-hub-bg-opacity-val" class="hub-opacity-val">80%</span>
+              </label>
+              <label class="custom-hub-field">Text
+                <input type="color" id="studio-custom-hub-text-color" class="hub-color-input" value="#f8fafc" title="HUB text color" />
+              </label>
+              <div class="hub-style-swatches" role="group" aria-label="Text color presets">
+                <button type="button" class="hub-swatch-btn" data-style-target="text_color" data-color="#f8fafc" style="background:#f8fafc" title="White"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="text_color" data-color="#38bdf8" style="background:#38bdf8" title="Sky"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="text_color" data-color="#22d3ee" style="background:#22d3ee" title="Cyan"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="text_color" data-color="#4ade80" style="background:#4ade80" title="Green"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="text_color" data-color="#facc15" style="background:#facc15" title="Amber"></button>
+                <button type="button" class="hub-swatch-btn" data-style-target="text_color" data-color="#f87171" style="background:#f87171" title="Coral"></button>
+              </div>
+            </div>
             <div class="custom-hub-actions">
               <button type="button" class="btn btn-xs btn-primary" id="btn-studio-custom-hub-save">Save &amp; Place</button>
               <button type="button" class="btn btn-xs btn-outline-danger" id="btn-studio-custom-hub-delete" hidden>Delete</button>

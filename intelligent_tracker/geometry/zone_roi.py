@@ -59,11 +59,14 @@ class ZoneROI:
         dwell_threshold=5.0,
         color=(0, 200, 100),
         capacity_limit=None,
+        active: bool = True,
     ):
         self.name = str(name)
         self.dwell_threshold = float(dwell_threshold)
         self.color = color
         self.capacity_limit = int(capacity_limit) if capacity_limit is not None else None
+        self.active = bool(active)
+        self.category_filter: str = ""
         self._threshold_breached = False
 
         # Normalize polygon points to NumPy array of shape (N, 1, 2) int32 for OpenCV
@@ -92,6 +95,11 @@ class ZoneROI:
     def occupancy(self) -> int:
         """Current number of active occupants inside the zone."""
         return len(self.current_occupants)
+
+    def reset_occupancy(self) -> None:
+        """Clear live occupants and breach state without wiping historical totals/events."""
+        self.current_occupants.clear()
+        self._threshold_breached = False
 
     def update(self, tracks, timestamp: Optional[float] = None) -> List[ZoneEvent]:
         """Update zone state with active tracked entities.

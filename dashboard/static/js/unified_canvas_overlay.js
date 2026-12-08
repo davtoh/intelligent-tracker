@@ -155,23 +155,33 @@
     ctx.restore();
   }
 
-  function drawZones(ctx, zones, transform) {
+  function drawZones(ctx, zones, transform, options = {}) {
     if (!ctx || !Array.isArray(zones)) return;
     const { ox, oy, sx, sy } = unpackTransform(transform);
+    const showInactive = Boolean(options?.showInactive);
     zones.forEach((zone) => {
+      const isActive = zone?.active !== false;
+      if (!isActive && !showInactive) return;
       const pts = zone?.polygon || zone?.points;
       if (!Array.isArray(pts) || pts.length < 3) return;
-      const breached = Boolean(zone.is_breached);
+      const breached = isActive && Boolean(zone.is_breached);
       ctx.save();
+      if (!isActive) {
+        ctx.globalAlpha = 0.45;
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6, 4]);
+      }
       ctx.beginPath();
       pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(ox + pt[0] * sx, oy + pt[1] * sy) : ctx.lineTo(ox + pt[0] * sx, oy + pt[1] * sy)));
       ctx.closePath();
-      ctx.fillStyle = breached ? 'rgba(244, 63, 94, 0.22)' : 'rgba(16, 185, 129, 0.14)';
-      ctx.strokeStyle = breached ? '#f43f5e' : '#10b981';
+      ctx.fillStyle = !isActive ? 'rgba(148, 163, 184, 0.10)' : (breached ? 'rgba(244, 63, 94, 0.22)' : 'rgba(16, 185, 129, 0.14)');
+      ctx.strokeStyle = !isActive ? '#94a3b8' : (breached ? '#f43f5e' : '#10b981');
       ctx.lineWidth = 2;
       ctx.fill(); ctx.stroke();
-      const label = `${zone.name || 'Zone'}${zone.occupancy != null ? ` (${zone.occupancy})` : ''}`;
-      drawLabelPill(ctx, label, ox + pts[0][0] * sx, oy + pts[0][1] * sy, { labelBg: breached ? 'rgba(190, 18, 60, 0.9)' : 'rgba(4, 120, 87, 0.9)' });
+      if (!isActive && typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+      const occ = isActive && zone.occupancy != null ? ` (${zone.occupancy})` : '';
+      const label = `${zone.name || 'Zone'}${occ}${isActive ? '' : ' [Inactive]'}`;
+      const labelBg = !isActive ? 'rgba(71, 85, 105, 0.85)' : (breached ? 'rgba(190, 18, 60, 0.9)' : 'rgba(4, 120, 87, 0.9)');
+      drawLabelPill(ctx, label, ox + pts[0][0] * sx, oy + pts[0][1] * sy, { labelBg });
       ctx.restore();
     });
   }
@@ -190,40 +200,31 @@
   }
 
   function drawNormalArrow(ctx, mx, my, tx, ty, color, label) {
-    const angle = Math.atan2(ty - my, tx - mx);
+    const a = Math.atan2(ty - my, tx - mx);
     ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(tx, ty); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(tx, ty);
-    ctx.lineTo(tx - 6 * Math.cos(angle - 0.55), ty - 6 * Math.sin(angle - 0.55));
-    ctx.lineTo(tx - 6 * Math.cos(angle + 0.55), ty - 6 * Math.sin(angle + 0.55));
-    ctx.closePath(); ctx.fill();
-    ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, tx + Math.cos(angle) * 6, ty + Math.sin(angle) * 6);
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx - 6 * Math.cos(a - 0.55), ty - 6 * Math.sin(a - 0.55)); ctx.lineTo(tx - 6 * Math.cos(a + 0.55), ty - 6 * Math.sin(a + 0.55)); ctx.closePath(); ctx.fill();
+    ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, tx + Math.cos(a) * 6, ty + Math.sin(a) * 6);
   }
 
-  function drawTripwires(ctx, tripwires, transform) {
+  function drawTripwires(ctx, tripwires, transform, options = {}) {
     if (!ctx || !Array.isArray(tripwires)) return;
-    const { ox, oy, sx, sy } = unpackTransform(transform);
+    const { ox, oy, sx, sy } = unpackTransform(transform), showInactive = Boolean(options?.showInactive);
     tripwires.forEach((tw) => {
+      const isActive = tw?.active !== false;
+      if (!isActive && !showInactive) return;
       const seg = tw?.line || tw?.line_segment;
       if (!Array.isArray(seg) || seg.length < 2) return;
-      const p1 = Array.isArray(seg[0]) ? seg[0] : [seg[0], seg[1]];
-      const p2 = Array.isArray(seg[1]) ? seg[1] : [seg[2], seg[3]];
-      const x1 = ox + p1[0] * sx, y1 = oy + p1[1] * sy;
-      const x2 = ox + p2[0] * sx, y2 = oy + p2[1] * sy;
-      ctx.save();
-      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.5;
-      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6, 4]);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
-      const handle = computeTripwireFlipHandle([x1, y1], [x2, y2], 22);
-      if (handle && handle.len >= 12) {
-        drawNormalArrow(ctx, handle.midX, handle.midY, handle.inTip[0], handle.inTip[1], '#10b981', 'IN');
-        drawNormalArrow(ctx, handle.midX, handle.midY, handle.outTip[0], handle.outTip[1], '#f43f5e', 'OUT');
-      }
-      const counts = (tw.in_count != null || tw.out_count != null) ? ` ${tw.in_count || 0}/${tw.out_count || 0}` : '';
-      drawLabelPill(ctx, `${tw.name || 'Tripwire'}${counts}`, (x1 + x2) / 2, (y1 + y2) / 2 - 9, PALETTES[1]);
+      const p1 = Array.isArray(seg[0]) ? seg[0] : [seg[0], seg[1]], p2 = Array.isArray(seg[1]) ? seg[1] : [seg[2], seg[3]];
+      const x1 = ox + p1[0] * sx, y1 = oy + p1[1] * sy, x2 = ox + p2[0] * sx, y2 = oy + p2[1] * sy;
+      ctx.save(); if (!isActive) ctx.globalAlpha = 0.45;
+      ctx.strokeStyle = isActive ? '#f59e0b' : '#94a3b8'; ctx.lineWidth = 2.5;
+      ctx.setLineDash?.(isActive ? [6, 4] : [4, 6]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash?.([]);
+      const h = computeTripwireFlipHandle([x1, y1], [x2, y2], 22);
+      if (h && h.len >= 12) { drawNormalArrow(ctx, h.midX, h.midY, h.inTip[0], h.inTip[1], isActive ? '#10b981' : '#94a3b8', 'IN'); drawNormalArrow(ctx, h.midX, h.midY, h.outTip[0], h.outTip[1], isActive ? '#f43f5e' : '#94a3b8', 'OUT'); }
+      const counts = isActive && (tw.in_count != null || tw.out_count != null) ? ` ${tw.in_count || 0}/${tw.out_count || 0}` : '';
+      drawLabelPill(ctx, `${tw.name || 'Tripwire'}${counts}${isActive ? '' : ' [Inactive]'}`, (x1 + x2) / 2, (y1 + y2) / 2 - 9, isActive ? PALETTES[1] : { labelBg: 'rgba(71, 85, 105, 0.85)', text: '#e2e8f0' });
       ctx.restore();
     });
   }

@@ -189,6 +189,44 @@ class TestStep2Session5BehaviorVM(unittest.TestCase):
         self.assertFalse(out["popVisibleAfterClick"])
         self.assertTrue(out["onOtherHidden"])
 
+    def test_pip_inline_style_cleared_and_preview_hub_visibility_synced(self) -> None:
+        script = (
+            "const fs = require('fs'), vm = require('vm');\n" + _dom_stub_js()
+            + "const ids = ['video-wrapper','live-stream-pane','live-dvr-pane','live-stream-img','live-dvr-video','live-dvr-hud-badge','live-dvr-layout-switcher','btn-live-dvr-swap','btn-live-dvr-preview-toggle','active-camera-select'];\n"
+            "const els = Object.fromEntries(ids.map((id) => [id, mkEl(id, 'div')]));\n"
+            "els['active-camera-select'].value = 'cam_1';\n"
+            "const doc = { readyState: 'complete', getElementById: (id) => els[id] || null, querySelectorAll: () => [], addEventListener() {} };\n"
+            "const sb = { window: {}, document: doc, console, Math, Number, String, Boolean, Array, Object, Map, Set, Promise, setTimeout, clearTimeout, InteractiveCanvas: { resize() {} } };\n"
+            "sb.window = sb;\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(JS / 'hud_hub_manager.js'))}, 'utf8'), sb);\n"
+            f"vm.runInNewContext(fs.readFileSync({json.dumps(str(JS / 'live_dvr_layout.js'))}, 'utf8'), sb);\n"
+            "const pos = (id) => { const s = els[id].style; return [s.left || '', s.top || '', s.right || '', s.bottom || '']; };\n"
+            "sb.LiveDvrLayout.applyTimeshift(true);\n"
+            "sb.HudHubManager.setHubs('cam_1', { preview_hub: { x: 0.25, y: 0.3, visible: true } });\n"
+            "const pip1 = { live: pos('live-stream-pane'), dvr: pos('live-dvr-pane'), liveHidden: els['live-stream-pane'].hidden };\n"
+            "sb.LiveDvrLayout.swapPrimary();\n"
+            "const swapped = { live: pos('live-stream-pane'), dvr: pos('live-dvr-pane') };\n"
+            "sb.HudHubManager.setHubs('cam_1', { preview_hub: { x: 0.25, y: 0.3, visible: false } });\n"
+            "sb.LiveDvrLayout.swapPrimary();\n"
+            "const hiddenSwap = { live: pos('live-stream-pane'), dvr: pos('live-dvr-pane'), liveHidden: els['live-stream-pane'].hidden };\n"
+            "sb.LiveDvrLayout.setMode('split');\n"
+            "const split = { live: pos('live-stream-pane'), dvr: pos('live-dvr-pane') };\n"
+            "sb.LiveDvrLayout.setMode('single');\n"
+            "const single = { live: pos('live-stream-pane'), dvr: pos('live-dvr-pane') };\n"
+            "sb.LiveDvrLayout.setMode('pip');\n"
+            "sb.LiveDvrLayout.applyTimeshift(false);\n"
+            "const liveOnly = { live: pos('live-stream-pane'), dvr: pos('live-dvr-pane') };\n"
+            "process.stdout.write(JSON.stringify({ pip1, swapped, hiddenSwap, split, single, liveOnly }));\n"
+        )
+        out = _run_node(script)
+        empty = ["", "", "", ""]
+        self.assertEqual(out["pip1"], {"live": ["25%", "30%", "auto", "auto"], "dvr": empty, "liveHidden": False})
+        self.assertEqual(out["swapped"], {"live": empty, "dvr": ["25%", "30%", "auto", "auto"]})
+        self.assertEqual(out["hiddenSwap"], {"live": ["25%", "30%", "auto", "auto"], "dvr": empty, "liveHidden": False})
+        self.assertEqual(out["split"], {"live": empty, "dvr": empty})
+        self.assertEqual(out["single"], {"live": empty, "dvr": empty})
+        self.assertEqual(out["liveOnly"], {"live": empty, "dvr": empty})
+
 
 if __name__ == "__main__":
     unittest.main()

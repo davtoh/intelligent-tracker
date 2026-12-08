@@ -1,23 +1,39 @@
 # Generated Contract Smoke Test - Enforces Zero-Regression Refactoring Parity
 import pathlib
 import re
+import tempfile
 import unittest
+
+IGNORED_DIRS = {
+    ".git",
+    ".venv",
+    "venv",
+    "env",
+    "node_modules",
+    "__pycache__",
+    "_build",
+    "build",
+    "dist",
+    ".refactor",
+    "scratch",
+}
+
+
+def _collect_asset_text(root: pathlib.Path, pattern: str, *, suffix: str = "") -> str:
+    """Read matching files under ``root``, ignoring excluded dirs only relative to ``root``."""
+    return "".join(
+        p.read_text(encoding="utf-8", errors="replace") + suffix
+        for p in root.rglob(pattern)
+        if not any(part in IGNORED_DIRS for part in p.relative_to(root).parts)
+    )
+
 
 class TestCodebaseContractInvariants(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = pathlib.Path(__file__).resolve().parent.parent / "dashboard"
-        ignored = {".git", ".venv", "venv", "env", "node_modules", "__pycache__", "_build", "build", "dist", ".refactor", "scratch"}
-        cls.html_text = "".join(
-            p.read_text(encoding="utf-8", errors="replace") + "\n"
-            for p in cls.root.rglob("*.html")
-            if not any(part in ignored for part in p.parts)
-        )
-        cls.js_text = "".join(
-            p.read_text(encoding="utf-8", errors="replace") + "\n"
-            for p in cls.root.rglob("*.js")
-            if not any(part in ignored for part in p.parts)
-        )
+        cls.html_text = _collect_asset_text(cls.root, "*.html", suffix="\n")
+        cls.js_text = _collect_asset_text(cls.root, "*.js", suffix="\n")
 
     def test_dom_interactive_selects_exist(self):
         """Verify all critical <select> dropdown IDs exist in HTML."""
@@ -31,14 +47,22 @@ class TestCodebaseContractInvariants(unittest.TestCase):
 
     def test_zero_css_important_creep(self):
         """Verify scoped CSS does not exceed baseline !important threshold."""
-        ignored = {".git", ".venv", "venv", "env", "node_modules", "__pycache__", "_build", "build", "dist", ".refactor", "scratch"}
-        css_text = "".join(
-            p.read_text(encoding="utf-8", errors="replace")
-            for p in self.root.rglob("*.css")
-            if not any(part in ignored for part in p.parts)
-        )
+        css_text = _collect_asset_text(self.root, "*.css")
+        self.assertTrue(css_text, "Expected non-empty dashboard CSS corpus")
         count = len(re.findall(r'!important\b', css_text, re.IGNORECASE))
         self.assertLessEqual(count, 0, f"!important count increased to {count}!")
+
+    def test_asset_collector_ignores_ancestor_scratch_dir(self):
+        """Detached worktrees under .frontier/scratch/ must still scan dashboard assets."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            wt_dashboard = pathlib.Path(tmpdir) / ".frontier" / "scratch" / "regress-wt" / "dashboard"
+            (wt_dashboard / "static").mkdir(parents=True)
+            (wt_dashboard / "static" / "index.html").write_text('<select id="active-camera-select"></select>', encoding="utf-8")
+            (wt_dashboard / "scratch").mkdir(parents=True)
+            (wt_dashboard / "scratch" / "ignored.html").write_text('<div id="should-be-ignored"></div>', encoding="utf-8")
+            html = _collect_asset_text(wt_dashboard, "*.html", suffix="\n")
+            self.assertIn('id="active-camera-select"', html)
+            self.assertNotIn('id="should-be-ignored"', html)
 
 if __name__ == "__main__":
     unittest.main()

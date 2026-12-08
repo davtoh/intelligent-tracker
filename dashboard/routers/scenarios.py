@@ -67,27 +67,22 @@ def _format_camera_scenario(c_data: dict) -> dict:
         "zones": [
             {
                 "name": z.name,
-                "polygon": (
-                    z.polygon.tolist()
-                    if hasattr(z.polygon, "tolist")
-                    else list(z.polygon)
-                ),
+                "polygon": z.polygon.tolist() if hasattr(z.polygon, "tolist") else list(z.polygon),
                 "dwell_threshold": z.dwell_threshold,
                 "capacity_limit": getattr(z, "capacity_limit", None),
                 "category_filter": getattr(z, "category_filter", ""),
                 "color": list(z.color),
+                "active": bool(getattr(z, "active", True)),
             }
             for z in c_data["zones"].values()
         ],
         "tripwires": [
             {
                 "name": tw.name,
-                "line_segment": [
-                    list(tw.line_segment[0]),
-                    list(tw.line_segment[1]),
-                ],
+                "line_segment": [list(tw.line_segment[0]), list(tw.line_segment[1])],
                 "bidirectional": tw.bidirectional,
                 "color": list(tw.color),
+                "active": bool(getattr(tw, "active", True)),
             }
             for tw in c_data["tripwires"].values()
         ],
@@ -144,7 +139,7 @@ async def create_or_update_zone(req: ZoneCreateRequest, request: Request, sm: Sc
     zone = sm.save_zone(
         camera_id=req.camera_id, name=req.name, polygon=list(req.polygon),
         category_filter=req.category_filter or "", dwell_threshold=req.dwell_threshold or 5.0,
-        capacity_limit=req.capacity_limit, color=color_tuple,
+        capacity_limit=req.capacity_limit, color=color_tuple, active=req.active,
     )
 
     mgr = get_active_stream_manager(req.camera_id, conn=request)
@@ -154,13 +149,10 @@ async def create_or_update_zone(req: ZoneCreateRequest, request: Request, sm: Sc
     return {
         "status": "success",
         "zone": {
-            "camera_id": req.camera_id,
-            "name": zone.name,
-            "polygon": req.polygon,
-            "dwell_threshold": zone.dwell_threshold,
-            "capacity_limit": zone.capacity_limit,
-            "category_filter": getattr(zone, "category_filter", ""),
-            "color": list(zone.color),
+            "camera_id": req.camera_id, "name": zone.name, "polygon": req.polygon,
+            "dwell_threshold": zone.dwell_threshold, "capacity_limit": zone.capacity_limit,
+            "category_filter": getattr(zone, "category_filter", ""), "color": list(zone.color),
+            "active": bool(getattr(zone, "active", True)),
         },
     }
 
@@ -191,7 +183,8 @@ async def create_or_update_tripwire(req: TripwireCreateRequest, request: Request
     )
     tw = sm.save_tripwire(
         camera_id=req.camera_id, name=req.name, line_segment=list(req.line_segment),
-        bidirectional=req.bidirectional if req.bidirectional is not None else True, color=color_tuple,
+        bidirectional=req.bidirectional if req.bidirectional is not None else True,
+        color=color_tuple, active=req.active,
     )
 
     mgr = get_active_stream_manager(req.camera_id, conn=request)
@@ -201,11 +194,9 @@ async def create_or_update_tripwire(req: TripwireCreateRequest, request: Request
     return {
         "status": "success",
         "tripwire": {
-            "camera_id": req.camera_id,
-            "name": tw.name,
-            "line_segment": req.line_segment,
-            "bidirectional": tw.bidirectional,
-            "color": list(tw.color),
+            "camera_id": req.camera_id, "name": tw.name, "line_segment": req.line_segment,
+            "bidirectional": tw.bidirectional, "color": list(tw.color),
+            "active": bool(getattr(tw, "active", True)),
         },
     }
 
@@ -319,12 +310,12 @@ async def update_zone_route(camera_id: str, zone_id: str, req: ZoneUpdateRequest
     mgr = get_active_stream_manager(camera_id, conn=request)
     cap = req.capacity_limit if "capacity_limit" in req.model_fields_set else _UNSET
     try:
-        z = await asyncio.to_thread(update_zone_in_place, sm, camera_id, zone_id, name=req.name, polygon=req.polygon, category_filter=req.category_filter, dwell_threshold=req.dwell_threshold, capacity_limit=cap, color=req.color, stream_manager=mgr)
+        z = await asyncio.to_thread(update_zone_in_place, sm, camera_id, zone_id, name=req.name, polygon=req.polygon, category_filter=req.category_filter, dwell_threshold=req.dwell_threshold, capacity_limit=cap, color=req.color, active=req.active, stream_manager=mgr)
     except ScenarioNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ScenarioConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"status": "success", "zone": {"camera_id": camera_id, "name": z.name, "polygon": z.polygon.tolist(), "dwell_threshold": z.dwell_threshold, "capacity_limit": z.capacity_limit, "category_filter": getattr(z, "category_filter", ""), "color": list(z.color)}}
+    return {"status": "success", "zone": {"camera_id": camera_id, "name": z.name, "polygon": z.polygon.tolist(), "dwell_threshold": z.dwell_threshold, "capacity_limit": z.capacity_limit, "category_filter": getattr(z, "category_filter", ""), "color": list(z.color), "active": bool(getattr(z, "active", True))}}
 
 
 @router.put("/api/scenarios/tripwires/{camera_id}/{tripwire_id}")
@@ -333,9 +324,9 @@ async def update_tripwire_route(camera_id: str, tripwire_id: str, req: TripwireU
     _reject_video_filename(camera_id)
     mgr = get_active_stream_manager(camera_id, conn=request)
     try:
-        tw = await asyncio.to_thread(update_tripwire_in_place, sm, camera_id, tripwire_id, name=req.name, line_segment=req.line_segment, bidirectional=req.bidirectional, color=req.color, stream_manager=mgr)
+        tw = await asyncio.to_thread(update_tripwire_in_place, sm, camera_id, tripwire_id, name=req.name, line_segment=req.line_segment, bidirectional=req.bidirectional, color=req.color, active=req.active, stream_manager=mgr)
     except ScenarioNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ScenarioConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"status": "success", "tripwire": {"camera_id": camera_id, "name": tw.name, "line_segment": [list(tw.pt1), list(tw.pt2)], "bidirectional": tw.bidirectional, "color": list(tw.color)}}
+    return {"status": "success", "tripwire": {"camera_id": camera_id, "name": tw.name, "line_segment": [list(tw.pt1), list(tw.pt2)], "bidirectional": tw.bidirectional, "color": list(tw.color), "active": bool(getattr(tw, "active", True))}}

@@ -49,6 +49,7 @@ class Tripwire:
         name="tripwire_1",
         bidirectional=True,
         color=(0, 255, 255),
+        active: bool = True,
     ):
         pt1, pt2 = line_segment
         self.pt1 = (float(pt1[0]), float(pt1[1]))
@@ -56,11 +57,12 @@ class Tripwire:
         self.name = str(name)
         self.bidirectional = bool(bidirectional)
         self.color = color
+        self.active = bool(active)
 
         # Counters
         self.total_in = 0
         self.total_out = 0
-        self.last_crossed_time = None
+        self.last_crossed_time: Optional[float] = None
         self.event_history: List[TripwireEvent] = []
 
         # Vector representation for direction determination
@@ -86,47 +88,27 @@ class Tripwire:
         curr_centroid: Optional[Tuple[float, float]],
         timestamp: Optional[float] = None,
     ) -> Optional[TripwireEvent]:
-        """Check if trajectory between prev_centroid and curr_centroid crossed the tripwire.
-
-        :param track_id: Identifier of the tracked object
-        :param prev_centroid: (x, y) coordinates on previous frame
-        :param curr_centroid: (x, y) coordinates on current frame
-        :param timestamp: Event timestamp (defaults to current time)
-        :return: TripwireEvent if crossed, else None
-        """
+        """Check if trajectory between prev_centroid and curr_centroid crossed the tripwire."""
         if prev_centroid is None or curr_centroid is None:
             return None
-
         p1 = (float(prev_centroid[0]), float(prev_centroid[1]))
         p2 = (float(curr_centroid[0]), float(curr_centroid[1]))
-
         if not segments_intersect(self.pt1, self.pt2, p1, p2):
             return None
-
         # Determine crossing direction relative to tripwire vector (pt1 -> pt2)
         # Using 2D cross product: dx * my - dy * mx
-        mx = p2[0] - p1[0]
-        my = p2[1] - p1[1]
-        cross_prod = self.dx * my - self.dy * mx
-
+        cross_prod = self.dx * (p2[1] - p1[1]) - self.dy * (p2[0] - p1[0])
         if cross_prod > 0:
             direction = "in"
             self.total_in += 1
         else:
             direction = "out"
             self.total_out += 1
-
         ts = timestamp if timestamp is not None else time.time()
         self.last_crossed_time = ts
-
         event = TripwireEvent(
-            tripwire_id=self.name,
-            track_id=int(track_id),
-            direction=direction,
-            timestamp=ts,
-            pt1=self.pt1,
-            pt2=self.pt2,
-            centroid=p2,
+            tripwire_id=self.name, track_id=int(track_id), direction=direction,
+            timestamp=ts, pt1=self.pt1, pt2=self.pt2, centroid=p2,
         )
         self.event_history.append(event)
         return event

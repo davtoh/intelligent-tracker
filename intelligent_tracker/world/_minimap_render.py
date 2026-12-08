@@ -50,30 +50,36 @@ def _uncalibrated_footprint_pts(pose: dict[str, Any]) -> list[tuple[float, float
     ]
 
 
-def compute_world_bounds(
-    cameras: list[dict[str, Any]],
-    zones: list[dict[str, Any]],
-    entities: list[dict[str, Any]],
-    default_bounds: tuple[float, float, float, float],
-) -> dict[str, float]:
-    """Compute padded global metric bounding box covering all world features."""
-    pts: list[tuple[float, float]] = []
-    cam_origins: list[tuple[float, float]] = []
+def _append_camera_bounds_pts(
+    pts: list[tuple[float, float]], cam_origins: list[tuple[float, float]], cameras: list[dict[str, Any]],
+) -> None:
+    """Append camera origins and FOV/uncalibrated footprint points to bounds list."""
     for cam in cameras:
         pose = cam["world_pose"]
         cam_origins.append((float(pose["origin_x"]), float(pose["origin_y"])))
         pts.append((pose["origin_x"], pose["origin_y"]))
         fov = cam.get("fov_corners_global", [])
-        if fov:
-            pts.extend((pt[0], pt[1]) for pt in fov)
-        else:
-            pts.extend(_uncalibrated_footprint_pts(pose))
+        pts.extend(((pt[0], pt[1]) for pt in fov) if fov else _uncalibrated_footprint_pts(pose))
+
+
+def compute_world_bounds(
+    cameras: list[dict[str, Any]],
+    zones: list[dict[str, Any]],
+    entities: list[dict[str, Any]],
+    default_bounds: tuple[float, float, float, float],
+    tripwires: list[dict[str, Any]] | None = None,
+) -> dict[str, float]:
+    """Compute padded global metric bounding box covering all world features."""
+    pts: list[tuple[float, float]] = []
+    cam_origins: list[tuple[float, float]] = []
+    _append_camera_bounds_pts(pts, cam_origins, cameras)
     for zone in zones:
         pts.extend((pt[0], pt[1]) for pt in zone.get("global_polygon", []))
+    for tw in tripwires or []:
+        pts.extend((pt[0], pt[1]) for pt in tw.get("global_line", []))
     for ent in entities:
         gxy = ent.get("global_xy")
         if ent.get("calibrated") is False:
-            # Include normalized metric uncalibrated projections (skip outlier raw pixels > 60m from all cameras)
             if gxy is not None and (not cam_origins or min(math.hypot(gxy[0] - ox, gxy[1] - oy) for ox, oy in cam_origins) <= 60.0):
                 pts.append((gxy[0], gxy[1]))
             continue
@@ -85,11 +91,7 @@ def compute_world_bounds(
     else:
         min_x, max_x = _pad_span(min(p[0] for p in pts), max(p[0] for p in pts))
         min_y, max_y = _pad_span(min(p[1] for p in pts), max(p[1] for p in pts))
-    return {
-        "min_x": round(min_x, 3), "max_x": round(max_x, 3),
-        "min_y": round(min_y, 3), "max_y": round(max_y, 3),
-        "width_m": round(max_x - min_x, 3), "height_m": round(max_y - min_y, 3),
-    }
+    return {"min_x": round(min_x, 3), "max_x": round(max_x, 3), "min_y": round(min_y, 3), "max_y": round(max_y, 3), "width_m": round(max_x - min_x, 3), "height_m": round(max_y - min_y, 3)}
 
 
 def draw_world_grid(canvas: np.ndarray, bounds: dict[str, float], margin: int, to_px: Any) -> None:
@@ -107,8 +109,9 @@ def draw_world_grid(canvas: np.ndarray, bounds: dict[str, float], margin: int, t
 
 def draw_world_zones_and_transitions(
     canvas: np.ndarray, zones: list[dict[str, Any]], transitions: list[dict[str, Any]], to_px: Any,
+    tripwires: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Render projected global zone polygons and directed transition arrows."""
+    """Render projected global zone polygons, tripwires, and directed transition arrows."""
     for zone in zones:
         pts = [to_px(p[0], p[1]) for p in zone.get("global_polygon", [])]
         if len(pts) >= 3:
@@ -116,6 +119,11 @@ def draw_world_zones_and_transitions(
             color = (0, 80, 235) if zone.get("restricted") else (16, 185, 129)
             cv2.polylines(canvas, [arr], True, color, 1)
             cv2.putText(canvas, zone["name"], pts[0], cv2.FONT_HERSHEY_SIMPLEX, 0.35, color, 1)
+    for tw in tripwires or []:
+        pts = [to_px(p[0], p[1]) for p in tw.get("global_line", [])]
+        if len(pts) >= 2:
+            cv2.line(canvas, pts[0], pts[1], (250, 204, 21), 2)
+            cv2.putText(canvas, tw.get("name", ""), pts[0], cv2.FONT_HERSHEY_SIMPLEX, 0.35, (250, 204, 21), 1)
     for tr in transitions:
         if tr.get("source_xy") and tr.get("target_xy"):
             cv2.arrowedLine(canvas, to_px(*tr["source_xy"]), to_px(*tr["target_xy"]), (250, 204, 21), 1, tipLength=0.15)

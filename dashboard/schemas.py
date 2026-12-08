@@ -136,6 +136,7 @@ class ZoneCreateRequest(BaseModel):
     dwell_threshold: Optional[float] = Field(5.0, description="Dwell threshold in seconds")
     capacity_limit: Optional[int] = Field(None, description="Maximum occupant capacity limit")
     color: Optional[List[int]] = Field([0, 200, 100], description="BGR or RGB color list")
+    active: bool = Field(True, description="Whether zone evaluation and live rendering are active")
 
 
 class TripwireCreateRequest(BaseModel):
@@ -144,6 +145,7 @@ class TripwireCreateRequest(BaseModel):
     line_segment: List[List[float]] = Field(..., min_length=2, description="Two points: [[x1, y1], [x2, y2]]")
     bidirectional: Optional[bool] = Field(True, description="Detect crossing in both directions")
     color: Optional[List[int]] = Field([0, 255, 255], description="BGR or RGB color list")
+    active: bool = Field(True, description="Whether tripwire evaluation and live rendering are active")
 
 
 class HomographyCalibrationRequest(BaseModel):

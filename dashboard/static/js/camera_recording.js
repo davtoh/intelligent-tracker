@@ -124,7 +124,7 @@
   function openInVideoStudio(filename) {
     if (!filename) return;
     window.switchTab?.('tab-videos');
-    const loadPromise = window.VideoScrubber?.loadVideosList?.();
+    const loadPromise = window.VideoScrubber?.loadVideosList?.({ force: true });
     const selectClip = () => window.dispatchEvent(new CustomEvent('video-select-request', { detail: { filename } }));
     if (loadPromise && typeof loadPromise.then === 'function') {
       loadPromise.then(selectClip).catch(() => selectClip());
@@ -222,6 +222,8 @@
       window.showToast?.('Recording Error', err.message || 'Network error.', 'error');
       renderActiveBar(recordingByCamera.get(getActiveCameraId()) || normalizeStatus({}, getActiveCameraId()));
       return null;
+    } finally {
+      if (startBtn) startBtn.disabled = false;
     }
   }
 
@@ -246,6 +248,8 @@
       window.showToast?.('Stop Recording Error', err.message || 'Network error.', 'error');
       renderActiveBar(recordingByCamera.get(getActiveCameraId()) || normalizeStatus({}, getActiveCameraId()));
       return null;
+    } finally {
+      if (recBtn) recBtn.disabled = false;
     }
   }
 
@@ -255,10 +259,15 @@
     return cached?.is_recording ? stopRecording(camId) : startRecording(camId, {});
   }
 
-  function hydrateFromCameraList(cameras) {
+  function hydrateFromCameraList(cameras, opts = {}) {
     (cameras || []).forEach(cam => {
       if (!cam || !cam.id) return;
-      const rec = cam.recording ? normalizeStatus(cam.recording, cam.id) : normalizeStatus({}, cam.id);
+      const incoming = cam.recording ? normalizeStatus(cam.recording, cam.id) : normalizeStatus({}, cam.id);
+      const existing = recordingByCamera.get(cam.id);
+      const keepExisting = Boolean(
+        opts.preserveActive && existing && existing.is_recording && !incoming.is_recording
+      );
+      const rec = keepExisting ? existing : incoming;
       recordingByCamera.set(cam.id, rec);
       updateTileRecordingState(rec);
     });

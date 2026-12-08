@@ -274,6 +274,9 @@ async def update_camera_overlays(
 
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
     new_overlays = mgr.set_overlays(updates)
+    cfg_store = getattr(pool, "_config_store", None) if pool is not None else None
+    if cfg_store is not None and cfg_store.update_entry(camera_id, overlays=dict(new_overlays))[0]:
+        cfg_store.save_cameras()
     return {"status": "success", "camera_id": camera_id, "overlays": new_overlays}
 
 

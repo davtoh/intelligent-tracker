@@ -21,12 +21,8 @@
     const img = document.getElementById('studio-live-img');
     if (!img) return;
     if (img.dataset) delete img.dataset.activeStreamSrc;
-    if (window.MediaEmptyState) {
-      window.MediaEmptyState.showEmpty(img, 'No Active Camera Feed', 'Select a camera or recorded video.');
-    } else {
-      img.removeAttribute?.('src');
-      if (img.style) img.style.display = 'none';
-    }
+    if (window.MediaEmptyState) window.MediaEmptyState.showEmpty(img, 'No Active Camera Feed', 'Select a camera or recorded video.');
+    else { img.removeAttribute?.('src'); if (img.style) img.style.display = 'none'; }
   }
 
   function syncFreezeButtonVisibility(isVideo, hasTarget) {
@@ -35,10 +31,8 @@
     btn.disabled = Boolean(isVideo || !hasTarget);
     if (isVideo || !hasTarget) {
       freezeFallbackState.frozen = false;
-      btn.textContent = '⏸ Freeze Frame';
-      btn.setAttribute?.('aria-pressed', 'false');
-      btn.classList?.remove?.('active');
-      freezeCtrl?.reset?.();
+      btn.textContent = '⏸ Freeze Frame'; btn.setAttribute?.('aria-pressed', 'false');
+      btn.classList?.remove?.('active'); freezeCtrl?.reset?.();
     }
   }
 
@@ -46,8 +40,7 @@
     freezeFallbackState.frozen = frozen;
     btn.textContent = frozen ? '▶ Resume Live' : '⏸ Freeze Frame';
     btn.setAttribute?.('aria-pressed', frozen ? 'true' : 'false');
-    if (frozen) btn.classList?.add?.('active');
-    else btn.classList?.remove?.('active');
+    btn.classList?.toggle?.('active', frozen);
     if (frozen && img && imageSrc) {
       if (window.MediaEmptyState?.setSource) window.MediaEmptyState.setSource(img, imageSrc);
       else { if (img.style) img.style.display = 'block'; img.src = imageSrc; }
@@ -55,32 +48,21 @@
   }
 
   function bindFreezeControl(getCameraId) {
-    const btn = document.getElementById('btn-studio-freeze-toggle');
-    const img = document.getElementById('studio-live-img');
+    const btn = document.getElementById('btn-studio-freeze-toggle'), img = document.getElementById('studio-live-img');
     if (!btn) return null;
     if (window.ActiveSourceContext?.bindFreezeToggle) {
-      freezeCtrl = window.ActiveSourceContext.bindFreezeToggle({
-        button: btn,
-        img,
-        getCameraId,
-        onError: (msg) => window.showToast?.('Freeze Frame', msg, 'warning'),
-      });
+      freezeCtrl = window.ActiveSourceContext.bindFreezeToggle({ button: btn, img, getCameraId, onError: (m) => window.showToast?.('Freeze Frame', m, 'warning') });
       return freezeCtrl;
     }
     if (!btn.dataset?.freezeBound) {
       if (btn.dataset) btn.dataset.freezeBound = '1';
       btn.addEventListener('click', async () => {
         const camId = String(getCameraId?.() || '').trim();
-        if (freezeFallbackState.frozen) {
-          applyFrozenUi(btn, img, null, false);
-          if (img && camId) attachStudioMedia(camId, false, true);
-          return;
-        }
+        if (freezeFallbackState.frozen) { applyFrozenUi(btn, img, null, false); if (img && camId) attachStudioMedia(camId, false, true); return; }
         if (!camId) return;
         const res = await fetch(`/api/cameras/${encodeURIComponent(camId)}/freeze_frame`);
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.image_base64) return;
-        applyFrozenUi(btn, img, data.image_base64, true);
+        if (res.ok && data?.image_base64) applyFrozenUi(btn, img, data.image_base64, true);
       });
     }
     return { isFrozen: () => freezeFallbackState.frozen };
@@ -132,12 +114,26 @@
   function bindTelemetryRedraw() {
     if (telemetryRedrawBound || typeof window.addEventListener !== 'function') return;
     telemetryRedrawBound = true;
-    window.addEventListener('telemetry-updated', () => { if (document.getElementById('tab-studio')?.classList?.contains('active')) window.Studio?.drawOverlay?.(); });
+    window.addEventListener('telemetry-updated', () => {
+      if (!document.getElementById('tab-studio')?.classList?.contains('active')) return;
+      window.Studio?.drawOverlay?.();
+      window.Studio?.renderBEV?.();
+    });
+  }
+
+  function syncStudioCameraTelemetry(cameraId) {
+    const camId = String(cameraId || '').trim();
+    if (!camId || camId.startsWith('video:')) return;
+    if (window.latestTelemetryByCamera?.[camId]) window.latestTelemetry = window.latestTelemetryByCamera[camId];
+    window.App?.connectCameraTelemetry?.(camId);
+    window.ProcessingModeUI?.syncCameraFocus?.(camId);
+    window.Studio?.drawOverlay?.();
+    window.Studio?.renderBEV?.(true);
   }
   bindTelemetryRedraw();
 
   window.StudioMedia = {
     resolveStudioMediaElement, clearStudioLiveImage, syncFreezeButtonVisibility,
-    bindFreezeControl, attachStudioMedia, detachStudioMedia, bindTelemetryRedraw,
+    bindFreezeControl, attachStudioMedia, detachStudioMedia, bindTelemetryRedraw, syncStudioCameraTelemetry,
   };
 })();

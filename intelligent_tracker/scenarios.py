@@ -69,9 +69,10 @@ class ScenarioManager(ScenarioStorageMixin):
 
     def close(self) -> None:
         """Close owned TrackerDB connection idempotently."""
-        if getattr(self, "_owns_db", False) and getattr(self, "db", None) is not None:
+        db = getattr(self, "db", None)
+        if getattr(self, "_owns_db", False) and db is not None:
             try:
-                self.db.close()
+                db.close()
             finally:
                 self.db = None
                 self._owns_db = False
@@ -89,19 +90,23 @@ class ScenarioManager(ScenarioStorageMixin):
         self, camera_id: str, name: str, polygon: list[list[float] | tuple[float, float]],
         category_filter: str = "", dwell_threshold: float = 5.0,
         capacity_limit: int | None = None, color: tuple[int, int, int] = (0, 200, 100),
+        active: bool = True,
     ) -> ZoneROI:
         """Create or update a zone in memory, DB, and YAML."""
         cam_entry = self._ensure_camera_entry(camera_id)
-        z = ZoneROI(polygon=polygon, name=name, dwell_threshold=dwell_threshold, capacity_limit=capacity_limit, color=color)
+        z = ZoneROI(
+            polygon=polygon, name=name, dwell_threshold=dwell_threshold,
+            capacity_limit=capacity_limit, color=color, active=active,
+        )
         z.category_filter = category_filter
         cam_entry["zones"][name] = z
         if self.db:
             self.db.save_zone(
                 camera_id=camera_id, name=name, polygon=polygon, category_filter=category_filter,
-                dwell_threshold=dwell_threshold, capacity_limit=capacity_limit, color=color,
+                dwell_threshold=dwell_threshold, capacity_limit=capacity_limit, color=color, active=active,
             )
         self.save_to_yaml()
-        sync_zone_to_world(self.world_graph, camera_id, name, polygon, capacity_limit)
+        sync_zone_to_world(self.world_graph, camera_id, name, polygon, capacity_limit, active=active)
         return z
 
     def delete_zone(self, camera_id: str, name: str) -> bool:
@@ -118,15 +123,19 @@ class ScenarioManager(ScenarioStorageMixin):
     def save_tripwire(
         self, camera_id: str, name: str, line_segment: list[list[float] | tuple[float, float]],
         bidirectional: bool = True, color: tuple[int, int, int] = (0, 255, 255),
+        active: bool = True,
     ) -> Tripwire:
         """Create or update a tripwire in memory, DB, and YAML."""
         cam_entry = self._ensure_camera_entry(camera_id)
-        tw = Tripwire(line_segment=line_segment, name=name, bidirectional=bidirectional, color=color)
+        tw = Tripwire(line_segment=line_segment, name=name, bidirectional=bidirectional, color=color, active=active)
         cam_entry["tripwires"][name] = tw
         if self.db:
-            self.db.save_tripwire(camera_id=camera_id, name=name, line_segment=line_segment, bidirectional=bidirectional, color=color)
+            self.db.save_tripwire(
+                camera_id=camera_id, name=name, line_segment=line_segment,
+                bidirectional=bidirectional, color=color, active=active,
+            )
         self.save_to_yaml()
-        sync_tripwire_to_world(self.world_graph, camera_id, name, line_segment, bidirectional)
+        sync_tripwire_to_world(self.world_graph, camera_id, name, line_segment, bidirectional, active=active)
         return tw
 
     def delete_tripwire(self, camera_id: str, name: str) -> bool:
@@ -152,7 +161,7 @@ class ScenarioManager(ScenarioStorageMixin):
             metric_width=metric_width, metric_height=metric_height, camera_id=camera_id,
         )
         cam_entry["homography"] = homo
-        if self.db and homo.is_calibrated:
+        if self.db and homo.is_calibrated and homo.src_points is not None and homo.dst_points is not None and homo.H is not None:
             self.db.save_homography_calibration(
                 camera_id=camera_id, src_points=homo.src_points.tolist(), dst_points=homo.dst_points.tolist(),
                 matrix=homo.H.tolist(), metric_width=metric_width, metric_height=metric_height,

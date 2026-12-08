@@ -4,6 +4,7 @@ import time
 from typing import Any, Optional
 
 from dashboard.services.auth_service import AuthContext, Role
+from dashboard.services.recording_dvr_bridge import is_stream_dvr_owner
 
 DEFAULT_JOB_STALL_THRESHOLD_S = 30.0
 DEFAULT_AI_LAG_STALL_MS = 5000.0
@@ -74,7 +75,8 @@ class ProcessMonitorService:
         is_admin = auth.role == Role.ADMIN
         raw_jobs = job_mgr.list_jobs(created_by=None if is_admin else auth.subject) if job_mgr is not None else []
         jobs = [self._serialize_job(job, auth, now, threshold) for job in raw_jobs]
-        dvr_rings = self._collect_dvr_rings(dvr_svc) if is_admin else []
+        streams = _snapshot_pool_streams(pool) if is_admin else {}
+        dvr_rings = self._collect_dvr_rings(dvr_svc, streams=streams) if is_admin else []
         live_ai = (
             self._collect_live_ai(pool, mode_svc, lifecycle_mgr)
             if is_admin
@@ -127,23 +129,27 @@ class ProcessMonitorService:
             "health": health, "can_cancel": can_cancel, "error": getattr(job, "error", None),
         }
 
-    def _collect_dvr_rings(self, dvr_svc: Any) -> list[dict[str, Any]]:
+    def _collect_dvr_rings(self, dvr_svc: Any, streams: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
         if dvr_svc is None or not hasattr(dvr_svc, "list_sessions"):
             return []
+        stream_map = streams if isinstance(streams, dict) else {}
         rings: list[dict[str, Any]] = []
         for item in dvr_svc.list_sessions(active_only=False):
             dvr_id = str(item.get("dvr_id") or "")
+            camera_id = str(item.get("camera_id") or "")
             pid, proc_alive = _extract_dvr_pid_and_alive(dvr_svc, dvr_id)
             active, using_fallback = bool(item.get("active", False)), bool(item.get("using_fallback", False))
+            is_owner = bool(active and is_stream_dvr_owner(stream_map.get(camera_id), dvr_id))
             health = "stopped" if not active else ("healthy" if (using_fallback or proc_alive is True or pid is None) else "stalled")
             rings.append({
-                "dvr_id": dvr_id, "camera_id": item.get("camera_id", ""), "filename": item.get("filename", ""),
+                "dvr_id": dvr_id, "camera_id": camera_id, "filename": item.get("filename", ""),
                 "active": active, "using_fallback": using_fallback, "pid": pid,
                 "segment_count": int(item.get("segment_count", 0) or 0),
                 "ring_bytes": int(item.get("ring_bytes", 0) or 0),
                 "max_storage_mb": float(item.get("max_storage_mb", 0.0) or 0.0),
                 "duration_s": float(item.get("duration_s", 0.0) or 0.0),
                 "started_at": item.get("started_at"), "health": health,
+                "is_recording_owner": is_owner, "is_orphan": bool(active and not is_owner), "can_stop": active,
             })
         return rings
 

@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 SESSION_COOKIE_NAME = "it_session"
 CSRF_COOKIE_NAME = "it_csrf"
+VIEW_STEPDOWN_COOKIE_NAME = "it_view_stepdown"
 CSRF_HEADER_NAME = "x-csrf-token"
 HUB_ISSUER = "enterprise-hub"
 PBKDF2_ITERATIONS = 260_000
@@ -265,6 +266,44 @@ class AuthService:
             return False
         return hmac.compare_digest(c_val, h_val)
 
+    def create_view_stepdown_token(
+        self,
+        *,
+        ttl_s: int = DEFAULT_SESSION_TTL_S,
+        now: float | None = None,
+    ) -> str:
+        """Sign an HMAC-SHA256 cookie token that steps down superuser mode to VIEW."""
+        issued_at = int(time.time() if now is None else now)
+        payload = {"scope": "view_stepdown", "exp": issued_at + max(60, int(ttl_s))}
+        payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+        sig = hmac.new(
+            self.get_session_secret().encode("utf-8"),
+            payload_b64.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        return f"{payload_b64}.{_b64url_encode(sig)}"
+
+    def verify_view_stepdown_token(self, token: str | None, *, now: float | None = None) -> bool:
+        """Verify an HMAC-SHA256 superuser VIEW step-down cookie token."""
+        if not token or "." not in token:
+            return False
+        try:
+            payload_b64, sig_b64 = token.strip().split(".", 1)
+            expected = hmac.new(
+                self.get_session_secret().encode("utf-8"),
+                payload_b64.encode("ascii"),
+                hashlib.sha256,
+            ).digest()
+            if not hmac.compare_digest(expected, _b64url_decode(sig_b64)):
+                return False
+            payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+            if not isinstance(payload, dict) or payload.get("scope") != "view_stepdown":
+                return False
+            now_ts = time.time() if now is None else float(now)
+            return float(payload["exp"]) >= now_ts
+        except Exception:
+            return False
+
     def authenticate_request(
         self,
         headers: Mapping[str, str],
@@ -272,31 +311,33 @@ class AuthService:
         *,
         hub_delegation_enabled: bool = True,
     ) -> AuthContext:
-        """Resolve request RBAC identity (superuser -> Hub HMAC -> session cookie -> anonymous VIEW)."""
+        """Resolve request RBAC identity (step-down -> superuser -> Hub HMAC -> session -> VIEW)."""
         mode = resolve_auth_mode()
-        if mode == "superuser":
+        stepdown_active = self.verify_view_stepdown_token(cookies.get(VIEW_STEPDOWN_COOKIE_NAME))
+        if mode == "superuser" and not stepdown_active:
             return AuthContext(Role.ADMIN, "superuser", "superuser", "superuser", True)
 
         hub_token = _extract_hub_token(headers)
         if hub_token is not None:
             if not hub_delegation_enabled:
                 return AuthContext(
-                    Role.VIEW, "invalid", "invalid_hub_token", "enforce", False,
+                    Role.VIEW, "invalid", "invalid_hub_token", mode, False,
                     auth_error="Enterprise Hub delegation is disabled",
                 )
             payload = verify_hub_token(hub_token)
             if payload is None:
                 return AuthContext(
-                    Role.VIEW, "invalid", "invalid_hub_token", "enforce", False,
+                    Role.VIEW, "invalid", "invalid_hub_token", mode, False,
                     auth_error="Invalid or expired Enterprise Hub token",
                 )
-            return AuthContext(Role(payload["role"]), payload["sub"], "hub_token", "enforce", True)
+            return AuthContext(Role(payload["role"]), payload["sub"], "hub_token", mode, True)
 
         session_payload = self.verify_session_token(cookies.get(SESSION_COOKIE_NAME))
         if session_payload is not None:
-            return AuthContext(Role(session_payload["role"]), session_payload["sub"], "session", "enforce", True)
+            return AuthContext(Role(session_payload["role"]), session_payload["sub"], "session", mode, True)
 
-        return AuthContext(Role.VIEW, "anonymous", "anonymous", "enforce", False)
+        auth_method = "view_stepdown" if stepdown_active else "anonymous"
+        return AuthContext(Role.VIEW, "anonymous", auth_method, mode, False)
 
 
 _default_auth_service = AuthService()

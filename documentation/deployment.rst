@@ -181,7 +181,7 @@ Live Camera Recording, WorldGraph & Model Verification APIs
      - Description
    * - ``POST``
      - ``/api/cameras/{camera_id}/record/start``
-     - Start live MP4 recording via ``PipelineVideoWriter`` (supports ``filename``, ``fps``, ``annotated``, ``record_layers``, ``max_frames``, ``max_duration_s``).
+     - Start live MP4 recording via ``RollingDvrWriter`` by default (when ``dvr.enabled=True``) with ``PipelineVideoWriter`` fallback (supports ``filename``, ``fps``, ``annotated``, ``record_layers``, ``max_frames``, ``max_duration_s``).
    * - ``POST``
      - ``/api/cameras/{camera_id}/record/stop``
      - Stop and finalize active MP4 recording for a camera stream.

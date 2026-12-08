@@ -23,13 +23,30 @@
 
   function scheduleResizeSync() {
     const resize = () => {
-      try { global.InteractiveCanvas?.resize?.(); } catch (_e) { /* ignore */ }
+      try {
+        if (global.InteractiveCanvas?.syncSize) {
+          global.InteractiveCanvas.syncSize(el('live-stream-img'), el('interactive-canvas'));
+        } else {
+          global.InteractiveCanvas?.resize?.();
+        }
+      } catch (_e) { /* ignore */ }
     };
     if (typeof global.requestAnimationFrame === 'function') {
       global.requestAnimationFrame(resize);
     } else {
       resize();
     }
+  }
+
+  function emitLayoutChanged() {
+    if (typeof global.dispatchEvent !== 'function') return;
+    const detail = getState();
+    try {
+      const ev = typeof CustomEvent === 'function'
+        ? new CustomEvent('live-dvr-layout-changed', { detail })
+        : { type: 'live-dvr-layout-changed', detail };
+      global.dispatchEvent(ev);
+    } catch (_e) { /* ignore */ }
   }
 
   function setAttr(node, name, val) {
@@ -48,6 +65,23 @@
       const camel = name.replace(/^data-/, '').replace(/-([a-z])/g, (_m, c) => c.toUpperCase());
       delete node.dataset[camel];
     }
+  }
+
+  function clearPaneInlinePos(node) {
+    if (!node?.style) return;
+    node.style.left = '';
+    node.style.top = '';
+    node.style.right = '';
+    node.style.bottom = '';
+  }
+
+  function syncHudHubs() {
+    const mgr = (typeof window !== 'undefined' && window.HudHubManager) || global.HudHubManager;
+    const camId = (typeof window !== 'undefined' && window.App?.getActiveCameraId?.())
+      || global.App?.getActiveCameraId?.()
+      || el('active-camera-select')?.value
+      || undefined;
+    try { mgr?.syncDomHubs?.(camId); } catch (_e) { /* ignore */ }
   }
 
   function syncSwitcherControls() {
@@ -88,6 +122,8 @@
     const dvrPane = el('live-dvr-pane');
     const liveImg = el('live-stream-img');
     const dvrVid = el('live-dvr-video');
+    clearPaneInlinePos(livePane);
+    clearPaneInlinePos(dvrPane);
     clearAttr(wrapper, 'data-dvr-layout');
     clearAttr(wrapper, 'data-dvr-primary');
     clearAttr(wrapper, 'data-dvr-preview-hidden');
@@ -97,7 +133,9 @@
     if (dvrVid) dvrVid.hidden = true;
     syncHudBadge(false);
     syncSwitcherControls();
+    syncHudHubs();
     scheduleResizeSync();
+    emitLayoutChanged();
   }
 
   function resolvePaneVisibility() {
@@ -124,6 +162,8 @@
     const liveImg = el('live-stream-img');
     const dvrVid = el('live-dvr-video');
     const vis = resolvePaneVisibility();
+    clearPaneInlinePos(livePane);
+    clearPaneInlinePos(dvrPane);
     setAttr(wrapper, 'data-dvr-layout', state.mode);
     setAttr(wrapper, 'data-dvr-primary', state.primary);
     setAttr(wrapper, 'data-dvr-preview-hidden', String(state.previewHidden));
@@ -133,7 +173,9 @@
     if (dvrVid) dvrVid.hidden = !vis.showDvr;
     syncHudBadge(vis.showDvr);
     syncSwitcherControls();
+    syncHudHubs();
     scheduleResizeSync();
+    emitLayoutChanged();
     return getState();
   }
 

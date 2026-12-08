@@ -2,10 +2,14 @@
 
 import os
 import logging
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 import cv2
 import numpy as np
 
+from intelligent_tracker.onnx_session_pool import (
+    get_shared_onnx_session,
+    resolve_execution_providers,
+)
 from intelligent_tracker.reid.base import BaseFeatureExtractor
 from intelligent_tracker.reid.color import ColorHistogramExtractor
 
@@ -32,6 +36,8 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
         input_size: Tuple[int, int] = (128, 256),
         embedding_dim: int = 512,
         fallback_to_color: bool = True,
+        intra_op_num_threads: Optional[int] = None,
+        inter_op_num_threads: Optional[int] = None,
     ):
         """
         :param model_path: Path to ONNX model file. If None or not found, tries default search paths.
@@ -43,10 +49,12 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
         self._dim = embedding_dim
         self.fallback_to_color = fallback_to_color
         self._fallback_extractor = ColorHistogramExtractor() if fallback_to_color else None
+        self._intra_op_num_threads = intra_op_num_threads
+        self._inter_op_num_threads = inter_op_num_threads
 
-        self.session = None
-        self.input_name = None
-        self.output_name = None
+        self.session: Any = None
+        self.input_name: Optional[str] = None
+        self.output_name: Optional[str] = None
         self.execution_provider = "None"
 
         # Search candidate model paths
@@ -86,29 +94,21 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
         return None
 
     def _init_session(self, model_path: str):
-        available_providers = ort.get_available_providers()
-        priority_providers = [
-            "CUDAExecutionProvider",
-            "DmlExecutionProvider",
-            "OpenVINOExecutionProvider",
-            "CoreMLExecutionProvider",
-            "CPUExecutionProvider",
-        ]
-        providers_to_use = [p for p in priority_providers if p in available_providers]
-        if not providers_to_use:
-            providers_to_use = ["CPUExecutionProvider"]
-
-        opts = ort.SessionOptions()
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-
+        providers_to_use = resolve_execution_providers()
         try:
-            self.session = ort.InferenceSession(model_path, sess_options=opts, providers=providers_to_use)
+            self.session = get_shared_onnx_session(
+                model_path,
+                providers=providers_to_use,
+                intra_op_num_threads=self._intra_op_num_threads,
+                inter_op_num_threads=self._inter_op_num_threads,
+            )
             self.execution_provider = self.session.get_providers()[0]
-            self.input_name = self.session.get_inputs()[0].name
-            self.output_name = self.session.get_outputs()[0].name
+            inp_node = self.session.get_inputs()[0]
+            out_node = self.session.get_outputs()[0]
+            self.input_name = inp_node.name
+            self.output_name = out_node.name
 
-            # Inspect input shape if available
-            inp_shape = self.session.get_inputs()[0].shape
+            inp_shape = inp_node.shape
             self.expected_batch_size = 1
             if len(inp_shape) == 4:
                 if isinstance(inp_shape[0], int) and inp_shape[0] > 0:
@@ -117,16 +117,31 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
                     self.input_height = inp_shape[2]
                     self.input_width = inp_shape[3]
 
-            # Inspect output shape
-            out_shape = self.session.get_outputs()[0].shape
+            out_shape = out_node.shape
             if len(out_shape) >= 2 and isinstance(out_shape[-1], int):
                 self._dim = out_shape[-1]
 
-            print(f"[INFO] OnnxReIDExtractor loaded '{model_path}' (batch={self.expected_batch_size}, "
-                  f"input={self.input_width}x{self.input_height}, dim={self._dim}) on {self.execution_provider}")
+            print(
+                f"[INFO] OnnxReIDExtractor loaded '{model_path}' (batch={self.expected_batch_size}, "
+                f"input={self.input_width}x{self.input_height}, dim={self._dim}) on {self.execution_provider}"
+            )
         except Exception as e:
             print(f"[WARN] Failed to initialize ONNX Re-ID session: {e}")
             self.session = None
+
+    def _preprocess_crop(self, crop: np.ndarray) -> np.ndarray:
+        """Resize, ImageNet-normalize, and pack BGR crop into NCHW batch tensor."""
+        resized = cv2.resize(crop, (self.input_width, self.input_height), interpolation=cv2.INTER_LINEAR)
+        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        chw = np.transpose((rgb - mean) / std, (2, 0, 1))
+        bs = getattr(self, "expected_batch_size", 1)
+        if bs > 1:
+            batch = np.zeros((bs, 3, self.input_height, self.input_width), dtype=np.float32)
+            batch[0] = chw
+            return batch
+        return np.expand_dims(chw, axis=0).astype(np.float32)
 
     def extract_crop(self, crop: np.ndarray) -> np.ndarray:
         if self.session is None:
@@ -137,34 +152,11 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
         if crop is None or crop.size == 0 or crop.shape[0] < 2 or crop.shape[1] < 2:
             return np.zeros(self._dim, dtype=np.float32)
 
-        # Preprocess: resize -> RGB -> normalize ImageNet -> NCHW
-        resized = cv2.resize(crop, (self.input_width, self.input_height), interpolation=cv2.INTER_LINEAR)
-        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-
-        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-        normalized = (rgb - mean) / std
-
-        # Transpose HWC to CHW
-        chw = np.transpose(normalized, (2, 0, 1))
-
-        # Accommodate expected batch size (pad if model requires fixed batch size > 1)
-        bs = getattr(self, "expected_batch_size", 1)
-        if bs > 1:
-            batch = np.zeros((bs, 3, self.input_height, self.input_width), dtype=np.float32)
-            batch[0] = chw
-        else:
-            batch = np.expand_dims(chw, axis=0).astype(np.float32)
-
-        # Run inference
+        batch = self._preprocess_crop(crop)
         outputs = self.session.run([self.output_name], {self.input_name: batch})
         out_tensor = np.asarray(outputs[0], dtype=np.float32)
-        if out_tensor.ndim >= 2:
-            embedding = out_tensor[0].ravel()
-        else:
-            embedding = out_tensor.ravel()
+        embedding = out_tensor[0].ravel() if out_tensor.ndim >= 2 else out_tensor.ravel()
 
-        # L2 Normalize
         norm = np.linalg.norm(embedding)
         if norm > 1e-7:
             embedding = embedding / norm

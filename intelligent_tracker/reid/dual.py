@@ -86,8 +86,8 @@ class DualModelFeatureExtractor(BaseFeatureExtractor):
 
         # 3. Concatenate and L2 normalize
         fused = np.concatenate([primary_vec, face_vec]).astype(np.float32)
-        norm = np.linalg.norm(fused)
+        norm = float(np.linalg.norm(fused))
         if norm > 1e-7:
-            fused = fused / norm
+            fused = (fused / norm).astype(np.float32)
         return fused
 
