@@ -158,22 +158,26 @@ class StreamRecordingController:
         self, raw_frame: np.ndarray, annotated_frame: np.ndarray | None = None, step_res: Any = None,
         *, zones: list[dict[str, Any]] | None = None, tripwires: list[dict[str, Any]] | None = None,
     ) -> bool:
-        """Write raw or annotated frame to active recording and auto-finalize on limit."""
+        """Write raw or annotated frame to active recording outside _lock and auto-finalize on limit."""
         svc, curr_mode = self._current_processing_mode()
         with self._lock:
-            if self._writer is None or self._active_meta is None:
+            writer, active_meta = self._writer, self._active_meta
+            if writer is None or active_meta is None:
                 return False
-            is_capture_only = curr_mode == "capture_only" or self._active_meta.get("processing_mode") == "capture_only"
-            use_ann = (not is_capture_only) and self._active_meta.get("annotated", True) and annotated_frame is not None
+            is_capture_only = curr_mode == "capture_only" or active_meta.get("processing_mode") == "capture_only"
+            use_ann = (not is_capture_only) and active_meta.get("annotated", True) and annotated_frame is not None
             frame_to_write = annotated_frame if (use_ann and annotated_frame is not None) else raw_frame
-            written = self._writer.write(frame_to_write)
-            if written and step_res is not None and not is_capture_only and self._active_meta.get("record_layers", True):
-                capture_step_snapshot(step_res, frame_to_write, self._active_meta, self._recorded_frames, self._live_stats, zones=zones, tripwires=tripwires)
-            should_finalize = (not self._writer.is_open) or bool(getattr(self._writer, "needs_finalize", False))
+        written = writer.write(frame_to_write)
+        with self._lock:
+            if self._writer is not writer or self._active_meta is not active_meta:
+                return written
+            if written and step_res is not None and not is_capture_only and active_meta.get("record_layers", True):
+                capture_step_snapshot(step_res, frame_to_write, active_meta, self._recorded_frames, self._live_stats, zones=zones, tripwires=tripwires)
+            should_finalize = (not writer.is_open) or bool(getattr(writer, "needs_finalize", False))
             finalized = self._finalize_locked(status="completed", curr_mode=curr_mode) if should_finalize else None
         if finalized is not None:
-            writer, meta, should_defer, recorded_frames, stats = finalized
-            self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=writer)
+            w_fin, meta, should_defer, recorded_frames, stats = finalized
+            self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=w_fin)
         return written
 
     def _persist_live_capture_run(
@@ -301,10 +305,10 @@ class StreamRecordingMixin:
 
     def start_recording(self, **kwargs: Any) -> dict[str, Any]:
         """Start MP4 recording and wake a hibernating video source if needed."""
-        src_fps = getattr(self.video_source, "source_fps", None) or getattr(self.video_source, "measured_fps", None) or getattr(self.video_source, "fps", None)
+        from intelligent_tracker.video._dvr_ffmpeg_helpers import resolve_recording_fps
         cfg_fps = self.cfg.get("video", {}).get("framerate", 20.0)
         if kwargs.get("fps") is None:
-            kwargs["fps"] = float(src_fps if src_fps and src_fps > 0 else cfg_fps)
+            kwargs["fps"] = resolve_recording_fps(self.video_source, fallback_fps=float(cfg_fps))
         kwargs.setdefault("resolution", (self.width, self.height))
         res = self._recording_controller.start(**kwargs)
         with self._lock:

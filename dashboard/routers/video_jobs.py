@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from dashboard.dependencies import VIDEOS_DIR, get_camera_pool, get_db, get_scenario_mgr, get_stream_manager
 from dashboard.schemas import VideoAnalyzeRequest
 from dashboard.schemas_scenarios import VideoReevalRequest
-from dashboard.services.auth_service import AuthContext, Role
+from dashboard.services.auth_service import AuthContext, Role, get_auth_service
 from dashboard.services.progressive_stream_store import build_job_stream_response
 from dashboard.services.video_analytics_service import (
     parse_analyze_options,
@@ -49,13 +49,13 @@ def _require_active_job_manager():
 
 
 def _resolve_request_auth(request: Optional[Request]) -> AuthContext:
-    """Resolve middleware-attached AuthContext with direct-call superuser fallback."""
+    """Resolve middleware-attached AuthContext without silent ADMIN escalation."""
     ctx = getattr(getattr(request, "state", None), "auth", None)
     if ctx is not None:
         return ctx
-    return AuthContext(
-        role=Role.ADMIN, subject="system", auth_method="superuser", auth_mode="superuser", authenticated=True,
-    )
+    headers = getattr(request, "headers", None) or {}
+    cookies = getattr(request, "cookies", None) or {}
+    return get_auth_service().authenticate_request(headers, cookies)
 
 
 def _require_job_access(job, auth: AuthContext, action: str = "access") -> None:

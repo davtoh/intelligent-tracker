@@ -10,8 +10,10 @@ from dashboard.services.auth_service import (
     CSRF_COOKIE_NAME,
     Role,
     SESSION_COOKIE_NAME,
+    VIEW_STEPDOWN_COOKIE_NAME,
     get_auth_service,
     normalize_role_value,
+    resolve_auth_mode,
     verify_hub_token,
 )
 
@@ -82,14 +84,29 @@ async def auth_login(payload: LoginRequest, request: Request, response: Response
         raise HTTPException(status_code=401, detail="Invalid admin credentials")
     subject = payload.username.strip() or "admin"
     csrf_token = _issue_session_cookies(response, subject, Role.ADMIN, request)
+    response.delete_cookie(VIEW_STEPDOWN_COOKIE_NAME, path="/")
     return {"status": "ok", "role": Role.ADMIN.value, "subject": subject, "csrf_token": csrf_token}
 
 
 @router.post("/logout")
-async def auth_logout(response: Response) -> dict[str, Any]:
-    """Clear local admin session and CSRF cookies."""
+async def auth_logout(request: Request, response: Response) -> dict[str, Any]:
+    """Clear local admin session and CSRF cookies (and set VIEW step-down in superuser mode)."""
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")
     response.delete_cookie(CSRF_COOKIE_NAME, path="/")
+    if resolve_auth_mode() == "superuser":
+        ttl_s = _session_ttl_seconds()
+        stepdown_token = get_auth_service().create_view_stepdown_token(ttl_s=ttl_s)
+        response.set_cookie(
+            key=VIEW_STEPDOWN_COOKIE_NAME,
+            value=stepdown_token,
+            max_age=ttl_s,
+            httponly=True,
+            samesite="lax",
+            secure=(request.url.scheme == "https"),
+            path="/",
+        )
+    else:
+        response.delete_cookie(VIEW_STEPDOWN_COOKIE_NAME, path="/")
     return {"status": "ok", "role": Role.VIEW.value}
 
 
@@ -115,6 +132,7 @@ async def auth_hub_exchange(
         raise HTTPException(status_code=401, detail="Invalid or expired Enterprise Hub token")
     role = Role(verified["role"])
     csrf_token = _issue_session_cookies(response, verified["sub"], role, request)
+    response.delete_cookie(VIEW_STEPDOWN_COOKIE_NAME, path="/")
     return {
         "status": "ok",
         "role": normalize_role_value(role),

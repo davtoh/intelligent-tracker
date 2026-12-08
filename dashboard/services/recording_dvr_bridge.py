@@ -92,7 +92,7 @@ def active_dvr_video_entries(dvr_service: Any = None) -> list[dict[str, Any]]:
             "converted_filename": None,
             "resolution": "live",
             "duration": float(session.get("duration_s") or 0.0),
-            "fps": 0,
+            "fps": float(session.get("fps") or 0.0),
             "is_recording": True,
             "camera_id": session.get("camera_id"),
             "dvr_id": session.get("dvr_id"),

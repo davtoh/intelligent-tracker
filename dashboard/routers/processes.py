@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from dashboard.dependencies import get_camera_pool, get_lifecycle_manager
-from dashboard.services.auth_service import AuthContext, Role
+from dashboard.services.auth_service import AuthContext, get_auth_service
 from dashboard.services.dvr_service import get_dvr_service
 from dashboard.services.process_monitor_service import (
     ProcessMonitorService,
@@ -18,13 +18,13 @@ router = APIRouter(tags=["Process Monitor"])
 
 
 def _resolve_request_auth(request: Request) -> AuthContext:
-    """Resolve middleware-attached AuthContext with direct-call superuser fallback."""
+    """Resolve middleware-attached AuthContext without silent ADMIN escalation."""
     ctx = getattr(request.state, "auth", None)
     if ctx is not None:
         return ctx
-    return AuthContext(
-        role=Role.ADMIN, subject="system", auth_method="superuser", auth_mode="superuser", authenticated=True,
-    )
+    headers = getattr(request, "headers", None) or {}
+    cookies = getattr(request, "cookies", None) or {}
+    return get_auth_service().authenticate_request(headers, cookies)
 
 
 def _resolve_dvr_service(request: Request):

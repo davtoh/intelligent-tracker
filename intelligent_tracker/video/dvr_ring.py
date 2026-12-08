@@ -14,10 +14,12 @@ import numpy as np
 
 from intelligent_tracker.video._dvr_ffmpeg_helpers import (
     build_ffmpeg_hls_cmd,
-    build_playlist_from_disk,
+    compute_cfr_repeat_count,
     normalize_bgr_frame,
     remux_hls_to_mp4,
-    write_playlist_atomic,
+    sync_dvr_ring_disk,
+    write_cfr_fallback_frames,
+    write_cfr_raw_frames,
 )
 from intelligent_tracker.video.writers import PipelineVideoWriter
 
@@ -44,21 +46,6 @@ def _drain_pipe(pipe: Any) -> None:
                 pipe.close()
         except Exception:
             pass
-
-
-def _reap_deferred_paths(paths: list[Path]) -> list[Path]:
-    """Retry unlinking deferred segment paths, returning those still locked."""
-    still_locked: list[Path] = []
-    for path in paths:
-        if not path.exists():
-            continue
-        try:
-            path.unlink()
-        except PermissionError:
-            still_locked.append(path)
-        except OSError:
-            continue
-    return still_locked
 
 
 def _stop_ffmpeg_process(
@@ -168,7 +155,9 @@ class RollingDvrWriter:
         self.codec, self.frames_written = "h264", 0
         self.started_at = _wall_clock_now()
         self._start_mono = self._last_sync_mono = time.monotonic()
+        self._first_frame_mono: float | None = None
         self._lock = threading.RLock()
+        self._io_lock = threading.Lock()
         self._evicted: set[str] = set()
         self._deferred_reap: list[Path] = []
         self._segments: list[str] = []
@@ -201,62 +190,61 @@ class RollingDvrWriter:
 
     def write(self, frame: np.ndarray) -> bool:
         with self._lock:
-            if self._fallback_writer is not None:
-                ok = self._fallback_writer.write(frame)
-                self.frames_written = self._fallback_writer.frames_written
-                self._is_open = self._fallback_writer.is_open
-                return ok
-            if not self._is_open or self._proc is None or self._proc.stdin is None:
-                return False
-            bgr = normalize_bgr_frame(frame, self.width, self.height)
-            try:
-                self._proc.stdin.write(bgr.tobytes())
-                self.frames_written += 1
-            except (BrokenPipeError, OSError):
-                self._is_open = False
+            fallback, proc = self._fallback_writer, self._proc
+            if fallback is None and (not self._is_open or proc is None or proc.stdin is None):
                 return False
             now_m = time.monotonic()
-            if (now_m - self._last_sync_mono) >= 0.25 or self.frames_written % max(1, int(self.fps)) == 0:
-                self._last_sync_mono = now_m
-                self._enforce_cap_and_sync(endlist=False)
-            hit_frames = self.max_frames is not None and self.frames_written >= self.max_frames
-            hit_dur = self.max_duration_s is not None and (now_m - self._start_mono) >= self.max_duration_s
-            if hit_frames or hit_dur:
+            if self._first_frame_mono is None:
+                self._first_frame_mono = now_m
+            repeat = compute_cfr_repeat_count(
+                fps=self.fps, frames_written=self.frames_written,
+                first_frame_mono=self._first_frame_mono, now_mono=now_m, max_frames=self.max_frames,
+            )
+        if repeat <= 0:
+            return False
+        if fallback is not None:
+            ok = write_cfr_fallback_frames(fallback, frame, repeat, self._io_lock)
+            with self._lock:
+                self.frames_written, self._is_open = fallback.frames_written, fallback.is_open
+            return ok
+        raw_bytes = normalize_bgr_frame(frame, self.width, self.height).tobytes()
+        ok, written_count = write_cfr_raw_frames(proc, raw_bytes, repeat, self._io_lock)
+        if not ok:
+            with self._lock:
                 self._is_open = False
-                self.needs_finalize = True
+            return False
+        should_sync = False
+        with self._lock:
+            self.frames_written += written_count
+            now_done = time.monotonic()
+            if (now_done - self._last_sync_mono) >= 0.25 or self.frames_written % max(1, int(self.fps)) == 0:
+                self._last_sync_mono, should_sync = now_done, True
+            hit_frames = self.max_frames is not None and self.frames_written >= self.max_frames
+            hit_dur = self.max_duration_s is not None and (now_done - self._start_mono) >= self.max_duration_s
+            if hit_frames or hit_dur:
+                self._is_open, self.needs_finalize = False, True
+        if should_sync:
+            self._enforce_cap_and_sync(endlist=False)
         return True
 
     def _enforce_cap_and_sync(self, endlist: bool = False) -> None:
-        if self.using_fallback or not self.dvr_dir.exists():
-            return
-        self._deferred_reap = _reap_deferred_paths(self._deferred_reap)
-        max_bytes = max(1, int(float(self._max_storage_mb) * 1024 * 1024))
-        init_path = self.dvr_dir / "init.mp4"
-        init_sz = init_path.stat().st_size if init_path.exists() else 0
-        seg_files = [p for p in sorted(self.dvr_dir.glob("seg_*.m4s")) if p.name not in self._evicted]
-        total_sz = init_sz + sum(p.stat().st_size for p in seg_files if p.exists())
-        pub_m3u8 = self.dvr_dir / "index.m3u8"
-        while total_sz > max_bytes and len(seg_files) > 1:
-            oldest = seg_files.pop(0)
-            sz = oldest.stat().st_size if oldest.exists() else 0
-            self._evicted.add(oldest.name)
-            text, segs = build_playlist_from_disk(self.dvr_dir, self._evicted, self.config.segment_seconds, endlist)
-            self._playlist_text, self._segments = text, segs
-            self._last_disk_playlist = write_playlist_atomic(pub_m3u8, text, self._last_disk_playlist)
-            try:
-                oldest.unlink()
-            except PermissionError:
-                self._deferred_reap.append(oldest)
-            except OSError:
-                pass
-            total_sz = max(0, total_sz - sz)
-        self._ring_bytes = total_sz
-        text, segs = build_playlist_from_disk(self.dvr_dir, self._evicted, self.config.segment_seconds, endlist)
-        if text:
-            self._playlist_text, self._segments = text, segs
-            self._last_disk_playlist = write_playlist_atomic(pub_m3u8, text, self._last_disk_playlist)
-        self._manifest_mono = time.monotonic()
-        self._manifest_cache = _build_manifest_payload(self)
+        with self._lock:
+            if self.using_fallback or not self.dvr_dir.exists():
+                return
+            snap = (self.dvr_dir, self._max_storage_mb, self.config.segment_seconds, set(self._evicted), list(self._deferred_reap), self._last_disk_playlist)
+        res = sync_dvr_ring_disk(
+            dvr_dir=snap[0], max_storage_mb=snap[1], segment_seconds=snap[2],
+            evicted=snap[3], deferred_reap=snap[4], last_disk_playlist=snap[5], endlist=endlist,
+        )
+        with self._lock:
+            self._deferred_reap = res["deferred_reap"]
+            self._evicted.update(res["evicted"])
+            self._ring_bytes = res["ring_bytes"]
+            if res["playlist_text"]:
+                self._playlist_text, self._segments = res["playlist_text"], res["segments"]
+                self._last_disk_playlist = res["last_disk_playlist"]
+            self._manifest_mono = time.monotonic()
+            self._manifest_cache = _build_manifest_payload(self)
 
     def update_max_storage_mb(self, max_storage_mb: float) -> float:
         """Thread-safely update the rolling ring byte cap at runtime."""
@@ -265,35 +253,39 @@ class RollingDvrWriter:
             raise ValueError("max_storage_mb must be positive")
         with self._lock:
             self._max_storage_mb = val
-            if self._is_open and not self.using_fallback:
-                self._enforce_cap_and_sync(endlist=False)
+            should_sync = self._is_open and not self.using_fallback
             self._manifest_cache = _build_manifest_payload(self)
-            return self._max_storage_mb
+        if should_sync:
+            self._enforce_cap_and_sync(endlist=False)
+        return val
 
     def release(self) -> None:
         with self._lock:
             if self._fallback_writer is not None:
-                self._fallback_writer.release()
-                self.frames_written = self._fallback_writer.frames_written
+                fallback = self._fallback_writer
+            elif not self._is_open and self._proc is None:
+                self.needs_finalize = False
+                return
+            else:
+                fallback = None
+                self._is_open = False
+                self.needs_finalize = False
+                proc, self._proc = self._proc, None
+                stderr_thread, self._stderr_thread = self._stderr_thread, None
+        if fallback is not None:
+            with self._io_lock:
+                fallback.release()
+            with self._lock:
+                self.frames_written = fallback.frames_written
                 self._is_open = False
                 self.needs_finalize = False
                 self._manifest_cache = _build_manifest_payload(self)
-                return
-            if not self._is_open and self._proc is None:
-                self.needs_finalize = False
-                return
-            self._is_open = False
-            self.needs_finalize = False
-            proc, self._proc = self._proc, None
-            stderr_thread, self._stderr_thread = self._stderr_thread, None
+            return
         _stop_ffmpeg_process(proc, stderr_thread)
+        self._enforce_cap_and_sync(endlist=True)
         with self._lock:
-            self._enforce_cap_and_sync(endlist=True)
-            self._deferred_reap = _reap_deferred_paths(self._deferred_reap)
             should_remux = bool(self._ffmpeg_bin and self.frames_written > 0)
-            ffmpeg_bin = self._ffmpeg_bin
-            playlist_path = self.dvr_dir / "index.m3u8"
-            output_path = self.output_path
+            ffmpeg_bin, playlist_path, output_path = self._ffmpeg_bin, self.dvr_dir / "index.m3u8", self.output_path
         if should_remux and ffmpeg_bin:
             remux_ok = remux_hls_to_mp4(ffmpeg_bin, playlist_path, output_path)
             with self._lock:
@@ -302,17 +294,22 @@ class RollingDvrWriter:
 
     def get_playlist_text(self) -> str:
         with self._lock:
-            self._enforce_cap_and_sync(endlist=not self._is_open)
+            endlist = not self._is_open
+        self._enforce_cap_and_sync(endlist=endlist)
+        with self._lock:
             return self._playlist_text
 
     def dvr_manifest(self) -> dict[str, Any]:
         with self._lock:
             now_m = time.monotonic()
-            if self._manifest_cache is None or self._manifest_mono is None or (now_m - self._manifest_mono) >= 0.25:
-                self._enforce_cap_and_sync(endlist=not self._is_open)
-                if self._manifest_cache is None:
-                    self._manifest_mono = now_m
-                    self._manifest_cache = _build_manifest_payload(self)
+            stale = self._manifest_cache is None or self._manifest_mono is None or (now_m - self._manifest_mono) >= 0.25
+            endlist = not self._is_open
+        if stale:
+            self._enforce_cap_and_sync(endlist=endlist)
+        with self._lock:
+            if self._manifest_cache is None:
+                self._manifest_mono = time.monotonic()
+                self._manifest_cache = _build_manifest_payload(self)
             return dict(self._manifest_cache)
 
     def snapshot(self) -> dict[str, Any]:

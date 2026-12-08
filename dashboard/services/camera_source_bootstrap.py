@@ -141,11 +141,14 @@ def _record_probe_error(
             enabled=enabled, extra={"status": "offline", "error_code": err_code},
         ))
     if err_code == "PROBE_TIMEOUT":
-        capture_runtime_exception(
-            CameraProbeTimeoutError(err_msg),
-            context={"camera_id": camera_id, "source": str(raw_source), "error_code": err_code},
-        )
-        logger.error("Camera stream [%s] '%s' probe timed out — marked offline: %s", camera_id, name, err_msg)
+        is_shutdown = _is_shutting_down() or "cancelled during shutdown" in err_msg.lower()
+        if is_shutdown:
+            logger.debug("Camera stream [%s] '%s' probe cancelled during shutdown.", camera_id, name)
+        else:
+            capture_runtime_exception(
+                CameraProbeTimeoutError(err_msg),
+                context={"camera_id": camera_id, "source": str(raw_source), "error_code": err_code},
+            )
     else:
         logger.warning("Camera stream [%s] '%s' registered offline (%s): %s", camera_id, name, err_code, raw_source)
 
@@ -206,6 +209,8 @@ def bootstrap_camera_stream(
         vs.logical_source, vs.device_name = raw_source, effective_dev_name
     mgr._processing_mode_service, mgr._in_camera_pool = coordinator.processing_mode_service, True
     mgr.is_armed = bool(cfg.get("armed", False))
+    if isinstance(cfg.get("overlays"), dict) and hasattr(mgr, "set_overlays"):
+        mgr.set_overlays(cfg["overlays"])
     with coordinator._lock:
         coordinator.streams[camera_id] = mgr
     if CameraHealthManager().get_health(camera_id).status == "error":
