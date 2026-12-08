@@ -8,9 +8,11 @@ migrations adding ``video_filename`` and ``media_offset_sec`` to ``sightings``,
 """
 
 import os
+import re
 import sqlite3
 
 _VIDEO_EXTENSIONS = (".mp4", ".mkv", ".avi", ".mov")
+_H264_SUFFIX_RE = re.compile(r"_h264$", re.IGNORECASE)
 
 UPSERT_VIDEO_RUN_SQL = """
 INSERT INTO video_runs (
@@ -34,6 +36,15 @@ ON CONFLICT(run_id) DO UPDATE SET
 def safe_video_basename(filename: str) -> str:
     """Extract canonical basename to prevent path traversal."""
     return os.path.basename(str(filename or "").strip())
+
+
+def compute_transcode_root(filename: str) -> str:
+    """Return canonical stem shared across a recording and its ``_h264`` copy."""
+    base = safe_video_basename(filename)
+    if base.lower().startswith("video:"):
+        base = base[6:]
+    stem = os.path.splitext(base)[0]
+    return _H264_SUFFIX_RE.sub("", stem).strip()
 
 
 def canonical_video_base_name(filename: str) -> str:
@@ -76,9 +87,22 @@ CREATE TABLE IF NOT EXISTS video_runs (
 );
 """
 
+_VIDEO_METADATA_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS video_metadata (
+    transcode_root TEXT PRIMARY KEY,
+    hubs_json TEXT DEFAULT '{}',
+    hud_timeline_json TEXT DEFAULT '[]',
+    zones_json TEXT DEFAULT '[]',
+    tripwires_json TEXT DEFAULT '[]',
+    hud_tags_json TEXT DEFAULT '[]',
+    updated_at REAL NOT NULL DEFAULT 0.0
+);
+"""
+
 _VIDEO_RUNS_INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_video_runs_filename ON video_runs(video_filename, timestamp DESC);",
     "CREATE INDEX IF NOT EXISTS idx_video_runs_base ON video_runs(base_filename, timestamp DESC);",
+    "CREATE INDEX IF NOT EXISTS idx_video_metadata_updated ON video_metadata(updated_at DESC);",
 )
 
 _MEDIA_COLUMN_MIGRATIONS = (
@@ -101,8 +125,9 @@ def _existing_columns(cursor: sqlite3.Cursor, table_name: str) -> set[str]:
 
 
 def apply_video_schema_migrations(cursor: sqlite3.Cursor) -> None:
-    """Idempotently create ``video_runs`` and add media-offset columns."""
+    """Idempotently create ``video_runs``, ``video_metadata``, and media columns."""
     cursor.execute(_VIDEO_RUNS_TABLE_SQL)
+    cursor.execute(_VIDEO_METADATA_TABLE_SQL)
     for index_sql in _VIDEO_RUNS_INDEXES_SQL:
         cursor.execute(index_sql)
 

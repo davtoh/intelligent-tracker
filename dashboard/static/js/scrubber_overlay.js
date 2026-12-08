@@ -292,9 +292,8 @@
     lastRenderKey = renderKey;
     overlayCtx.save();
     syncViewportCanvas(vpRect);
-    if (!videoPlayer.videoWidth || !videoPlayer.videoHeight || vRect.width === 0 || vRect.height === 0 || activeLayers.size === 0) {
-      overlayCtx.restore();
-      return;
+    if (!videoPlayer.videoWidth || !videoPlayer.videoHeight || vRect.width === 0 || vRect.height === 0 || (activeLayers.size === 0 && !window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename))) {
+      overlayCtx.restore(); return;
     }
     const { offsetX, offsetY, renderW, renderH } = renderer.computeVideoRenderBox(vRect, vpRect, videoPlayer.videoWidth, videoPlayer.videoHeight);
     const multiLayer = activeLayers.size > 1;
@@ -305,13 +304,14 @@
       const prefix = multiLayer && layer.shortLabel ? `${layer.shortLabel} · ` : '';
       renderer.renderLayerRecord(overlayCtx, record, { offsetX, offsetY, scaleX, scaleY, renderW, renderH }, layer.color, prefix, featureVisibility, layer.frameDetections);
     }
+    window.VideoHudOverlay?.renderOnScrubberCanvas?.(overlayCtx, { filename: currentFilename, currentTime, offsetX, offsetY, renderW, renderH, videoW: videoPlayer.videoWidth, videoH: videoPlayer.videoHeight, visibility: featureVisibility });
     overlayCtx.restore();
   }
 
   function startLoop() {
     if (animFrameId) return;
     function loop() {
-      if (activeLayers.size > 0 || lastRenderKey === '') render();
+      if (activeLayers.size > 0 || window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename) || lastRenderKey === '') render();
       animFrameId = (videoPlayer && !videoPlayer.paused) ? requestAnimationFrame(loop) : null;
     }
     animFrameId = requestAnimationFrame(loop);

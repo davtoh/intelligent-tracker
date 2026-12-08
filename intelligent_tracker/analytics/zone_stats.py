@@ -226,23 +226,14 @@ def evaluate_zone_capacity_limits(
         breached = getattr(zone, "_threshold_breached", False)
         if zone.occupancy > cap and not breached:
             zone._threshold_breached = True
-            ev = _emit_occupancy_threshold_event(
-                camera_id, z_name, zone.occupancy, cap, "exceeded", "warning",
-                "Zone '{}' exceeded occupancy capacity ({}/max {})".format(z_name, zone.occupancy, cap),
-                active_frame, now, event_bus, media_meta=media_meta,
-            )
+            ev = _emit_occupancy_threshold_event(camera_id, z_name, zone.occupancy, cap, "exceeded", "warning", f"Zone '{z_name}' exceeded occupancy capacity ({zone.occupancy}/max {cap})", active_frame, now, event_bus, media_meta=media_meta)
         elif zone.occupancy <= cap and breached:
             zone._threshold_breached = False
-            ev = _emit_occupancy_threshold_event(
-                camera_id, z_name, zone.occupancy, cap, "cleared", "info",
-                "Zone '{}' occupancy cleared within capacity ({}/max {})".format(z_name, zone.occupancy, cap),
-                active_frame, now, event_bus, media_meta=media_meta,
-            )
+            ev = _emit_occupancy_threshold_event(camera_id, z_name, zone.occupancy, cap, "cleared", "info", f"Zone '{z_name}' occupancy cleared within capacity ({zone.occupancy}/max {cap})", active_frame, now, event_bus, media_meta=media_meta)
         else:
             ev = None
         if ev is not None:
-            new_events.append(ev)
-            events_log.append(ev)
+            new_events.append(ev); events_log.append(ev)
     return new_events
 
 

@@ -1,6 +1,7 @@
 /* hud_hubs.css — Multi-HUB Overlays, Custom HUB Popover & Draggable #live HUD Reposition Layer */
 
 #live-hud-reposition-layer[hidden],
+#video-hud-reposition-layer[hidden],
 #studio-custom-hub-popover[hidden],
 #btn-studio-custom-hub-delete[hidden] {
   display: none;

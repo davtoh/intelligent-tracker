@@ -9,6 +9,7 @@
               <span id="scrubber-header-job-badge" class="badge-running-job" style="display: none;"></span>
             </div>
             <div class="card-actions">
+              <button type="button" class="btn btn-sm btn-outline" id="btn-video-reposition-huds" aria-pressed="false" title="Reposition video HUD cards">✥ HUDs</button>
               <button class="btn btn-sm btn-primary" id="btn-video-add-camera" disabled>➕ Add as Active Camera
                 Feed</button>
               <button class="btn btn-sm btn-outline" id="btn-video-analyze" disabled>⚡ Run Batch Analytics</button>
@@ -21,6 +22,7 @@
           <div class="scrubber-viewport">
             <video id="scrubber-video-player" playsinline preload="auto"></video>
             <canvas id="scrubber-overlay-canvas"></canvas>
+            <div id="video-hud-reposition-layer" class="live-hud-reposition-layer" hidden></div>
           </div>
 
           <!-- Interactive Playback Scrubber Toolbar -->
@@ -97,6 +99,7 @@
                 <option value="transcode_root">Group: Transcode Root</option>
                 <option value="camera">Group: Camera</option>
                 <option value="date">Group: Date</option>
+                <option value="hud_tag">Group: HUD Tag</option>
                 <option value="none">Flat List</option>
               </select>
               <select id="video-sort-by" class="form-select-sm" aria-label="Sort recordings">

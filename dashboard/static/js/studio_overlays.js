@@ -104,21 +104,11 @@
   }
 
   function bindOverlayToolbar() {
-    const state = _getState();
-    const container = document.getElementById('live-overlay-control-bar');
+    const state = _getState(), container = document.getElementById('live-overlay-control-bar');
     if (container && window.OverlayControlBar?.mount) {
-      window.OverlayControlBar.mount({
-        container,
-        variant: 'live',
-        values: state.overlays || {},
-        onToggle: (key, checked) => updateOverlays({ [key]: checked }),
-      });
+      window.OverlayControlBar.mount({ container, variant: 'live', values: state.overlays || {}, onToggle: (k, c) => updateOverlays({ [k]: c }) });
     } else {
-      VALID_OVERLAY_KEYS.forEach((key) => {
-        document.getElementById(`overlay-toggle-${key}`)?.addEventListener('change', (e) => {
-          updateOverlays({ [key]: e.target.checked });
-        });
-      });
+      VALID_OVERLAY_KEYS.forEach((key) => document.getElementById(`overlay-toggle-${key}`)?.addEventListener('change', (e) => updateOverlays({ [key]: e.target.checked })));
     }
     document.getElementById('active-camera-select')?.addEventListener('change', (e) => { if (e.target?.value) loadCameraOverlays(e.target.value, { source: 'live' }); });
     document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { const v = e.target?.value; if (v && !v.startsWith('video:') && e.target.selectedOptions?.[0]?.parentElement?.label !== 'Recorded Videos') loadCameraOverlays(v, { source: 'studio' }); });
@@ -127,31 +117,17 @@
 
   async function toggleScenarioActive(kind, cameraId, name, nextActive) {
     if (!cameraId || !name) return false;
-    const seg = kind === 'zone' ? 'zones' : 'tripwires';
-    const url = `/api/scenarios/${seg}/${encodeURIComponent(cameraId)}/${encodeURIComponent(name)}`;
+    if (window.VideoStudioBridge?.isVideoTarget?.(cameraId)) return window.VideoStudioBridge.toggleVideoScenarioActive(kind, cameraId, name, nextActive, _getState());
+    const url = `/api/scenarios/${kind === 'zone' ? 'zones' : 'tripwires'}/${encodeURIComponent(cameraId)}/${encodeURIComponent(name)}`;
     try {
-      const res = await fetch(url, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ active: Boolean(nextActive) }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        window.showToast?.(err.detail || `Failed to update ${kind}`, 'error');
-        return false;
-      }
-      const st = _getState();
-      const list = kind === 'zone' ? st.zones : st.tripwires;
-      const hit = (list || []).find((it) => it && it.name === name);
+      const res = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: Boolean(nextActive) }) });
+      if (!res.ok) { const err = await res.json().catch(() => ({})); window.showToast?.(err.detail || `Failed to update ${kind}`, 'error'); return false; }
+      const st = _getState(), hit = ((kind === 'zone' ? st.zones : st.tripwires) || []).find((it) => it && it.name === name);
       if (hit) hit.active = Boolean(nextActive);
-      renderScenarioListUI();
-      window.Studio?.drawOverlay?.();
+      renderScenarioListUI(); window.Studio?.drawOverlay?.();
       window.showToast?.(`${kind === 'zone' ? 'Zone' : 'Tripwire'} "${name}" ${nextActive ? 'activated' : 'deactivated'}`, 'info');
       return true;
-    } catch (err) {
-      window.showToast?.(`Error updating ${kind}: ${err.message}`, 'error');
-      return false;
-    }
+    } catch (err) { window.showToast?.(`Error updating ${kind}: ${err.message}`, 'error'); return false; }
   }
 
   function bindDelegatedScenarioActions() {
@@ -220,67 +196,24 @@
 
   function renderTopologyLinksUI() {
     bindDelegatedScenarioActions();
-    const state = _getState();
-    const listEl = document.getElementById('topology-links-list');
+    const state = _getState(), listEl = document.getElementById('topology-links-list');
     if (!listEl) return;
-
     listEl.innerHTML = state.topologyLinks.length === 0
       ? '<div class="empty-state">No transition links registered. Click + Add Spatial Transition.</div>'
-      : state.topologyLinks.map((l) => `
-        <div class="topology-link-card glass-panel">
-          <div class="link-flow">
-            <span class="cam-badge">${escapeHtml(l.source_camera)}</span>
-            <span class="zone-badge">${escapeHtml(l.source_zone)}</span>
-            <span class="arrow">${l.bidirectional ? '⟷' : '⟶'}</span>
-            <span class="cam-badge">${escapeHtml(l.target_camera)}</span>
-            <span class="zone-badge">${escapeHtml(l.target_zone)}</span>
-          </div>
-          <div class="link-timing">
-            <span>Transit Window: <strong>${l.t_min}s – ${l.t_max}s</strong></span> •
-            <span>Prior Boost: <strong>+${(l.prior_boost * 100).toFixed(0)}%</strong></span>
-          </div>
-          <button class="btn btn-xs btn-outline-danger" data-action="delete-topology-link" data-link-id="${escapeHtml(l.link_id)}">🗑️ Remove</button>
-        </div>
-      `).join('');
+      : state.topologyLinks.map((l) => `<div class="topology-link-card glass-panel"><div class="link-flow"><span class="cam-badge">${escapeHtml(l.source_camera)}</span><span class="zone-badge">${escapeHtml(l.source_zone)}</span><span class="arrow">${l.bidirectional ? '⟷' : '⟶'}</span><span class="cam-badge">${escapeHtml(l.target_camera)}</span><span class="zone-badge">${escapeHtml(l.target_zone)}</span></div><div class="link-timing"><span>Transit Window: <strong>${l.t_min}s – ${l.t_max}s</strong></span> • <span>Prior Boost: <strong>+${(l.prior_boost * 100).toFixed(0)}%</strong></span></div><button class="btn btn-xs btn-outline-danger" data-action="delete-topology-link" data-link-id="${escapeHtml(l.link_id)}">🗑️ Remove</button></div>`).join('');
   }
 
   function filterStudioChannels(cams, vids) {
-    const camList = Array.isArray(cams) ? cams : [];
-    const vidList = Array.isArray(vids) ? vids : [];
-    const activeRecordings = new Set();
-    camList.forEach((c) => {
-      const rec = c?.recording;
-      if (rec?.is_recording && rec.filename) {
-        const fname = String(rec.filename);
-        activeRecordings.add(fname);
-        activeRecordings.add(fname.split('/').pop().split('\\').pop());
-      }
-    });
-    const cameras = camList.filter((c) => {
-      if (!c?.id || c.enabled === false) return false;
-      const st = String(c.status || '').toLowerCase();
-      return st !== 'disabled' && st !== 'invalid';
-    });
-    const videos = vidList.filter((v) => {
-      const fn = String(v?.filename || '').trim();
-      if (!fn || v.is_recording || /\.part\.mp4$/i.test(fn)) return false;
-      if (typeof v.size_bytes === 'number' && v.size_bytes <= 0) return false;
-      return !activeRecordings.has(fn);
-    });
+    const camList = Array.isArray(cams) ? cams : [], vidList = Array.isArray(vids) ? vids : [], activeRecordings = new Set();
+    camList.forEach((c) => { const rec = c?.recording; if (rec?.is_recording && rec.filename) { const f = String(rec.filename); activeRecordings.add(f); activeRecordings.add(f.split('/').pop().split('\\').pop()); } });
+    const cameras = camList.filter((c) => c?.id && c.enabled !== false && !['disabled', 'invalid'].includes(String(c.status || '').toLowerCase()));
+    const videos = vidList.filter((v) => { const fn = String(v?.filename || '').trim(); return fn && !v.is_recording && !/\.part\.mp4$/i.test(fn) && !(typeof v.size_bytes === 'number' && v.size_bytes <= 0) && !activeRecordings.has(fn); });
     return { cameras, videos };
   }
 
   window.StudioOverlays = {
-    init: init,
-    loadCameraOverlays: loadCameraOverlays,
-    updateOverlays: updateOverlays,
-    updateOverlayCheckboxes: updateOverlayCheckboxes,
-    bindOverlayToolbar: bindOverlayToolbar,
-    renderScenarioListUI: renderScenarioListUI,
-    renderTopologyLinksUI: renderTopologyLinksUI,
-    syncLiveBevPip: syncLiveBevPip,
-    filterStudioChannels: filterStudioChannels,
-    toggleScenarioActive: toggleScenarioActive,
+    init, loadCameraOverlays, updateOverlays, updateOverlayCheckboxes, bindOverlayToolbar,
+    renderScenarioListUI, renderTopologyLinksUI, syncLiveBevPip, filterStudioChannels, toggleScenarioActive, _getState,
   };
 })();
 

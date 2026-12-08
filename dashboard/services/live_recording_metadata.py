@@ -1,14 +1,22 @@
 """Live recording canvas-layer snapshot buffering and report assembly helpers."""
 
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
+
+from dashboard.services.video_hud_timeline import (
+    create_hud_timeline_state,
+    persist_recording_video_metadata,
+    sample_hud_timeline_tick,
+)
 
 _MAX_TRAIL_POINTS = 30
 _MAX_ALERTS = 500
 
 
-def create_live_stats() -> dict[str, Any]:
+def create_live_stats(
+    overlays_getter: Callable[[], Any] | None = None,
+) -> dict[str, Any]:
     """Initialize mutable live-capture aggregation state for a new recording."""
     return {
         "frames_processed": 0,
@@ -24,7 +32,18 @@ def create_live_stats() -> dict[str, Any]:
         "start_ts": None,
         "had_tracks": False,
         "_last_inference_seq": None,
+        "_hud_timeline_state": create_hud_timeline_state(overlays_getter),
     }
+
+
+def persist_live_video_metadata(
+    db_getter: Callable[[], Any] | None,
+    meta: dict[str, Any],
+    stats: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Seed ``video_metadata`` outside locks when a live recording finalizes."""
+    db = db_getter() if callable(db_getter) else None
+    return persist_recording_video_metadata(db, meta, stats)
 
 
 def _extract_scaled_trail(trk: Any, td: dict[str, Any], sx: float, sy: float) -> list[list[float]]:
@@ -201,6 +220,7 @@ def capture_step_snapshot(
     live_stats["total_detections"] = int(live_stats.get("total_detections", 0)) + (len(detections_raw) if detections_raw else len(active_tracks))
     _accumulate_entities_and_sightings(step_res, active_tracks, rel_time, live_stats, include_identifications=is_fresh_inference)
     _accumulate_spatial_and_alerts(step_res, zones, tripwires, rel_time, live_stats, include_alerts=is_fresh_inference)
+    sample_hud_timeline_tick(live_stats.get("_hud_timeline_state"), rel_time)
     if active_tracks or live_stats.get("had_tracks"):
         live_stats["had_tracks"] = bool(active_tracks)
         entry: dict[str, Any] = {"time": rel_time, "frame": frame_idx, "source_resolution": [int(out_w), int(out_h)], "tracks": active_tracks}

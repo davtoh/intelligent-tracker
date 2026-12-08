@@ -143,6 +143,7 @@ def _init_manager_runtime(manager: "StreamManager") -> None:
         db_getter=lambda: getattr(manager, "db", None),
         mode_service_getter=lambda: getattr(manager, "_processing_mode_service", None),
     )
+    manager._recording_controller._overlays_getter = manager.get_overlays
     manager._subscribers = manager._subscriber_registry._subscribers
     manager._ws_subscribers = manager._subscriber_registry._ws_subscribers
     manager._subscriber_lock = manager._subscriber_registry._lock

@@ -200,45 +200,31 @@
   }
 
   function drawNormalArrow(ctx, mx, my, tx, ty, color, label) {
-    const angle = Math.atan2(ty - my, tx - mx);
+    const a = Math.atan2(ty - my, tx - mx);
     ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(tx, ty); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(tx, ty);
-    ctx.lineTo(tx - 6 * Math.cos(angle - 0.55), ty - 6 * Math.sin(angle - 0.55));
-    ctx.lineTo(tx - 6 * Math.cos(angle + 0.55), ty - 6 * Math.sin(angle + 0.55));
-    ctx.closePath(); ctx.fill();
-    ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, tx + Math.cos(angle) * 6, ty + Math.sin(angle) * 6);
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx - 6 * Math.cos(a - 0.55), ty - 6 * Math.sin(a - 0.55)); ctx.lineTo(tx - 6 * Math.cos(a + 0.55), ty - 6 * Math.sin(a + 0.55)); ctx.closePath(); ctx.fill();
+    ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, tx + Math.cos(a) * 6, ty + Math.sin(a) * 6);
   }
 
   function drawTripwires(ctx, tripwires, transform, options = {}) {
     if (!ctx || !Array.isArray(tripwires)) return;
-    const { ox, oy, sx, sy } = unpackTransform(transform);
-    const showInactive = Boolean(options?.showInactive);
+    const { ox, oy, sx, sy } = unpackTransform(transform), showInactive = Boolean(options?.showInactive);
     tripwires.forEach((tw) => {
       const isActive = tw?.active !== false;
       if (!isActive && !showInactive) return;
       const seg = tw?.line || tw?.line_segment;
       if (!Array.isArray(seg) || seg.length < 2) return;
-      const p1 = Array.isArray(seg[0]) ? seg[0] : [seg[0], seg[1]];
-      const p2 = Array.isArray(seg[1]) ? seg[1] : [seg[2], seg[3]];
-      const x1 = ox + p1[0] * sx, y1 = oy + p1[1] * sy;
-      const x2 = ox + p2[0] * sx, y2 = oy + p2[1] * sy;
-      ctx.save();
-      if (!isActive) ctx.globalAlpha = 0.45;
+      const p1 = Array.isArray(seg[0]) ? seg[0] : [seg[0], seg[1]], p2 = Array.isArray(seg[1]) ? seg[1] : [seg[2], seg[3]];
+      const x1 = ox + p1[0] * sx, y1 = oy + p1[1] * sy, x2 = ox + p2[0] * sx, y2 = oy + p2[1] * sy;
+      ctx.save(); if (!isActive) ctx.globalAlpha = 0.45;
       ctx.strokeStyle = isActive ? '#f59e0b' : '#94a3b8'; ctx.lineWidth = 2.5;
-      if (typeof ctx.setLineDash === 'function') ctx.setLineDash(isActive ? [6, 4] : [4, 6]);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
-      const handle = computeTripwireFlipHandle([x1, y1], [x2, y2], 22);
-      if (handle && handle.len >= 12) {
-        drawNormalArrow(ctx, handle.midX, handle.midY, handle.inTip[0], handle.inTip[1], isActive ? '#10b981' : '#94a3b8', 'IN');
-        drawNormalArrow(ctx, handle.midX, handle.midY, handle.outTip[0], handle.outTip[1], isActive ? '#f43f5e' : '#94a3b8', 'OUT');
-      }
+      ctx.setLineDash?.(isActive ? [6, 4] : [4, 6]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash?.([]);
+      const h = computeTripwireFlipHandle([x1, y1], [x2, y2], 22);
+      if (h && h.len >= 12) { drawNormalArrow(ctx, h.midX, h.midY, h.inTip[0], h.inTip[1], isActive ? '#10b981' : '#94a3b8', 'IN'); drawNormalArrow(ctx, h.midX, h.midY, h.outTip[0], h.outTip[1], isActive ? '#f43f5e' : '#94a3b8', 'OUT'); }
       const counts = isActive && (tw.in_count != null || tw.out_count != null) ? ` ${tw.in_count || 0}/${tw.out_count || 0}` : '';
-      const pillOpts = isActive ? PALETTES[1] : { labelBg: 'rgba(71, 85, 105, 0.85)', text: '#e2e8f0' };
-      drawLabelPill(ctx, `${tw.name || 'Tripwire'}${counts}${isActive ? '' : ' [Inactive]'}`, (x1 + x2) / 2, (y1 + y2) / 2 - 9, pillOpts);
+      drawLabelPill(ctx, `${tw.name || 'Tripwire'}${counts}${isActive ? '' : ' [Inactive]'}`, (x1 + x2) / 2, (y1 + y2) / 2 - 9, isActive ? PALETTES[1] : { labelBg: 'rgba(71, 85, 105, 0.85)', text: '#e2e8f0' });
       ctx.restore();
     });
   }

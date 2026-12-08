@@ -11,7 +11,7 @@ import uuid
 
 import numpy as np
 
-from dashboard.services.live_recording_metadata import build_live_capture_report, capture_step_snapshot, create_live_stats
+from dashboard.services.live_recording_metadata import build_live_capture_report, capture_step_snapshot, create_live_stats, persist_live_video_metadata
 from dashboard.services.recording_dvr_bridge import create_recording_writer, finalize_dvr_session, release_recording_writer
 from dashboard.services.recording_transcode_helper import maybe_queue_h264_transcode
 from intelligent_tracker.video import PipelineVideoWriter
@@ -161,7 +161,7 @@ class StreamRecordingController:
                 "processing_mode": proc_mode, "deferred_job_id": None,
             }
             self._recorded_frames = []
-            self._live_stats = create_live_stats()
+            self._live_stats = create_live_stats(overlays_getter=getattr(self, "_overlays_getter", None))
             self._stat_cache = None
             return self.status()
 
@@ -242,6 +242,7 @@ class StreamRecordingController:
         """Release writer, finalize DVR, and persist run strictly outside _lock."""
         updates: dict[str, Any] = release_recording_writer(writer, meta)
         finalize_dvr_session(meta)
+        persist_live_video_metadata(self._db_getter, meta, stats)
         out_path = meta.get("output_path")
         output_exists = bool(out_path and os.path.exists(out_path))
         remux_failed = (meta.get("remux_ok") is False) or (bool(meta.get("dvr_id")) and not output_exists)

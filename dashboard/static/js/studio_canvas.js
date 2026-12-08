@@ -162,25 +162,18 @@
   }
 
   function drawStudioDomHubPlaceholders(ctx, canvas, saved, mode) {
-    if (!ctx || !canvas || mode === 'place_hud' || saved?.overlayVisibility?.hud === false) return;
-    if (!window.HudHubManager?.getHub || !saved?.activeCamera) return;
+    if (!ctx || !canvas || mode === 'place_hud' || saved?.overlayVisibility?.hud === false || !window.HudHubManager?.getHub || !saved?.activeCamera) return;
     const w = canvas.width || 640, h = canvas.height || 480;
     ['bev_hub', 'preview_hub'].forEach((hubId) => {
       const hub = window.HudHubManager.getHub(saved.activeCamera, hubId);
       if (!hub || hub.visible === false) return;
-      const rect = window.CanvasHudOverlay?.resolveHudCardRect?.(hub, 150, 36, w, h)
-        || { x: Math.round(4 + (hub.x || 0.7) * Math.max(0, w - 158)), y: Math.round(4 + (hub.y || 0.7) * Math.max(0, h - 44)), width: 150, height: 36 };
-      const colors = window.HubStyleHelper?.resolveRenderColors?.(hub, {
-        bg_color: '#0f172a', bg_opacity: 0.55, text_color: '#bae6fd', stroke_color: 'rgba(56, 189, 248, 0.48)',
-      }) || { fillStyle: 'rgba(15, 23, 42, 0.55)', strokeStyle: 'rgba(56, 189, 248, 0.48)', textColor: '#bae6fd' };
-      ctx.save();
-      ctx.setLineDash?.([4, 3]);
+      const rect = window.CanvasHudOverlay?.resolveHudCardRect?.(hub, 150, 36, w, h) || { x: Math.round(4 + (hub.x || 0.7) * Math.max(0, w - 158)), y: Math.round(4 + (hub.y || 0.7) * Math.max(0, h - 44)), width: 150, height: 36 };
+      const colors = window.HubStyleHelper?.resolveRenderColors?.(hub, { bg_color: '#0f172a', bg_opacity: 0.55, text_color: '#bae6fd', stroke_color: 'rgba(56, 189, 248, 0.48)' }) || { fillStyle: 'rgba(15, 23, 42, 0.55)', strokeStyle: 'rgba(56, 189, 248, 0.48)', textColor: '#bae6fd' };
+      ctx.save(); ctx.setLineDash?.([4, 3]);
       ctx.fillStyle = colors.fillStyle; ctx.strokeStyle = colors.strokeStyle; ctx.lineWidth = 1;
       ctx.fillRect(rect.x, rect.y, rect.width, rect.height); ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
-      ctx.setLineDash?.([]);
-      ctx.fillStyle = colors.textColor; ctx.font = '10px Inter, sans-serif';
-      ctx.fillText(hub.label || hubId, rect.x + 8, rect.y + 12);
-      ctx.restore();
+      ctx.setLineDash?.([]); ctx.fillStyle = colors.textColor; ctx.font = '10px Inter, sans-serif';
+      ctx.fillText(hub.label || hubId, rect.x + 8, rect.y + 12); ctx.restore();
     });
   }
 

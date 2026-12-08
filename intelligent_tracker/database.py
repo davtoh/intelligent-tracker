@@ -42,6 +42,7 @@ from intelligent_tracker.repositories import (
     LearnedClassMixin,
     ReviewDecisionMixin,
     AlertRulesMixin,
+    VideoMetadataMixin,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,7 @@ class TrackerDB(
     LearnedClassMixin,
     ReviewDecisionMixin,
     AlertRulesMixin,
+    VideoMetadataMixin,
 ):
     """
     Thread-safe SQLite database manager for entities, Re-ID signatures, and sightings.

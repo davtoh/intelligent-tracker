@@ -1,5 +1,18 @@
 # Changelog
 
+## [2026-12-08] feat: Session 6 Step 4: Active/Inactive zones & tripwires (OBS-162), Studio HUB drag-reposition & styling (OBS-140), SQLite video_metadata with sparse live_capture HUD timeline, #videos HUD overlay/search/reposition (OBS-148, OBS-150), and isolated video-scoped #studio editing via /api/video-scenarios/* (OBS-161)
+- **Type**: feat
+- **Files** (25):
+  - `.diagnostics/probes/video_studio_contract_probe.py`
+  - `configs/scenarios.yaml`
+  - `dashboard/routers/videos.py`
+  - `dashboard/services/live_recording_metadata.py`
+  - `dashboard/services/stream_recording.py`
+  - `dashboard/services/video_library_metadata.py`
+  - `dashboard/static/css/hud_hubs.css`
+  - `dashboard/static/js/scrubber_overlay.js`
+  - ... (+17 more)
+
 ## [2026-12-08] refactor: Scale Full Realtime throughput and add Process Monitor active controls
 - **Type**: refactor
 - **Files** (14):
@@ -134,17 +147,3 @@
   - `dashboard/static/js/journey_search.js`
   - `dashboard/static/partials/scripts_studio.html`
   - ... (+12 more)
-
-## [2026-12-02] Fixed: Session 3 Step 3: Cross-Platform Camera Discovery, Low-Overhead Debug Runtime & Trace Hardening
-- **Type**: Fixed
-- **Summary**: Completed OBS-079..082 (DirectShow/AVFoundation/V4L2 enumeration & virtual camera filtering), OBS-049 (EventLoopStallWatchdog, opt-in --asyncio-debug & scheduler-aware AI lag), and TRC-015/017/018 (AsyncInferenceWorker None safety, StreamPoolCoordinator/CameraPoolQueryMixin non-dict config guards, deterministic SQLite/EventBus init-failure rollback).
-- **Files** (8):
-  - `dashboard/services/async_inference_worker.py`
-  - `dashboard/services/stream_pool_coordinator.py`
-  - `dashboard/services/camera_pool_queries.py`
-  - `dashboard/camera_pool.py`
-  - `dashboard/services/app_lifecycle_helpers.py`
-  - `dashboard/app.py`
-  - `.diagnostics/probes/cold_boot_world_probe.py`
-  - `tests/test_step3_hardware_discovery_and_traces.py`
-- **Verification**: diagnose.py audit + 44 targeted tests + cold_boot_world_probe + camera_hardware + sphinx -W

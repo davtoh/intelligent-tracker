@@ -29,6 +29,7 @@ from intelligent_tracker.repositories.world_pose_repo import WorldPoseMixin
 from intelligent_tracker.repositories.learned_class_repo import LearnedClassMixin
 from intelligent_tracker.repositories.review_decision_repo import ReviewDecisionMixin
 from intelligent_tracker.repositories.alert_rules_repo import AlertRulesMixin
+from intelligent_tracker.repositories.video_metadata_repo import VideoMetadataMixin
 
 __all__ = [
     "SQLiteConnectionCoordinator",
@@ -52,5 +53,6 @@ __all__ = [
     "LearnedClassMixin",
     "ReviewDecisionMixin",
     "AlertRulesMixin",
+    "VideoMetadataMixin",
 ]
 

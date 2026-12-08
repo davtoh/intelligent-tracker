@@ -9,19 +9,12 @@ import os
 import re
 from typing import Any
 
+from dashboard.services.video_hud_timeline import extract_hud_search_fields
+from intelligent_tracker.repositories.video_schema import compute_transcode_root
+
 _RECORDING_CAMERA_RE = re.compile(
     r"^(.+?)_(\d{8})_(\d{6})(?:_[0-9a-fA-F]+)?(?:_h264)?\.[^.]+$"
 )
-_H264_SUFFIX_RE = re.compile(r"_h264$", re.IGNORECASE)
-
-
-def compute_transcode_root(filename: str) -> str:
-    """Return canonical stem shared by an original clip and its ``_h264`` copy."""
-    base = os.path.basename(str(filename or "").strip())
-    if not base:
-        return ""
-    stem, _ext = os.path.splitext(base)
-    return _H264_SUFFIX_RE.sub("", stem)
 
 
 def parse_camera_id_from_filename(filename: str) -> str | None:
@@ -95,14 +88,37 @@ def build_video_run_index(db: Any) -> dict[str, dict[str, Any]]:
     return index
 
 
+def build_video_metadata_index(db: Any) -> dict[str, dict[str, Any]]:
+    """Index ``video_metadata`` search fields by ``transcode_root`` in one query."""
+    if db is None or not hasattr(db, "list_video_metadata"):
+        return {}
+    rows = db.list_video_metadata() or {}
+    out: dict[str, dict[str, Any]] = {}
+    for root, rec in rows.items():
+        if not root or not isinstance(rec, dict):
+            continue
+        fields = extract_hud_search_fields(
+            rec.get("hubs"),
+            rec.get("hud_timeline"),
+            rec.get("hud_tags"),
+        )
+        out[root] = {
+            **fields,
+            "has_video_metadata": True,
+        }
+    return out
+
+
 def enrich_video_entry(
     entry: dict[str, Any],
     run_index: dict[str, dict[str, Any]],
+    metadata_index: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Attach library grouping/filter metadata to a serialized video entry."""
+    """Attach library grouping/filter and HUD search metadata to a video entry."""
     filename = str(entry.get("filename") or "")
     transcode_root = compute_transcode_root(filename)
     run_meta = run_index.get(transcode_root, {})
+    hud_meta = (metadata_index or {}).get(transcode_root, {})
     parsed_cam = parse_camera_id_from_filename(filename)
     camera_id = entry.get("camera_id") or run_meta.get("camera_id") or parsed_cam
     recorded_at = entry.get("recorded_at")
@@ -121,4 +137,8 @@ def enrich_video_entry(
         "transcode_root": transcode_root,
         "has_analytics": bool(run_meta.get("has_analytics", False)),
         "run_count": int(run_meta.get("run_count", 0)),
+        "hud_titles": list(hud_meta.get("hud_titles") or []),
+        "hud_labels": list(hud_meta.get("hud_labels") or []),
+        "hud_tags": list(hud_meta.get("hud_tags") or []),
+        "has_video_metadata": bool(hud_meta.get("has_video_metadata", False)),
     }

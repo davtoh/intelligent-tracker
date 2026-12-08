@@ -176,7 +176,7 @@
 
   async function loadCameraScenario(cameraId) {
     if (!cameraId) return;
-    if (studioState.isVideo || isVideoId(cameraId)) { studioState.zones = []; studioState.tripwires = []; studioState.homography = null; window.StudioOverlays?.renderScenarioListUI?.(); drawOverlay(); renderBEVMinimap(); return; }
+    if (studioState.isVideo || isVideoId(cameraId)) { if (window.VideoStudioBridge?.loadIntoStudio) return window.VideoStudioBridge.loadIntoStudio(cameraId, studioState, drawOverlay); studioState.zones = []; studioState.tripwires = []; studioState.homography = null; window.StudioOverlays?.renderScenarioListUI?.(); drawOverlay(); renderBEVMinimap(); return; }
     try {
       const res = await fetch(`/api/scenarios/${encodeURIComponent(cameraId)}`);
       if (!res.ok) return;
@@ -197,7 +197,7 @@
   }
 
   function requireActiveCamera() {
-    if (studioState.activeCamera && !studioState.isVideo && !isVideoId(studioState.activeCamera)) return true;
+    if (studioState.activeCamera && ((!studioState.isVideo && !isVideoId(studioState.activeCamera)) || window.VideoStudioBridge?.canEditVideo?.(studioState.activeCamera))) return true;
     showToast(studioState.isVideo ? 'Video Channel Read-Only' : 'No Channel Selected', studioState.isVideo ? 'Select a camera profile to edit zones, tripwires, or calibration.' : 'Select a camera profile first.', 'warning');
     return false;
   }
@@ -216,7 +216,8 @@
   const jsonPost = (body) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
   function saveZone(zoneData) {
-    if (isVideoId(zoneData?.camera_id) || (!zoneData?.camera_id && !requireActiveCamera())) return Promise.resolve();
+    if (isVideoId(zoneData?.camera_id) || (!zoneData?.camera_id && studioState.isVideo)) return window.VideoStudioBridge?.saveVideoZone?.(zoneData, studioState, () => { setStudioMode('idle'); drawOverlay(); }) || Promise.resolve();
+    if (!zoneData?.camera_id && !requireActiveCamera()) return Promise.resolve();
     return studioRequest('/api/scenarios/zones', jsonPost(zoneData), 'Zone Saved', `Spatial zone '${zoneData.name}' saved.`, 'Error saving zone', () => {
       setStudioMode('idle'); updateStudioStatus(`Zone '${zoneData.name}' saved successfully.`); loadCameraScenario(zoneData.camera_id);
     });
@@ -229,7 +230,8 @@
   }
 
   function saveTripwire(tripwireData) {
-    if (isVideoId(tripwireData?.camera_id) || (!tripwireData?.camera_id && !requireActiveCamera())) return Promise.resolve();
+    if (isVideoId(tripwireData?.camera_id) || (!tripwireData?.camera_id && studioState.isVideo)) return window.VideoStudioBridge?.saveVideoTripwire?.(tripwireData, studioState, () => { setStudioMode('idle'); drawOverlay(); }) || Promise.resolve();
+    if (!tripwireData?.camera_id && !requireActiveCamera()) return Promise.resolve();
     return studioRequest('/api/scenarios/tripwires', jsonPost(tripwireData), 'Tripwire Saved', `Directional tripwire '${tripwireData.name}' saved.`, 'Error saving tripwire', () => {
       setStudioMode('idle'); updateStudioStatus(`Tripwire '${tripwireData.name}' saved successfully.`); loadCameraScenario(tripwireData.camera_id);
     });

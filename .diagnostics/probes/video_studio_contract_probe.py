@@ -322,6 +322,8 @@ def run_probe() -> dict[str, Any]:
         _check_entity_tagger_sync(tmp, failures, checks)
         _check_js_payload_parity(failures, checks)
         _check_batch_provenance_and_camera_test(tmp, failures, checks)
+        from video_metadata_contract_checks import check_video_metadata_and_studio_isolation
+        check_video_metadata_and_studio_isolation(tmp, failures, checks)
 
     status = "error" if failures else "ok"
     summary = (

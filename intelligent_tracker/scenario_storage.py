@@ -181,23 +181,8 @@ def load_scenarios_from_yaml(
 
 
 def _serialize_camera_entry(c_entry: dict[str, Any]) -> dict[str, Any]:
-    zones = [
-        {
-            "name": z.name, "dwell_threshold": z.dwell_threshold, "color": list(z.color),
-            "polygon": z.polygon.tolist() if hasattr(z.polygon, "tolist") else list(z.polygon),
-            "capacity_limit": getattr(z, "capacity_limit", None), "category_filter": getattr(z, "category_filter", ""),
-            "active": bool(getattr(z, "active", True)),
-        }
-        for z in c_entry["zones"].values()
-    ]
-    tripwires = [
-        {
-            "name": tw.name, "bidirectional": tw.bidirectional, "color": list(tw.color),
-            "line_segment": [list(tw.line_segment[0]), list(tw.line_segment[1])],
-            "active": bool(getattr(tw, "active", True)),
-        }
-        for tw in c_entry["tripwires"].values()
-    ]
+    zones = [{"name": z.name, "dwell_threshold": z.dwell_threshold, "color": list(z.color), "polygon": z.polygon.tolist() if hasattr(z.polygon, "tolist") else list(z.polygon), "capacity_limit": getattr(z, "capacity_limit", None), "category_filter": getattr(z, "category_filter", ""), "active": bool(getattr(z, "active", True))} for z in c_entry["zones"].values()]
+    tripwires = [{"name": tw.name, "bidirectional": tw.bidirectional, "color": list(tw.color), "line_segment": [list(tw.line_segment[0]), list(tw.line_segment[1])], "active": bool(getattr(tw, "active", True))} for tw in c_entry["tripwires"].values()]
     homography = c_entry["homography"].to_dict() if c_entry["homography"].is_calibrated else {}
     return {"zones": zones, "tripwires": tripwires, "homography": homography}
 
