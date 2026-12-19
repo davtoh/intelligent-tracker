@@ -95,6 +95,14 @@ def _build_hello_payload(limits: MultiviewLimits) -> dict[str, Any]:
     }
 
 
+def _add_multiview_subscriber(mgr: Any, sub_id: str) -> None:
+    """Register a thumbnail-only multiview lease without forcing full-res raw JPEG encodes."""
+    try:
+        mgr.add_subscriber(sub_id, annotated=False, thumbnail_only=True)
+    except TypeError:
+        mgr.add_subscriber(sub_id, annotated=False)
+
+
 def _rebind_stream_leases(session: Any, cam_id: str, old_mgr: Any, new_mgr: Any) -> Any:
     """Migrate subscriber lease and frame waiter from a restarted StreamManager to ``new_mgr``."""
     width = session._desired[2] if session._desired else 640
@@ -109,7 +117,7 @@ def _rebind_stream_leases(session: Any, cam_id: str, old_mgr: Any, new_mgr: Any)
     tier = width
     if getattr(new_mgr, "thumbnail_cache", None) is not None:
         tier = new_mgr.thumbnail_cache.acquire_lease(session._session_id, width, fps)
-    new_mgr.add_subscriber(session._sub_id(cam_id), annotated=False)
+    _add_multiview_subscriber(new_mgr, session._sub_id(cam_id))
     if session._loop is not None and session._frame_event is not None:
         new_mgr.register_frame_waiter(session._loop, session._frame_event)
     session._active[cam_id] = (new_mgr, tier)
@@ -122,7 +130,7 @@ def update_subscription_tier(session: Any, cam_id: str, mgr: Any, tier: int) -> 
     """Update active subscription tier, resetting sent-seq cache when the tier changes."""
     prev_entry = session._active.get(cam_id)
     if prev_entry is None:
-        mgr.add_subscriber(session._sub_id(cam_id), annotated=False)
+        _add_multiview_subscriber(mgr, session._sub_id(cam_id))
         if session._loop is not None and session._frame_event is not None:
             mgr.register_frame_waiter(session._loop, session._frame_event)
     elif prev_entry[1] != tier:

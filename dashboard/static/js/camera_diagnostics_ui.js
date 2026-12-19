@@ -31,7 +31,10 @@
   function init() {
     bindEvents();
     // Intercept active camera updates to show/hide error overlays
-    setInterval(checkActiveCameraHealth, 3000);
+    setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      checkActiveCameraHealth();
+    }, 3000);
   }
 
   function bindDiagActionButton(btn, urlForCam, label, busyLabel, idleLabel, onSuccess) {

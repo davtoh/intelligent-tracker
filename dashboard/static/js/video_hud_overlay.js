@@ -26,11 +26,13 @@
     const timeline = Array.isArray(scenario.hud_timeline) ? scenario.hud_timeline : [];
     if (timeline.length > 0) {
       const t = Number.isFinite(Number(currentTime)) ? Number(currentTime) : 0;
-      let chosen = timeline[0];
-      for (let i = 0; i < timeline.length; i += 1) {
-        if (Number(timeline[i]?.time || 0) <= t + 0.001) chosen = timeline[i];
-        else break;
+      let lo = 0, hi = timeline.length - 1, best = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (Number(timeline[mid]?.time || 0) <= t + 0.001) { best = mid; lo = mid + 1; }
+        else hi = mid - 1;
       }
+      const chosen = timeline[best];
       if (chosen?.hubs && typeof chosen.hubs === 'object') return chosen.hubs;
     }
     return (scenario.hubs && typeof scenario.hubs === 'object') ? scenario.hubs : {};

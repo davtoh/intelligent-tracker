@@ -1,6 +1,7 @@
 """Process-wide shared ONNX Runtime InferenceSession pool with bounded thread tuning."""
 
 from collections.abc import Sequence
+import contextlib
 import os
 import threading
 from typing import Any
@@ -84,6 +85,10 @@ def _build_session(model_path: str, providers: list[str], intra: int, inter: int
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     opts.intra_op_num_threads = intra
     opts.inter_op_num_threads = inter
+    if any(p in ("DmlExecutionProvider", "DirectMLExecutionProvider") for p in providers):
+        opts.enable_mem_pattern = False
+    with contextlib.suppress(Exception):
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
     return ort.InferenceSession(model_path, sess_options=opts, providers=providers)
 
 

@@ -90,7 +90,9 @@ class AsyncThumbnailDispatcher:
                 continue
             frame, seq, ts_s, mono_s = item
             try:
-                maybe_update_manager_thumbnail(self._manager, frame, seq, ts_s, mono_s=mono_s)
+                updated = maybe_update_manager_thumbnail(self._manager, frame, seq, ts_s, mono_s=mono_s)
+                if updated is not False and callable(notify := getattr(self._manager, "notify_frame_ready", None)):
+                    notify()
             except Exception as exc:
                 logger.debug("AsyncThumbnailDispatcher encode skipped: %s", exc)
 

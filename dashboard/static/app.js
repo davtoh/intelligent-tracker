@@ -205,6 +205,7 @@ document.addEventListener('DOMContentLoaded', () => {
     state.zones = data.zones || state.zones;
     state.tripwires = data.tripwires || state.tripwires;
     if (data.heatmap !== undefined) state.heatmap = data.heatmap;
+    if ((typeof document !== 'undefined' && document.hidden) || state.activeTab !== 'tab-live') return;
     let totalCrossed = 0;
     if (data.tripwires) data.tripwires.forEach((tw) => { totalCrossed += (tw.in_count + tw.out_count); });
     window.TelemetryGateway?.updateKpiDisplays(data, state.tracks.length, totalCrossed, activeCameraId);
@@ -238,13 +239,19 @@ document.addEventListener('DOMContentLoaded', () => {
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
-      state.hoveredTrack = window.InteractiveCanvas?.findHoveredTrack(mx, my, canvas, videoImg, state.tracks);
-      syncCanvas();
-      if (state.hoveredTrack) {
-        window.InteractiveCanvas?.updateTooltip(state.hoveredTrack, canvas, videoImg);
-      } else {
-        const tooltip = document.getElementById('track-tooltip');
-        if (tooltip) tooltip.style.display = 'none';
+      const prevTrack = state.hoveredTrack;
+      const nextTrack = window.InteractiveCanvas?.findHoveredTrack(mx, my, canvas, videoImg, state.tracks);
+      state.hoveredTrack = nextTrack;
+      const prevId = prevTrack ? (prevTrack.track_id ?? prevTrack.id) : null;
+      const nextId = nextTrack ? (nextTrack.track_id ?? nextTrack.id) : null;
+      if (prevId !== nextId) {
+        syncCanvas();
+        if (nextTrack) {
+          window.InteractiveCanvas?.updateTooltip(nextTrack, canvas, videoImg);
+        } else {
+          const tooltip = document.getElementById('track-tooltip');
+          if (tooltip) tooltip.style.display = 'none';
+        }
       }
     });
 
@@ -273,6 +280,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      window.GridTileOverlay?.stopAlertsPoll?.();
       if (state.activeTab === 'tab-videos') window.VideoScrubber?.onTabLeave?.();
       else if (state.activeTab === 'tab-live') detachLiveStream();
     } else {

@@ -7,10 +7,43 @@ metadata for ``GET /api/videos`` using a single ``video_runs`` lookup.
 
 import os
 import re
+import threading
 from typing import Any
 
 from dashboard.services.video_hud_timeline import extract_hud_search_fields
 from intelligent_tracker.repositories.video_schema import compute_transcode_root
+
+_PROBE_CACHE_LOCK = threading.Lock()
+_PROBE_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+_PROBE_CACHE_MAX = 512
+
+
+def probe_video_cached(path: str) -> dict[str, Any]:
+    """Cache VideoTranscodeService.probe_video results by (abspath, mtime_ns, size)."""
+    from dashboard.services.video_transcoder import VideoTranscodeService
+
+    abspath = os.path.abspath(path)
+    try:
+        st = os.stat(abspath)
+        key = (abspath, int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return VideoTranscodeService.probe_video(path)
+    with _PROBE_CACHE_LOCK:
+        cached = _PROBE_CACHE.get(key)
+        if cached is not None:
+            return dict(cached)
+    probe = VideoTranscodeService.probe_video(path)
+    with _PROBE_CACHE_LOCK:
+        if len(_PROBE_CACHE) >= _PROBE_CACHE_MAX:
+            _PROBE_CACHE.pop(next(iter(_PROBE_CACHE)), None)
+        _PROBE_CACHE[key] = dict(probe)
+    return dict(probe)
+
+
+def clear_probe_video_cache() -> None:
+    """Clear the cached video probe metadata dictionary."""
+    with _PROBE_CACHE_LOCK:
+        _PROBE_CACHE.clear()
 
 _RECORDING_CAMERA_RE = re.compile(
     r"^(.+?)_(\d{8})_(\d{6})(?:_[0-9a-fA-F]+)?(?:_h264)?\.[^.]+$"
@@ -97,11 +130,12 @@ def build_video_metadata_index(db: Any) -> dict[str, dict[str, Any]]:
     for root, rec in rows.items():
         if not root or not isinstance(rec, dict):
             continue
-        fields = extract_hud_search_fields(
-            rec.get("hubs"),
-            rec.get("hud_timeline"),
-            rec.get("hud_tags"),
-        )
+        timeline = rec.get("hud_timeline")
+        existing_tags = rec.get("hud_tags")
+        if existing_tags and not timeline and not rec.get("hubs"):
+            fields = {"hud_titles": [], "hud_labels": [], "hud_tags": list(existing_tags)}
+        else:
+            fields = extract_hud_search_fields(rec.get("hubs"), timeline, existing_tags)
         out[root] = {
             **fields,
             "has_video_metadata": True,

@@ -173,14 +173,26 @@
     });
     if (trailsByKey.size === 0) return tracks;
     const recTime = Number(record.time);
-    for (let i = 0; i < frameDetections.length; i += 1) {
+    let endIdx = frameDetections.length - 1;
+    if (Number.isFinite(recTime)) {
+      let lo = 0, hi = frameDetections.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (Number(frameDetections[mid]?.time) <= recTime + 1e-6) { endIdx = mid; lo = mid + 1; }
+        else hi = mid - 1;
+      }
+    }
+    let startIdx = endIdx;
+    while (startIdx > 0) {
+      const ft = Number(frameDetections[startIdx - 1]?.time);
+      if (Number.isFinite(recTime) && Number.isFinite(ft) && (recTime - ft) > lookbackSec) break;
+      startIdx -= 1;
+    }
+    for (let i = startIdx; i <= endIdx; i += 1) {
       const f = frameDetections[i];
       if (!f || !Array.isArray(f.tracks)) continue;
       const ft = Number(f.time);
-      if (Number.isFinite(recTime) && Number.isFinite(ft)) {
-        if (ft > recTime + 1e-6) break;
-        if ((recTime - ft) > lookbackSec) continue;
-      }
+      if (Number.isFinite(recTime) && Number.isFinite(ft) && ((ft > recTime + 1e-6) || (recTime - ft) > lookbackSec)) continue;
       f.tracks.forEach((trk) => {
         const key = String(trk?.track_id ?? trk?.id ?? '');
         const list = trailsByKey.get(key);

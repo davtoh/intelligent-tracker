@@ -57,13 +57,15 @@ class StreamSubscriberRegistry:
         with self._lock:
             self._is_hibernating = bool(val)
 
-    def add_subscriber(self, sub_id: Optional[str] = None, annotated: bool = True) -> str:
-        """Register an active client subscriber (MJPEG stream or WebSocket) with a leased token."""
+    def add_subscriber(
+        self, sub_id: Optional[str] = None, annotated: bool = True, *, thumbnail_only: bool = False,
+    ) -> str:
+        """Register an active client subscriber (MJPEG, WS, or thumbnail-only lease)."""
         token = str(sub_id) if sub_id else uuid.uuid4().hex
         now = time.time()
         with self._lock:
             self._subscribers[token] = now
-            self._subscriber_modes[token] = bool(annotated)
+            self._subscriber_modes[token] = "thumbnail" if thumbnail_only else bool(annotated)
 
         if self.resume_callback is not None:
             try:
@@ -102,14 +104,14 @@ class StreamSubscriberRegistry:
         """Return True when at least one non-expired raw MJPEG subscriber is active."""
         with self._lock:
             _prune_expired_and_count(self)
-            return any(not ann for ann in self._subscriber_modes.values())
+            return any(mode is False for mode in self._subscriber_modes.values())
 
     @property
     def has_annotated_subscribers(self) -> bool:
         """Return True when at least one non-expired annotated MJPEG subscriber is active."""
         with self._lock:
             _prune_expired_and_count(self)
-            return any(ann for ann in self._subscriber_modes.values())
+            return any(mode is True for mode in self._subscriber_modes.values())
 
     def register_ws_subscriber(self, sub: Any) -> None:
         """Register an active WebSocket subscriber queue."""
@@ -152,9 +154,13 @@ class StreamSubscriberRegistry:
 class StreamSubscriberMixin:
     """Mixin delegating subscriber lifecycle and telemetry distribution to _subscriber_registry."""
 
-    def add_subscriber(self, sub_id: Optional[str] = None, annotated: bool = True) -> str:
+    def add_subscriber(
+        self, sub_id: Optional[str] = None, annotated: bool = True, *, thumbnail_only: bool = False,
+    ) -> str:
         """Register an active client subscriber with a leased token."""
-        return self._subscriber_registry.add_subscriber(sub_id, annotated=annotated)
+        return self._subscriber_registry.add_subscriber(
+            sub_id, annotated=annotated, thumbnail_only=thumbnail_only,
+        )
 
     def heartbeat_subscriber(self, sub_id: str) -> None:
         """Update last-seen timestamp for an active leased subscriber."""

@@ -94,8 +94,11 @@
         this.hasFrame = true;
         this.status = 'online';
         this.statusReason = '';
-        const badge = this.canvas?.closest?.('.camera-grid-tile')?.querySelector?.('.tile-status-badge');
-        if (badge) {
+        if (this._statusBadgeEl === undefined) {
+          this._statusBadgeEl = this.canvas?.closest?.('.camera-grid-tile')?.querySelector?.('.tile-status-badge') || null;
+        }
+        const badge = this._statusBadgeEl;
+        if (badge && badge.textContent !== 'ONLINE') {
           badge.className = 'tile-status-badge online';
           badge.textContent = 'ONLINE';
         }

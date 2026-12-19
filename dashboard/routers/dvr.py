@@ -39,13 +39,13 @@ def _resolve_camera_stream(camera_id: str, pool: Any) -> Any:
 @router.get("/api/dvr/sessions")
 async def list_dvr_sessions(svc: DvrService = Depends(_resolve_dvr_service), active_only: bool = Query(False)):
     """List active and recent rolling CMAF/fMP4 DVR sessions."""
-    return {"sessions": svc.list_sessions(active_only=active_only)}
+    return {"sessions": await asyncio.to_thread(svc.list_sessions, active_only=active_only)}
 
 
 @router.get("/api/dvr/{dvr_id}/manifest")
 async def get_dvr_manifest(dvr_id: str, svc: DvrService = Depends(_resolve_dvr_service)):
     """Return live window metadata and CMAF playlist URL for a DVR session."""
-    manifest = svc.get_manifest(dvr_id)
+    manifest = await asyncio.to_thread(svc.get_manifest, dvr_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=f"DVR session '{dvr_id}' not found")
     return manifest
@@ -55,7 +55,7 @@ async def get_dvr_manifest(dvr_id: str, svc: DvrService = Depends(_resolve_dvr_s
 async def serve_dvr_hls_asset(dvr_id: str, asset: str, svc: DvrService = Depends(_resolve_dvr_service)):
     """Serve CMAF/fMP4 HLS playlist, init segment, or media segment with strict path validation."""
     try:
-        resolved = svc.resolve_asset(dvr_id, asset)
+        resolved = await asyncio.to_thread(svc.resolve_asset, dvr_id, asset)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if resolved is None:

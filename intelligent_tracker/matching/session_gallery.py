@@ -17,11 +17,13 @@ class SessionGalleryManager:
         spatial_bonus_radius: float = 200.0,
         spatial_bonus_max_dt: float = 60.0,
         feature_history_len: int = 10,
+        max_entities: int = 200,
     ):
         self.session_reid_threshold = float(session_reid_threshold)
         self.spatial_bonus_radius = float(spatial_bonus_radius)
         self.spatial_bonus_max_dt = float(spatial_bonus_max_dt)
         self.feature_history_len = int(feature_history_len)
+        self.max_entities = max(1, int(max_entities))
 
         self.session_entities: Dict[int, SessionEntity] = {}
         self.next_session_id: int = 1
@@ -139,6 +141,12 @@ class SessionGalleryManager:
             last_centroid=track.centroid,
             assigned_track_ids=[track.track_id],
         )
+        if len(self.session_entities) >= self.max_entities:
+            dormant = [e for e in self.session_entities.values() if e.exit_time is not None]
+            victim = min(dormant, key=lambda e: e.exit_time or 0.0) if dormant else min(
+                self.session_entities.values(), key=lambda e: e.last_seen,
+            )
+            self.session_entities.pop(victim.session_id, None)
         self.session_entities[sess_id] = new_ent
         track.session_id = sess_id
         track.identity_label = label

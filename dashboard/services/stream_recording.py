@@ -23,12 +23,13 @@ _VALID_EXTS = (".mp4", ".avi", ".mkv", ".mov")
 _STAT_CACHE_TTL_SEC = 0.5
 
 
-def _wall_now() -> float:
-    return time.time()
+def _wall_now() -> float: return time.time()
 
 
-def _stat_file_size(path: str) -> int | None:
-    return os.path.getsize(path) if os.path.exists(path) else None
+def _mono_now() -> float: return time.monotonic()
+
+
+def _stat_file_size(path: str) -> int | None: return os.path.getsize(path) if os.path.exists(path) else None
 
 
 def _resolve_default_videos_dir() -> str:
@@ -183,7 +184,7 @@ class StreamRecordingController:
             if self._writer is not writer or self._active_meta is not active_meta:
                 return written
             if written and step_res is not None and not is_capture_only and active_meta.get("record_layers", True):
-                capture_step_snapshot(step_res, frame_to_write, active_meta, self._recorded_frames, self._live_stats, zones=zones, tripwires=tripwires)
+                capture_step_snapshot(step_res, frame_to_write, active_meta, self._recorded_frames, self._live_stats, zones=zones, tripwires=tripwires, cfr_frames_written=getattr(writer, "frames_written", None))
             should_finalize = (not writer.is_open) or bool(getattr(writer, "needs_finalize", False))
             finalized = self._finalize_locked(status="completed", curr_mode=curr_mode) if should_finalize else None
         if finalized is not None:
@@ -285,7 +286,7 @@ class StreamRecordingController:
 
     def status(self) -> dict[str, Any]:
         """Return active, last completed, or idle recording status snapshot."""
-        now_m = time.monotonic()
+        now_m = _mono_now()
         with self._lock:
             if self._writer is not None and self._active_meta is not None:
                 return {**self._active_meta, **self._writer.snapshot(), "is_recording": self._writer.is_open}

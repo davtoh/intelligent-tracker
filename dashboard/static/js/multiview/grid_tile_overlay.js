@@ -69,6 +69,19 @@
     return tiles.find((t) => t.getAttribute?.('data-id') === camId) || null;
   }
 
+  function disconnectTileObserver(tile) {
+    const ro = tile && tileResizeObservers.get(tile);
+    if (ro) {
+      ro.disconnect?.();
+      tileResizeObservers.delete(tile);
+    }
+  }
+
+  function disconnectAllObservers(gridContainer) {
+    const tiles = gridContainer?.querySelectorAll?.('.camera-grid-tile') || [];
+    for (let i = 0; i < tiles.length; i += 1) disconnectTileObserver(tiles[i]);
+  }
+
   function clearTileOverlay(tile) {
     lastTelemetryByTile.delete(tile);
     const canvas = tile?.querySelector?.('canvas.tile-overlay-canvas');
@@ -136,7 +149,7 @@
       return;
     }
     const badge = tile.querySelector?.('.tile-status-badge');
-    if (badge) {
+    if (badge && badge.textContent !== 'ONLINE') {
       badge.className = 'tile-status-badge online';
       badge.textContent = 'ONLINE';
     }
@@ -145,10 +158,12 @@
     }
     if (msg.seq != null) lastSeqByTile.set(tile, msg.seq);
     const fpsEl = tile.querySelector?.('.tile-fps');
-    if (fpsEl) fpsEl.textContent = `${Number(msg.fps || 0).toFixed(1)} FPS`;
+    const fpsTxt = `${Number(msg.fps || 0).toFixed(1)} FPS`;
+    if (fpsEl && fpsEl.textContent !== fpsTxt) fpsEl.textContent = fpsTxt;
     const tracks = Array.isArray(msg.tracks) ? msg.tracks : [];
     const tracksEl = tile.querySelector?.('.tile-tracks');
-    if (tracksEl) tracksEl.textContent = `${tracks.length} tracks`;
+    const tracksTxt = `${tracks.length} tracks`;
+    if (tracksEl && tracksEl.textContent !== tracksTxt) tracksEl.textContent = tracksTxt;
     const armed = msg.armed ?? msg.is_armed ?? false;
     applyArmedButtonUi(tile.querySelector?.('.btn-tile-arm'), armed, msg.priority_tier, msg.ai_active);
     renderTileTracks(tile, msg);
@@ -177,7 +192,7 @@
   }
 
   async function refreshPoolAlerts() {
-    if (alertsPollInFlight) return;
+    if (alertsPollInFlight || (typeof document !== 'undefined' && document.hidden)) return;
     alertsPollInFlight = true;
     try {
       const res = await fetch('/events?limit=10');
@@ -228,6 +243,8 @@
     handleTelemetry,
     renderTileTracks,
     clearTileOverlay,
+    disconnectTileObserver,
+    disconnectAllObservers,
     applyArmedButtonUi,
     syncTileMeta,
     toggleCameraArmed,

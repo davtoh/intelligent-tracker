@@ -1,5 +1,6 @@
 """Dashboard API Router for live camera stream MP4 recording."""
 
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -41,7 +42,8 @@ async def start_camera_recording(
     mgr = _resolve_camera_stream(camera_id, pool, sm)
     params = req or CameraRecordStartRequest.model_validate({})
     try:
-        return mgr.start_recording(
+        return await asyncio.to_thread(
+            mgr.start_recording,
             filename=params.filename,
             fps=params.fps,
             annotated=params.annotated,
@@ -63,7 +65,7 @@ async def stop_camera_recording(
     """Stop active MP4 recording for a camera stream."""
     mgr = _resolve_camera_stream(camera_id, pool, sm)
     try:
-        return mgr.stop_recording()
+        return await asyncio.to_thread(mgr.stop_recording)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -76,4 +78,4 @@ async def get_camera_recording_status(
 ):
     """Retrieve current or last finalized MP4 recording status for a camera stream."""
     mgr = _resolve_camera_stream(camera_id, pool, sm)
-    return mgr.get_recording_status()
+    return await asyncio.to_thread(mgr.get_recording_status)

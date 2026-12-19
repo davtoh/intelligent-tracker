@@ -144,6 +144,7 @@
   }
 
   function pollActiveRecordings() {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const activeCam = getActiveCameraId();
     const targets = new Set(activeCam ? [activeCam] : []);
     recordingByCamera.forEach((st, id) => {

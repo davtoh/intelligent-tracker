@@ -144,7 +144,7 @@
     window.StudioCanvas?.setupListeners(studioState.canvas, {
       onClick: (pt) => handleCanvasClick(pt),
       onMouseDown: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseDown?.(pt, studioState.canvas), drawOverlay(pt)) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseDown?.(pt)),
-      onMouseMove: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseMove?.(pt, studioState.canvas), drawOverlay(pt)) : (studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseMove?.(pt)) || drawOverlay(pt)),
+      onMouseMove: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseMove?.(pt, studioState.canvas), drawOverlay(pt)) : studioState.mode === 'idle' ? (window.StudioShapeEditor?.onMouseMove?.(pt) && drawOverlay(pt)) : drawOverlay(pt)),
       onMouseUp: (pt) => (studioState.mode === 'place_hud' ? window.StudioHudTool?.onMouseUp?.(pt, studioState.canvas, studioState.activeCamera)?.then?.(() => setStudioMode('idle')) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt)),
       onDblClick: () => handleCanvasDblClick(),
     });
@@ -314,18 +314,17 @@
       onCancel: () => setStudioMode('idle'),
     });
   }
-  let minimapTimer = null;
+  let minimapTimer = null, lastStudioTabActive = null;
   const isStudioTabActive = () => Boolean(document.getElementById('tab-studio')?.classList?.contains('active'));
   function startMinimapLoop() {
     if (minimapTimer !== null) return;
-    minimapTimer = setInterval(() => {
-      if (isStudioTabActive()) drawOverlay();
-      if (isStudioTabActive() || studioState.overlays.bev_minimap) renderBEVMinimap();
-    }, 180);
+    minimapTimer = setInterval(() => { if (!document?.hidden && (isStudioTabActive() || studioState.overlays.bev_minimap)) renderBEVMinimap(); }, 2000);
   }
   function stopMinimapLoop() { if (minimapTimer !== null) { clearInterval(minimapTimer); minimapTimer = null; } }
   function syncStudioTabState(isActive) {
     const active = typeof isActive === 'boolean' ? isActive : isStudioTabActive();
+    if (active === lastStudioTabActive) return;
+    lastStudioTabActive = active;
     if (active) {
       if (studioState.activeCamera) {
         const selIsVid = document.getElementById('studio-camera-select')?.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';

@@ -19,7 +19,7 @@
   let progressiveJobId = null;
   let progressiveNextIndex = 0;
   let isFetchingProgressive = false;
-  let eventsBound = false;
+  let eventsBound = false, stateRev = 0, viewportResizeObserver = null;
   const featureVisibility = {
     ...(window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || {
       bboxes: true, track_ids: true, dwell_timers: true,
@@ -32,6 +32,7 @@
   function setFeatureVisibility(key, enabled) {
     if (!key || !(key in featureVisibility)) return;
     featureVisibility[key] = Boolean(enabled);
+    stateRev += 1;
     render();
   }
   function getFeatureVisibility() { return { ...featureVisibility }; }
@@ -102,7 +103,8 @@
       window.addEventListener('resize', () => render(true));
       window.addEventListener('video-job-event', handleVideoJobEvent);
       if (window.ResizeObserver && overlayCanvas?.parentElement) {
-        new ResizeObserver(() => render(true)).observe(overlayCanvas.parentElement);
+        viewportResizeObserver = new ResizeObserver(() => render(true));
+        viewportResizeObserver.observe(overlayCanvas.parentElement);
       }
     }
   }
@@ -117,7 +119,7 @@
       sourceResolution: Array.isArray(layerState.sourceResolution) ? layerState.sourceResolution : null,
       isLive: Boolean(layerState.isLive),
     });
-    primaryRunId = key;
+    primaryRunId = key; stateRev += 1;
     render();
   }
 
@@ -127,7 +129,7 @@
       const keys = Array.from(activeLayers.keys());
       primaryRunId = keys.length > 0 ? keys[keys.length - 1] : null;
     }
-    render();
+    stateRev += 1; render();
   }
 
   function clearLayers(options = {}) {
@@ -138,7 +140,7 @@
     }
     const keys = Array.from(activeLayers.keys());
     primaryRunId = keys.length > 0 ? keys[keys.length - 1] : null;
-    render();
+    stateRev += 1; render();
   }
 
   function removeLiveLayers() {
@@ -209,7 +211,7 @@
       layer.frameDetections.push(...frameDetections);
       if (needsSort) layer.frameDetections.sort((a, b) => a.time - b.time);
     }
-    primaryRunId = liveKey;
+    primaryRunId = liveKey; stateRev += 1;
     render();
   }
 
@@ -287,8 +289,8 @@
     const vRect = videoPlayer.getBoundingClientRect();
     if (vpRect.width === 0 || vpRect.height === 0) return;
     const currentTime = videoPlayer.currentTime || 0;
-    const renderKey = `${activeLayers.size}|${currentTime}|${Math.round(vpRect.width)}x${Math.round(vpRect.height)}`;
-    if (!force && activeLayers.size === 0 && renderKey === lastRenderKey) return;
+    const renderKey = `${currentFilename || ''}|${activeLayers.size}|${stateRev}|${currentTime}|${Math.round(vpRect.width)}x${Math.round(vpRect.height)}`;
+    if (!force && renderKey === lastRenderKey) return;
     lastRenderKey = renderKey;
     overlayCtx.save();
     syncViewportCanvas(vpRect);

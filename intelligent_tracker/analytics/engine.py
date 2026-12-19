@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Central orchestration engine for retail, occupancy, and security telemetry."""
 
+from collections import deque
 import json
 import os
 import time
@@ -65,7 +66,7 @@ class AnalyticsEngine:
             if heatmap_enabled
             else None
         )
-        self.events: list[Any] = []
+        self.events: deque[Any] = deque(maxlen=500)
         self._prev_centroids: dict[int, tuple[float, float]] = {}
         self._start_time = time.time()
         self.total_frames_analyzed = 0

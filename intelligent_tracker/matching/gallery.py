@@ -178,13 +178,15 @@ class GalleryMatcher:
         expected_dim = getattr(self.extractor, "embedding_dim", None)
         if expected_dim is not None and self.extractor is not None:
             _recompute_mismatched_signatures(self.db, self.extractor, int(expected_dim))
+        from intelligent_tracker.reid.metrics import normalize_gallery_rows
         mat, ids, names, categories = self.db.get_gallery_embeddings(expected_dim=expected_dim)
-        self.gallery_matrix, self.gallery_entity_ids = mat, ids
+        self.gallery_matrix, self.gallery_entity_ids = normalize_gallery_rows(mat), ids
         self.gallery_names, self.gallery_categories = names, categories
         self.entity_avatars = resolve_entity_avatars(self.db)
+        self._gallery_pre_normalized = True
         if hasattr(self.db, "get_negative_embeddings"):
             neg_mat, neg_ids, neg_labels = self.db.get_negative_embeddings(expected_dim=expected_dim)
-            self.negative_matrix, self.negative_entity_ids, self.negative_labels = neg_mat, neg_ids, neg_labels
+            self.negative_matrix, self.negative_entity_ids, self.negative_labels = normalize_gallery_rows(neg_mat), neg_ids, neg_labels
         log_skipped_signature_dims(self, expected_dim, ids)
 
     refresh_gallery = reload_gallery

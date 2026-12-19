@@ -259,7 +259,7 @@
     refresh();
     _stopPolling();
     _pollTimer = setInterval(() => {
-      if (_isOpen) refresh();
+      if (_isOpen && !(typeof document !== 'undefined' && document.hidden)) refresh();
     }, POLL_INTERVAL_MS);
   }
 

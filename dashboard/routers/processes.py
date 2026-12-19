@@ -1,5 +1,6 @@
 """Thin DI router for the role-scoped Process Monitor (OBS-100)."""
 
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -45,7 +46,8 @@ async def get_processes_snapshot(
     """Return role-scoped snapshot of background jobs, DVR rings, live AI, and host metrics."""
     auth = _resolve_request_auth(request)
     dvr_svc = _resolve_dvr_service(request)
-    return monitor_svc.get_snapshot(
+    return await asyncio.to_thread(
+        monitor_svc.get_snapshot,
         auth,
         job_mgr=job_mgr,
         dvr_svc=dvr_svc,
@@ -66,7 +68,7 @@ async def cancel_monitored_job(
     """Cancel a running or pending job when caller is ADMIN or the job owner."""
     auth = _resolve_request_auth(request)
     try:
-        return monitor_svc.cancel_job(job_id, auth, job_mgr=job_mgr)
+        return await asyncio.to_thread(monitor_svc.cancel_job, job_id, auth, job_mgr=job_mgr)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:

@@ -279,7 +279,7 @@
     const tabEl = typeof document !== 'undefined' ? document.getElementById('tab-studio') : null;
     if (!force && tabEl && !tabEl.classList?.contains('active')) return;
     const now = Date.now();
-    if (!fetchInFlight && (force || now - lastFetchMs > 180 || !cachedWorldMap)) {
+    if (!fetchInFlight && (force || now - lastFetchMs > 1500 || !cachedWorldMap)) {
       fetchInFlight = true; lastFetchMs = now;
       try {
         const res = await fetch('/api/topology/world-map');

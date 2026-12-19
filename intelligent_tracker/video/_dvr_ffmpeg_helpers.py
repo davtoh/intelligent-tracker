@@ -61,7 +61,7 @@ def write_cfr_raw_frames(
             for _ in range(repeat):
                 stdin.write(raw_bytes)
                 written += 1
-        except (BrokenPipeError, OSError):
+        except (BrokenPipeError, OSError, ValueError, RuntimeError):
             return False, written
     return True, written
 
@@ -102,23 +102,27 @@ def _evict_oldest_segments(
     disk_playlist: str,
     endlist: bool,
 ) -> tuple[int, str, list[str], str, list[Path]]:
-    """Evict oldest seg_*.m4s files until total_sz <= max_bytes."""
+    """Evict oldest seg_*.m4s files until total_sz <= max_bytes with a single playlist write."""
     pub_m3u8 = dvr_dir / "index.m3u8"
-    playlist_text, segments, locked = "", [], []
+    playlist_text, segments, to_unlink, locked = "", [], [], []
     while total_sz > max_bytes and len(seg_files) > 1:
         oldest = seg_files.pop(0)
         sz = oldest.stat().st_size if oldest.exists() else 0
         evicted_out.add(oldest.name)
-        text, segs = build_playlist_from_disk(dvr_dir, evicted_out, segment_seconds, endlist)
-        playlist_text, segments = text, segs
-        disk_playlist = write_playlist_atomic(pub_m3u8, text, disk_playlist)
-        try:
-            oldest.unlink()
-        except PermissionError:
-            locked.append(oldest)
-        except OSError:
-            pass
+        to_unlink.append(oldest)
         total_sz = max(0, total_sz - sz)
+    if to_unlink:
+        text, segs = build_playlist_from_disk(dvr_dir, evicted_out, segment_seconds, endlist)
+        if text:
+            playlist_text, segments = text, segs
+            disk_playlist = write_playlist_atomic(pub_m3u8, text, disk_playlist)
+        for oldest in to_unlink:
+            try:
+                oldest.unlink(missing_ok=True)
+            except PermissionError:
+                locked.append(oldest)
+            except OSError:
+                pass
     return total_sz, playlist_text, segments, disk_playlist, locked
 
 
@@ -138,12 +142,16 @@ def sync_dvr_ring_disk(
     init_path = dvr_dir / "init.mp4"
     init_sz = init_path.stat().st_size if init_path.exists() else 0
     evicted_out = set(evicted)
-    seg_files = [p for p in sorted(dvr_dir.glob("seg_*.m4s")) if p.name not in evicted_out]
+    all_segs = sorted(dvr_dir.glob("seg_*.m4s"))
+    seg_files = [p for p in all_segs if p.name not in evicted_out]
     total_sz = init_sz + sum(p.stat().st_size for p in seg_files if p.exists())
     total_sz, playlist_text, segments, disk_playlist, locked = _evict_oldest_segments(
         dvr_dir, seg_files, total_sz, max_bytes, evicted_out, segment_seconds, last_disk_playlist, endlist,
     )
     remaining_reap.extend(locked)
+    if evicted_out:
+        present_names = {p.name for p in dvr_dir.glob("seg_*.m4s")}
+        evicted_out &= present_names
     text, segs = build_playlist_from_disk(dvr_dir, evicted_out, segment_seconds, endlist)
     if text:
         playlist_text, segments = text, segs
@@ -227,10 +235,11 @@ def write_playlist_atomic(public_m3u8: Path, new_text: str, last_text: str) -> s
     """Atomically write index.m3u8 on content change, tolerating Windows reader locks."""
     if not new_text or new_text == last_text:
         return last_text
-    tmp = public_m3u8.parent / f"{public_m3u8.name}.tmp"
+    tmp = public_m3u8.parent / f".{public_m3u8.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         tmp.write_bytes(new_text.encode("utf-8"))
     except OSError:
+        tmp.unlink(missing_ok=True)
         return last_text
     wait_ev = threading.Event()
     for _ in range(5):
@@ -239,6 +248,8 @@ def write_playlist_atomic(public_m3u8: Path, new_text: str, last_text: str) -> s
             return new_text
         except PermissionError:
             wait_ev.wait(timeout=0.01)
+        except OSError:
+            break
     tmp.unlink(missing_ok=True)
     return last_text
 

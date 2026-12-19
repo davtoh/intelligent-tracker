@@ -30,6 +30,7 @@ from dashboard.services.video_library_metadata import (
     build_video_metadata_index,
     build_video_run_index,
     enrich_video_entry,
+    probe_video_cached,
 )
 from dashboard.services.video_transcoder import VideoTranscodeService
 from intelligent_tracker.camera_resolver import CameraPathResolver
@@ -84,33 +85,38 @@ def _build_video_file_entry(full: str, filename: str, probe: dict) -> dict:
     }
 
 
+def _list_video_filenames(videos_dir: str) -> list[str]:
+    if not os.path.exists(videos_dir):
+        return []
+    return [
+        f for f in sorted(os.listdir(videos_dir))
+        if f.lower().endswith((".mp4", ".avi", ".mkv", ".mov")) and not f.lower().endswith(".part.mp4")
+    ]
+
+
 @router.get("/api/videos")
 async def list_videos(db: Optional[TrackerDB] = Depends(get_db)):
     """List uploaded and local video recordings in data/videos/."""
-    run_index = (
-        await asyncio.to_thread(build_video_run_index, db)
-        if db is not None and hasattr(db, "list_video_runs")
-        else {}
+    run_index, meta_index, names = await asyncio.gather(
+        asyncio.to_thread(build_video_run_index, db) if (db is not None and hasattr(db, "list_video_runs")) else asyncio.sleep(0, result={}),
+        asyncio.to_thread(build_video_metadata_index, db) if (db is not None and hasattr(db, "list_video_metadata")) else asyncio.sleep(0, result={}),
+        asyncio.to_thread(_list_video_filenames, VIDEOS_DIR),
     )
-    meta_index = (
-        await asyncio.to_thread(build_video_metadata_index, db)
-        if db is not None and hasattr(db, "list_video_metadata")
-        else {}
-    )
-    files = []
-    if os.path.exists(VIDEOS_DIR):
-        for f in sorted(os.listdir(VIDEOS_DIR)):
-            lower_name = f.lower()
-            if lower_name.endswith((".mp4", ".avi", ".mkv", ".mov")) and not lower_name.endswith(".part.mp4"):
-                full = os.path.join(VIDEOS_DIR, f)
-                probe = await asyncio.to_thread(VideoTranscodeService.probe_video, full)
-                files.append(enrich_video_entry(_build_video_file_entry(full, f, probe), run_index, meta_index))
+    sem = asyncio.Semaphore(4)
+
+    async def _probe_one(filename: str) -> dict:
+        full = os.path.join(VIDEOS_DIR, filename)
+        async with sem:
+            probe = await asyncio.to_thread(probe_video_cached, full)
+        return enrich_video_entry(_build_video_file_entry(full, filename, probe), run_index, meta_index)
+
+    files = list(await asyncio.gather(*(_probe_one(f) for f in names))) if names else []
     from dashboard.services.recording_dvr_bridge import active_dvr_video_entries
-    active_entries = [enrich_video_entry(item, run_index, meta_index) for item in active_dvr_video_entries()]
+    raw_active = await asyncio.to_thread(active_dvr_video_entries)
+    active_entries = [enrich_video_entry(item, run_index, meta_index) for item in raw_active]
     if active_entries:
         active_names = {item["filename"] for item in active_entries}
-        files = [item for item in files if item["filename"] not in active_names]
-        files = active_entries + files
+        files = active_entries + [item for item in files if item["filename"] not in active_names]
     return files
 
 

@@ -209,6 +209,7 @@
 
   function teardownGridContainer(multiGridContainer, options = {}) {
     destroySurfaces();
+    window.GridTileOverlay?.disconnectAllObservers?.(multiGridContainer);
     if (!options?.keepWsSubscription) lastSubscribedKey = '';
     window.LivePlayer?.detachGridStreams?.(options);
     window.MjpegReconnect?.detachAll?.(multiGridContainer);

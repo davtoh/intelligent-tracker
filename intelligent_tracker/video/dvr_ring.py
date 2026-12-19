@@ -48,34 +48,33 @@ def _drain_pipe(pipe: Any) -> None:
             pass
 
 
+def _close_pipe_quietly(pipe: Any) -> None:
+    if pipe is not None and not getattr(pipe, "closed", True):
+        try:
+            pipe.close()
+        except OSError:
+            pass
+
+
 def _stop_ffmpeg_process(
     proc: subprocess.Popen[bytes] | None,
     stderr_thread: threading.Thread | None,
+    io_lock: Any = None,
 ) -> None:
-    """Close FFmpeg stdin, wait/terminate process, and join stderr drainer outside locks."""
+    """Close FFmpeg stdin under io_lock, then wait/terminate and join outside locks."""
     if proc is not None:
-        try:
-            if proc.stdin and not proc.stdin.closed:
-                proc.stdin.close()
-        except OSError:
-            pass
-        try:
-            proc.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            proc.terminate()
+        if io_lock is not None:
+            with io_lock:
+                _close_pipe_quietly(proc.stdin)
+        else:
+            _close_pipe_quietly(proc.stdin)
+        for step in (lambda: proc.wait(timeout=15), lambda: (proc.terminate(), proc.wait(timeout=5)), lambda: (proc.kill(), proc.wait(timeout=5))):
             try:
-                proc.wait(timeout=5)
+                step()
+                break
             except subprocess.TimeoutExpired:
-                proc.kill()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    pass
-        if proc.stderr and not proc.stderr.closed:
-            try:
-                proc.stderr.close()
-            except OSError:
-                pass
+                continue
+        _close_pipe_quietly(proc.stderr)
     if stderr_thread is not None and stderr_thread.is_alive():
         stderr_thread.join(timeout=2.0)
 
@@ -158,6 +157,7 @@ class RollingDvrWriter:
         self._first_frame_mono: float | None = None
         self._lock = threading.RLock()
         self._io_lock = threading.Lock()
+        self._sync_lock = threading.Lock()
         self._evicted: set[str] = set()
         self._deferred_reap: list[Path] = []
         self._segments: list[str] = []
@@ -228,23 +228,25 @@ class RollingDvrWriter:
         return True
 
     def _enforce_cap_and_sync(self, endlist: bool = False) -> None:
-        with self._lock:
-            if self.using_fallback or not self.dvr_dir.exists():
-                return
-            snap = (self.dvr_dir, self._max_storage_mb, self.config.segment_seconds, set(self._evicted), list(self._deferred_reap), self._last_disk_playlist)
-        res = sync_dvr_ring_disk(
-            dvr_dir=snap[0], max_storage_mb=snap[1], segment_seconds=snap[2],
-            evicted=snap[3], deferred_reap=snap[4], last_disk_playlist=snap[5], endlist=endlist,
-        )
-        with self._lock:
-            self._deferred_reap = res["deferred_reap"]
-            self._evicted.update(res["evicted"])
-            self._ring_bytes = res["ring_bytes"]
-            if res["playlist_text"]:
-                self._playlist_text, self._segments = res["playlist_text"], res["segments"]
-                self._last_disk_playlist = res["last_disk_playlist"]
-            self._manifest_mono = time.monotonic()
-            self._manifest_cache = _build_manifest_payload(self)
+        with self._sync_lock:
+            with self._lock:
+                if self.using_fallback or not self.dvr_dir.exists():
+                    return
+                eff_endlist = bool(endlist or not self._is_open)
+                snap = (self.dvr_dir, self._max_storage_mb, self.config.segment_seconds, set(self._evicted), list(self._deferred_reap), self._last_disk_playlist)
+            res = sync_dvr_ring_disk(
+                dvr_dir=snap[0], max_storage_mb=snap[1], segment_seconds=snap[2],
+                evicted=snap[3], deferred_reap=snap[4], last_disk_playlist=snap[5], endlist=eff_endlist,
+            )
+            with self._lock:
+                self._deferred_reap = res["deferred_reap"]
+                self._evicted = set(res["evicted"])
+                self._ring_bytes = res["ring_bytes"]
+                if res["playlist_text"]:
+                    self._playlist_text, self._segments = res["playlist_text"], res["segments"]
+                    self._last_disk_playlist = res["last_disk_playlist"]
+                self._manifest_mono = time.monotonic()
+                self._manifest_cache = _build_manifest_payload(self)
 
     def update_max_storage_mb(self, max_storage_mb: float) -> float:
         """Thread-safely update the rolling ring byte cap at runtime."""
@@ -281,7 +283,7 @@ class RollingDvrWriter:
                 self.needs_finalize = False
                 self._manifest_cache = _build_manifest_payload(self)
             return
-        _stop_ffmpeg_process(proc, stderr_thread)
+        _stop_ffmpeg_process(proc, stderr_thread, io_lock=self._io_lock)
         self._enforce_cap_and_sync(endlist=True)
         with self._lock:
             should_remux = bool(self._ffmpeg_bin and self.frames_written > 0)
@@ -294,8 +296,14 @@ class RollingDvrWriter:
 
     def get_playlist_text(self) -> str:
         with self._lock:
-            endlist = not self._is_open
-        self._enforce_cap_and_sync(endlist=endlist)
+            now_m, endlist = time.monotonic(), not self._is_open
+            stale = (
+                not self._playlist_text or self._manifest_mono is None
+                or (now_m - self._manifest_mono) >= 0.25
+                or (endlist and "#EXT-X-ENDLIST" not in self._playlist_text)
+            )
+        if stale:
+            self._enforce_cap_and_sync(endlist=endlist)
         with self._lock:
             return self._playlist_text
 

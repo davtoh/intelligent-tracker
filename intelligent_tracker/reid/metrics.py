@@ -24,7 +24,21 @@ def cosine_similarity(vec1: np.ndarray, vec2: np.ndarray) -> float:
     return max(-1.0, min(1.0, dot / (norm1 * norm2)))
 
 
-def batch_cosine_similarity(gallery_matrix: np.ndarray, query_vec: np.ndarray) -> np.ndarray:
+def normalize_gallery_rows(gallery_matrix: np.ndarray) -> np.ndarray:
+    """Return float32 (N, D) gallery matrix with each non-zero row L2-normalized."""
+    if gallery_matrix is None or gallery_matrix.size == 0:
+        return np.empty((0, 0), dtype=np.float32)
+    mat = np.asarray(gallery_matrix, dtype=np.float32)
+    if mat.ndim == 1:
+        mat = mat.reshape(1, -1)
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    norms[norms < 1e-7] = 1.0
+    return mat / norms
+
+
+def batch_cosine_similarity(
+    gallery_matrix: np.ndarray, query_vec: np.ndarray, *, pre_normalized: bool = False,
+) -> np.ndarray:
     """Compute cosine similarity between a 2D gallery matrix of shape (N, D)
 
     and a 1D query vector of shape (D,).
@@ -52,10 +66,9 @@ def batch_cosine_similarity(gallery_matrix: np.ndarray, query_vec: np.ndarray) -
         )
         return np.empty((0,), dtype=np.float32)
 
-    norms = np.linalg.norm(gallery, axis=1, keepdims=True)
-    norms[norms < 1e-7] = 1.0
-    normalized_gallery = gallery / norms
+    if not pre_normalized:
+        gallery = normalize_gallery_rows(gallery)
 
-    scores = np.dot(normalized_gallery, q)
+    scores = np.dot(gallery, q)
     return np.clip(scores, -1.0, 1.0).astype(np.float32)
 

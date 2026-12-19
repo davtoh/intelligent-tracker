@@ -107,10 +107,40 @@ def _read_hubs_from_getter(overlays_getter: Callable[[], Any] | None) -> dict[st
     return normalize_hubs_snapshot(overlays.get("hubs"))
 
 
+def _resolve_version_getter(
+    overlays_getter: Callable[[], Any] | None,
+    overlays_version_getter: Callable[[], Any] | None,
+) -> Callable[[], Any] | None:
+    """Resolve an O(1) overlays version counter getter when available."""
+    if callable(overlays_version_getter):
+        return overlays_version_getter
+    owner = getattr(overlays_getter, "__self__", None)
+    candidate = getattr(owner, "get_overlays_version", None)
+    if callable(candidate):
+        return candidate
+    if owner is not None and hasattr(owner, "_overlays_version"):
+        return lambda: getattr(owner, "_overlays_version", None)
+    return None
+
+
+def _safe_read_version(version_getter: Callable[[], Any] | None) -> int | None:
+    if not callable(version_getter):
+        return None
+    try:
+        val = version_getter()
+        return int(val) if isinstance(val, int) and not isinstance(val, bool) else None
+    except Exception:
+        return None
+
+
 def create_hud_timeline_state(
     overlays_getter: Callable[[], Any] | None = None,
+    *,
+    overlays_version_getter: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
     """Initialize sparse HUD timeline capture state for a new recording."""
+    ver_getter = _resolve_version_getter(overlays_getter, overlays_version_getter)
+    initial_version = _safe_read_version(ver_getter)
     initial_hubs = _read_hubs_from_getter(overlays_getter)
     entries: list[dict[str, Any]] = []
     last_fp = ""
@@ -119,6 +149,8 @@ def create_hud_timeline_state(
         entries.append({"time": 0.0, "hubs": copy.deepcopy(initial_hubs)})
     return {
         "overlays_getter": overlays_getter,
+        "overlays_version_getter": ver_getter,
+        "last_version": initial_version,
         "initial_hubs": initial_hubs,
         "hud_timeline": entries,
         "last_fp": last_fp,
@@ -135,6 +167,10 @@ def sample_hud_timeline_tick(
     timeline = hud_state.get("hud_timeline")
     if not isinstance(timeline, list) or len(timeline) >= _MAX_TIMELINE_ENTRIES:
         return False
+    cur_ver = _safe_read_version(hud_state.get("overlays_version_getter"))
+    if cur_ver is not None and cur_ver == hud_state.get("last_version"):
+        return False
+    hud_state["last_version"] = cur_ver
     hubs = _read_hubs_from_getter(hud_state.get("overlays_getter"))
     if not hubs:
         return False

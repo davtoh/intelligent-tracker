@@ -106,6 +106,7 @@ class StreamMediaMixin:
                     self.overlays[k] = bool(v)
             if "heatmap" in options:
                 self.draw_heatmap = bool(options["heatmap"])
+            self._overlays_version = int(getattr(self, "_overlays_version", 0)) + 1
             return _copy_overlays(self.overlays)
 
     def get_overlays(self) -> Dict[str, Any]:
@@ -140,12 +141,14 @@ class StreamMediaMixin:
                 return raw_jpeg
             return self._create_placeholder_jpeg("Waiting for stream...")
 
-    def get_latest_telemetry(self, camera_id: Optional[str] = None) -> Dict[str, Any]:
+    def get_latest_telemetry(
+        self, camera_id: Optional[str] = None, *, include_recording: bool = True,
+    ) -> Dict[str, Any]:
         """Retrieve a snapshot copy of the most recent telemetry state."""
         with self._lock:
             payload = dict(self._latest_telemetry)
         recorder = getattr(self, "_recording_controller", None)
-        if recorder is not None:
+        if include_recording and recorder is not None:
             payload["recording"] = recorder.status()
         return payload
 

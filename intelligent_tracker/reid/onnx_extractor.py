@@ -2,9 +2,13 @@
 
 import os
 import logging
+from collections.abc import Sequence
 from typing import Any, Optional, Tuple
 import cv2
 import numpy as np
+
+_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 from intelligent_tracker.onnx_session_pool import (
     get_shared_onnx_session,
@@ -129,19 +133,49 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
             print(f"[WARN] Failed to initialize ONNX Re-ID session: {e}")
             self.session = None
 
+    def _preprocess_to_chw(self, crop: np.ndarray) -> np.ndarray:
+        """Resize and ImageNet-normalize one BGR crop into contiguous CHW float32."""
+        resized = cv2.resize(crop, (self.input_width, self.input_height), interpolation=cv2.INTER_LINEAR)
+        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) * (1.0 / 255.0)
+        return np.transpose((rgb - _IMAGENET_MEAN) / _IMAGENET_STD, (2, 0, 1))
+
     def _preprocess_crop(self, crop: np.ndarray) -> np.ndarray:
         """Resize, ImageNet-normalize, and pack BGR crop into NCHW batch tensor."""
-        resized = cv2.resize(crop, (self.input_width, self.input_height), interpolation=cv2.INTER_LINEAR)
-        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-        chw = np.transpose((rgb - mean) / std, (2, 0, 1))
-        bs = getattr(self, "expected_batch_size", 1)
+        chw = self._preprocess_to_chw(crop)
+        bs = max(1, int(getattr(self, "expected_batch_size", 1)))
         if bs > 1:
             batch = np.zeros((bs, 3, self.input_height, self.input_width), dtype=np.float32)
             batch[0] = chw
             return batch
-        return np.expand_dims(chw, axis=0).astype(np.float32)
+        return np.ascontiguousarray(np.expand_dims(chw, axis=0), dtype=np.float32)
+
+    def extract_crops(self, crops: Sequence[np.ndarray]) -> list[np.ndarray]:
+        """Batch-extract L2-normalized embeddings, packing up to expected_batch_size per call."""
+        if not crops:
+            return []
+        if self.session is None:
+            return [self.extract_crop(c) for c in crops]
+        out: list[np.ndarray] = [np.zeros(self._dim, dtype=np.float32) for _ in crops]
+        valid = [
+            (idx, c) for idx, c in enumerate(crops)
+            if c is not None and c.size > 0 and c.shape[0] >= 2 and c.shape[1] >= 2
+        ]
+        bs = max(1, int(getattr(self, "expected_batch_size", 1)))
+        for start in range(0, len(valid), bs):
+            chunk = valid[start:start + bs]
+            batch_len = bs if bs > 1 else len(chunk)
+            batch = np.zeros((batch_len, 3, self.input_height, self.input_width), dtype=np.float32)
+            for slot, (_, crop) in enumerate(chunk):
+                batch[slot] = self._preprocess_to_chw(crop)
+            outputs = self.session.run([self.output_name], {self.input_name: batch})
+            mat = np.asarray(outputs[0], dtype=np.float32)
+            if mat.ndim == 1:
+                mat = mat.reshape(1, -1)
+            for slot, (orig_idx, _) in enumerate(chunk):
+                vec = mat[slot].ravel()
+                norm = np.linalg.norm(vec)
+                out[orig_idx] = (vec / norm) if norm > 1e-7 else vec
+        return out
 
     def extract_crop(self, crop: np.ndarray) -> np.ndarray:
         if self.session is None:
@@ -152,13 +186,5 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
         if crop is None or crop.size == 0 or crop.shape[0] < 2 or crop.shape[1] < 2:
             return np.zeros(self._dim, dtype=np.float32)
 
-        batch = self._preprocess_crop(crop)
-        outputs = self.session.run([self.output_name], {self.input_name: batch})
-        out_tensor = np.asarray(outputs[0], dtype=np.float32)
-        embedding = out_tensor[0].ravel() if out_tensor.ndim >= 2 else out_tensor.ravel()
-
-        norm = np.linalg.norm(embedding)
-        if norm > 1e-7:
-            embedding = embedding / norm
-        return embedding
+        return self.extract_crops([crop])[0]
 

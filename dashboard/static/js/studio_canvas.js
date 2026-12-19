@@ -41,7 +41,9 @@
     const containerRect = media.parentElement?.getBoundingClientRect?.() || { left: 0, top: 0 };
     if (!elemRect.width || !elemRect.height) return null;
     const box = overlay.computeContainBox(elemRect, containerRect, mw, mh);
-    if (canvas.style) {
+    const prev = canvas._studioBoxCache;
+    if (canvas.style && (!prev || prev.l !== box.offsetX || prev.t !== box.offsetY || prev.w !== box.renderW || prev.h !== box.renderH)) {
+      canvas._studioBoxCache = { l: box.offsetX, t: box.offsetY, w: box.renderW, h: box.renderH };
       canvas.style.left = `${box.offsetX}px`;
       canvas.style.top = `${box.offsetY}px`;
       canvas.style.width = `${box.renderW}px`;
@@ -201,7 +203,8 @@
   }
 
   function setupCanvasEventListeners(canvas, handlers) {
-    if (!canvas) return;
+    if (!canvas || canvas.dataset?.studioListenersBound === '1') return;
+    if (canvas.dataset) canvas.dataset.studioListenersBound = '1';
     let dragging = false, activePointerId = null;
     canvas.addEventListener('click', (evt) => handlers.onClick?.(getCanvasCoords(evt, canvas)));
     const onDown = (evt) => {

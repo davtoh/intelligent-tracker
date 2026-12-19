@@ -17,11 +17,19 @@ from typing import Any
 from fastapi import WebSocketDisconnect
 
 
+def _read_telemetry_snapshot(mgr: Any) -> dict[str, Any]:
+    if not hasattr(mgr, "get_latest_telemetry"):
+        return {}
+    try:
+        telemetry = mgr.get_latest_telemetry(include_recording=False)
+    except TypeError:
+        telemetry = mgr.get_latest_telemetry()
+    return telemetry if isinstance(telemetry, dict) else {}
+
+
 def build_multiview_telemetry(cam_id: str, mgr: Any, seq: int = 0) -> dict[str, Any]:
     """Construct a v1 throttled JSON telemetry payload for one multiview camera."""
-    telemetry = mgr.get_latest_telemetry() if hasattr(mgr, "get_latest_telemetry") else {}
-    if not isinstance(telemetry, dict):
-        telemetry = {}
+    telemetry = _read_telemetry_snapshot(mgr)
     tier = str(telemetry.get("priority_tier", "P2"))
     is_hib = (
         bool(getattr(mgr, "is_hibernating", False))
@@ -138,6 +146,7 @@ async def _send_frame_without_cancel(session: Any, cam_id: str, seq: int, payloa
             done, _ = await asyncio.wait({task}, timeout=session._limits.send_timeout_s)
             if task not in done:
                 session._slow_skips += 1
+                session._last_sent_seq[cam_id] = seq
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, asyncio.TimeoutError, Exception):
                     await asyncio.wait_for(task, timeout=0.05)

@@ -134,7 +134,8 @@ def _apply_negative_suppression(
     neg_mat = getattr(matcher, "negative_matrix", None)
     if neg_mat is None or neg_mat.size == 0:
         return similarities, False
-    neg_sims = batch_cosine_similarity(neg_mat, query_vec)
+    pre_norm = bool(getattr(matcher, "_gallery_pre_normalized", False))
+    neg_sims = batch_cosine_similarity(neg_mat, query_vec, pre_normalized=pre_norm)
     neg_ids = getattr(matcher, "negative_entity_ids", [])
     global_thresh = float(getattr(matcher, "global_negative_threshold", 0.82))
     entity_thresh = float(getattr(matcher, "negative_suppression_threshold", 0.78))
@@ -209,7 +210,8 @@ def _score_compatible_gallery(
     matcher: Any, track: Track, query_vec: np.ndarray, source: str, zone_id: str, now: float,
 ) -> tuple[Optional[np.ndarray], Optional[np.ndarray], dict]:
     """Compute compatible, topology-boosted, negative-suppressed gallery similarities."""
-    similarities = batch_cosine_similarity(matcher.gallery_matrix, query_vec)
+    pre_norm = bool(getattr(matcher, "_gallery_pre_normalized", False))
+    similarities = batch_cosine_similarity(matcher.gallery_matrix, query_vec, pre_normalized=pre_norm)
     if similarities.size == 0:
         return None, None, {}
     t_label = getattr(track, "label", "object")
