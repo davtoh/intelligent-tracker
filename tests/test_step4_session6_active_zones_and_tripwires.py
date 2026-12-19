@@ -112,7 +112,7 @@ class TestStep4ActiveZonesAndTripwires(unittest.TestCase):
         self._create_v7_legacy_db(legacy_path)
         db = TrackerDB(legacy_path)
         self.addCleanup(db.close)
-        self.assertEqual(db.get_schema_version(), 8)
+        self.assertGreaterEqual(db.get_schema_version(), 8)
         zones = db.get_zones("cam_01")
         tripwires = db.get_tripwires("cam_01")
         self.assertEqual(len(zones), 1)
@@ -120,7 +120,7 @@ class TestStep4ActiveZonesAndTripwires(unittest.TestCase):
         self.assertEqual(len(tripwires), 1)
         self.assertTrue(tripwires[0]["active"])
         db._init_schema()
-        self.assertEqual(db.get_schema_version(), 8)
+        self.assertGreaterEqual(db.get_schema_version(), 8)
 
     def test_put_active_toggle_clears_occupancy_preserves_history(self) -> None:
         db = TrackerDB(self.db_path)

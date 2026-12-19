@@ -80,7 +80,7 @@ class ConfidenceEngine:
         decay_grace_s: float = 30.0,
         decay_half_life_s: float = 3600.0,
         decay_floor: float = 0.10,
-        persist_interval: float = 0.0,
+        persist_interval: float = 5.0,
     ) -> None:
         self.db = db
         self.event_bus = event_bus

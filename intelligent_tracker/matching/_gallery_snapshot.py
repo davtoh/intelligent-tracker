@@ -11,6 +11,7 @@ import numpy as np
 from intelligent_tracker.reid.metrics import normalize_gallery_rows
 
 logger = logging.getLogger(__name__)
+SIGNATURE_MISMATCH_SKIP_COUNT = 0
 
 
 @dataclass
@@ -74,23 +75,30 @@ def recompute_mismatched_from_sigs(
     """Recompute mismatched signature embeddings from ``crop_path`` using pre-fetched rows."""
     if db is None or extractor is None or not sigs or not hasattr(db, "update_entity_signature"):
         return False
+    global SIGNATURE_MISMATCH_SKIP_COUNT
     updated = False
     for sig in sigs:
         emb = sig.get("embedding")
         dim = int(emb.shape[0]) if hasattr(emb, "shape") and emb.ndim == 1 else (int(emb.size) if hasattr(emb, "size") else 0)
-        crop_path = str(sig.get("crop_path") or "").strip()
-        if dim == expected_dim or not crop_path or not os.path.exists(crop_path):
-            continue
-        try:
-            crop = cv2.imread(crop_path)
-            if crop is None or getattr(crop, "size", 0) == 0:
+        if dim != expected_dim:
+            crop_path = str(sig.get("crop_path") or "").strip()
+            if not crop_path or not os.path.exists(crop_path):
+                SIGNATURE_MISMATCH_SKIP_COUNT += 1
+                logger.warning(
+                    "Skipping mismatched signature id=%s (dim=%d, expected=%d): crop missing",
+                    sig.get("id"), dim, expected_dim,
+                )
                 continue
-            new_vec = extractor.extract_crop(crop)
-            if hasattr(new_vec, "shape") and int(new_vec.shape[0]) == expected_dim and float(np.linalg.norm(new_vec)) > 1e-7:
-                db.update_entity_signature(int(sig["id"]), embedding=new_vec)
-                updated = True
-        except Exception as exc:
-            logger.debug("Signature recompute skipped for id=%s: %s", sig.get("id"), exc)
+            try:
+                crop = cv2.imread(crop_path)
+                if crop is None or getattr(crop, "size", 0) == 0:
+                    continue
+                new_vec = extractor.extract_crop(crop)
+                if hasattr(new_vec, "shape") and int(new_vec.shape[0]) == expected_dim and float(np.linalg.norm(new_vec)) > 1e-7:
+                    db.update_entity_signature(int(sig["id"]), embedding=new_vec)
+                    updated = True
+            except Exception as exc:
+                logger.debug("Signature recompute skipped for id=%s: %s", sig.get("id"), exc)
     return updated
 
 

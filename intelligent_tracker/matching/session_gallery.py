@@ -1,11 +1,14 @@
 """Automatic in-memory session gallery tracking and dead-reckoning re-linking."""
 
 from collections import deque
+import logging
 from typing import Dict, Tuple, Any, Optional
 import numpy as np
 
 from intelligent_tracker.matching.types import SessionEntity
 from intelligent_tracker.tracker.association import classes_compatible
+
+logger = logging.getLogger(__name__)
 
 
 class SessionGalleryManager:
@@ -28,6 +31,7 @@ class SessionGalleryManager:
         self.session_entities: Dict[int, SessionEntity] = {}
         self.next_session_id: int = 1
         self._centroid_cache: Dict[int, Tuple[int, np.ndarray]] = {}
+        self.shape_mismatch_count: int = 0
 
     def update_existing_track_session(self, track: Any, feat: np.ndarray, now: float) -> bool:
         """Update feature history and telemetry if track is already bound to a session entity."""
@@ -103,7 +107,11 @@ class SessionGalleryManager:
                 continue
 
             ent_vec = self._get_cached_embedding(ent)
-            if ent_vec is None or ent_vec.shape[0] != q_dim:
+            if ent_vec is None:
+                continue
+            if ent_vec.shape[0] != q_dim:
+                self.shape_mismatch_count += 1
+                logger.warning("Session gallery shape mismatch id=%s: %d vs %d", ent.session_id, ent_vec.shape[0], q_dim)
                 continue
 
             visual_sim = float(np.dot(ent_vec, query_vec))

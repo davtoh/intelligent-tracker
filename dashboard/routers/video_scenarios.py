@@ -51,6 +51,8 @@ async def read_video_scenario(
         return await asyncio.to_thread(get_video_scenario, db, filename)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.put("/api/video-scenarios/{filename}")
@@ -67,6 +69,8 @@ async def update_video_scenario(
         return await asyncio.to_thread(save_video_scenario, db, filename, body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.put("/api/videos/{filename}/metadata/hubs")
@@ -88,3 +92,5 @@ async def update_video_metadata_hubs(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

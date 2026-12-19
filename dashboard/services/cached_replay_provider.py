@@ -175,9 +175,11 @@ class CachedReplayProvider:
         self._last_nonempty_tracks.clear()
         self._last_nonempty_media_time_s = None
         if self.replay is not None:
-            self.replay._loaded = False
-            self.replay._records = []
-            self.replay._last_db_changes = None
+            if hasattr(self.replay, "invalidate"):
+                self.replay.invalidate()
+            else:
+                self.replay._loaded = False
+                self.replay._records = []
 
     def build_step_result(
         self,

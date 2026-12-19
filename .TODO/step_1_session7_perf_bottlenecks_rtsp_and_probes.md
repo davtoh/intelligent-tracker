@@ -17,19 +17,19 @@
 ---
 
 ## Milestone 1: P0 Replay Cache Thrash, SQLite Index, RTSP Exhaustion & Probe/Scan Fixes (`OBS-166`, `AUD-23`, `AUD-24`, `AUD-28`, `DEFECT-001/002`)
-- [ ] **dashboard/services/file_detection_replay.py**: Replace global `(conn.total_changes, PRAGMA data_version)` invalidation in `_read_db_version_token()` / `ensure_loaded()` with a throttled (`>= 2.0s` TTL) `video_runs`-scoped revision check plus explicit `invalidate()` hook, and skip duplicate `ensure_loaded()` inside `build_step_result -> lookup_tracks` (counting `self._reload_count`).
-- [ ] **intelligent_tracker/repositories/memory_schema.py**: Add idempotent `idx_world_timeline_events_is_read` helper (`CREATE INDEX IF NOT EXISTS idx_world_timeline_events_is_read ON world_timeline_events(is_read)`).
-- [ ] **intelligent_tracker/repositories/schema_manager.py**: Bump `_migrate_user_version` to `SCHEMA_VERSION = 9` calling the `world_timeline_events(is_read)` index migration (preserving all existing v0–v8 rows).
-- [ ] **intelligent_tracker/memory/confidence.py**: Raise default `persist_interval` to `5.0s` (keeping `force=(state.observation_count == 1)`) so routine confidence observations stop hammering SQLite with per-second `COMMIT`s.
-- [ ] **intelligent_tracker/video/synthetic.py**: Cache the static `640x480` gradient/grid background buffer and `.copy()` it per frame instead of recomputing `np.linspace` and `28` `cv2.line` calls every `.read()`.
-- [ ] **intelligent_tracker/video/capture_worker.py**: Bypass the `CaptureReadGuard` 2-thread handoff for pure in-memory `is_synthetic` sources, and set `self._eof = True` when `_handle_reconnection()` exhausts `max_reconnect_attempts` so `VideoSource.read()` stays stopped (`AUD-23`, `TRC-032`/`034`).
-- [ ] **intelligent_tracker/matching/session_gallery.py**: Log a warning and increment a mismatch counter before `continue` on shape mismatch (`DEFECT-001`).
-- [ ] **intelligent_tracker/matching/_gallery_snapshot.py**: Log a warning and increment a mismatch counter before `continue` on shape mismatch (`DEFECT-002`).
-- [ ] **.diagnostics/probes/multiview_churn_and_recording_probe.py**: Add `_active={"cam_01": (None, 640)}` to the `_check_slow_client_skip` stub matching `telemetry_sender.py:171-173` (`AUD-24`).
-- [ ] **dashboard/routers/video_scenarios.py**: Map `RuntimeError` from DB/storage unavailability to HTTP `503` (instead of uncaught `500`) (`AUD-28`).
-- [ ] **intelligent_tracker/repositories/video_schema.py**: Reject `".."` / `"."` degenerate inputs in `compute_transcode_root()` (`AUD-28`).
-- [ ] **dashboard/routers/processes.py**: Inject `_resolve_dvr_service` via `Depends(_resolve_dvr_service)` instead of calling it directly inside `get_processes_snapshot()` (`AUD-28`).
-- [ ] **tests/test_step1_session7_perf_and_rtsp.py**: Add isolated unit/integration tests covering replay cache invariance under concurrent unrelated SQLite writes, `SCHEMA_VERSION = 9` `is_read` index plan (`USING INDEX`), throttled `ConfidenceEngine` persistence, cached synthetic background parity, RTSP `_eof = True` after exhaustion, `DEFECT-001/002` counters, and `AUD-28` router `503`/DI parity.
+- [x] **dashboard/services/file_detection_replay.py**: Replace global `(conn.total_changes, PRAGMA data_version)` invalidation in `_read_db_version_token()` / `ensure_loaded()` with a throttled (`>= 2.0s` TTL) `video_runs`-scoped revision check plus explicit `invalidate()` hook, and skip duplicate `ensure_loaded()` inside `build_step_result -> lookup_tracks` (counting `self._reload_count`).
+- [x] **intelligent_tracker/repositories/memory_schema.py**: Add idempotent `idx_world_timeline_events_is_read` helper (`CREATE INDEX IF NOT EXISTS idx_world_timeline_events_is_read ON world_timeline_events(is_read)`).
+- [x] **intelligent_tracker/repositories/schema_manager.py**: Bump `_migrate_user_version` to `SCHEMA_VERSION = 9` calling the `world_timeline_events(is_read)` index migration (preserving all existing v0–v8 rows).
+- [x] **intelligent_tracker/memory/confidence.py**: Raise default `persist_interval` to `5.0s` (keeping `force=(state.observation_count == 1)`) so routine confidence observations stop hammering SQLite with per-second `COMMIT`s.
+- [x] **intelligent_tracker/video/synthetic.py**: Cache the static `640x480` gradient/grid background buffer and `.copy()` it per frame instead of recomputing `np.linspace` and `28` `cv2.line` calls every `.read()`.
+- [x] **intelligent_tracker/video/capture_worker.py**: Bypass the `CaptureReadGuard` 2-thread handoff for pure in-memory `is_synthetic` sources, and set `self._eof = True` when `_handle_reconnection()` exhausts `max_reconnect_attempts` so `VideoSource.read()` stays stopped (`AUD-23`, `TRC-032`/`034`).
+- [x] **intelligent_tracker/matching/session_gallery.py**: Log a warning and increment a mismatch counter before `continue` on shape mismatch (`DEFECT-001`).
+- [x] **intelligent_tracker/matching/_gallery_snapshot.py**: Log a warning and increment a mismatch counter before `continue` on shape mismatch (`DEFECT-002`).
+- [x] **.diagnostics/probes/multiview_churn_and_recording_probe.py**: Add `_active={"cam_01": (None, 640)}` to the `_check_slow_client_skip` stub matching `telemetry_sender.py:171-173` (`AUD-24`).
+- [x] **dashboard/routers/video_scenarios.py**: Map `RuntimeError` from DB/storage unavailability to HTTP `503` (instead of uncaught `500`) (`AUD-28`).
+- [x] **intelligent_tracker/repositories/video_schema.py**: Reject `".."` / `"."` degenerate inputs in `compute_transcode_root()` (`AUD-28`).
+- [x] **dashboard/routers/processes.py**: Inject `_resolve_dvr_service` via `Depends(_resolve_dvr_service)` instead of calling it directly inside `get_processes_snapshot()` (`AUD-28`).
+- [x] **tests/test_step1_session7_perf_and_rtsp.py**: Add isolated unit/integration tests covering replay cache invariance under concurrent unrelated SQLite writes, `SCHEMA_VERSION = 9` `is_read` index plan (`USING INDEX`), throttled `ConfidenceEngine` persistence, cached synthetic background parity, RTSP `_eof = True` after exhaustion, `DEFECT-001/002` counters, and `AUD-28` router `503`/DI parity.
 
 ---
 

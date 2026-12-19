@@ -14,13 +14,16 @@ from intelligent_tracker.repositories.alert_rules_schema import (
     _migrate_v6_alert_rules,
     _migrate_v7_alert_promotion_and_is_alert,
 )
-from intelligent_tracker.repositories.memory_schema import apply_memory_schema_migrations
+from intelligent_tracker.repositories.memory_schema import (
+    apply_memory_schema_migrations,
+    ensure_timeline_is_read_index,
+)
 from intelligent_tracker.repositories.review_schema import _migrate_v5_review_decisions
 from intelligent_tracker.repositories.spatial_schema import migrate_v8_spatial_active
 from intelligent_tracker.repositories.video_schema import apply_video_schema_migrations
 
 logger = logging.getLogger(__name__)
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 _CORE_TABLES_DDL = (
     """CREATE TABLE IF NOT EXISTS entities (
@@ -212,6 +215,12 @@ def _migrate_v4_learned_classes(cursor: sqlite3.Cursor) -> None:
     cursor.execute("PRAGMA user_version = 4;")
 
 
+def _migrate_v9_timeline_is_read_index(cursor: sqlite3.Cursor) -> None:
+    """Add single-column is_read index on world_timeline_events (schema v9)."""
+    ensure_timeline_is_read_index(cursor)
+    cursor.execute("PRAGMA user_version = 9;")
+
+
 class SchemaMixin:
     """Provides schema creation, index setup, and default data seeding."""
 
@@ -301,6 +310,8 @@ class SchemaMixin:
             _migrate_v7_alert_promotion_and_is_alert(cursor)
         if cur_ver < 8:
             migrate_v8_spatial_active(cursor)
+        if cur_ver < 9:
+            _migrate_v9_timeline_is_read_index(cursor)
 
     def _seed_default_data(self, cursor: sqlite3.Cursor) -> None:
         """Seed default role-based categories and pet whitelist entries."""

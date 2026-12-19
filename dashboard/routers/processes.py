@@ -41,11 +41,11 @@ async def get_processes_snapshot(
     lifecycle_mgr=Depends(get_lifecycle_manager),
     job_mgr=Depends(get_video_job_manager),
     mode_svc=Depends(get_processing_mode_service),
+    dvr_svc=Depends(_resolve_dvr_service),
     monitor_svc: ProcessMonitorService = Depends(get_process_monitor_service),
 ):
     """Return role-scoped snapshot of background jobs, DVR rings, live AI, and host metrics."""
     auth = _resolve_request_auth(request)
-    dvr_svc = _resolve_dvr_service(request)
     return await asyncio.to_thread(
         monitor_svc.get_snapshot,
         auth,
