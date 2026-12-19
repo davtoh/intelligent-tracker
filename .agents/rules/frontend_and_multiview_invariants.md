@@ -31,6 +31,9 @@ description: Apply when editing dashboard/static/ (HTML, CSS, JS), multiview (/w
   - `dashboard/static/camera_ai_config.js < 280` lines
   - `dashboard/static/js/studio.js <= 350` lines
   - `dashboard/static/camera_manager.js <= 366` lines
+  - `dashboard/static/app.js <= 340` lines (`test_step1_studio_multiview_playback_and_tag_queue.py`)
+  - `dashboard/static/js/scrubber_overlay.js == 344` lines (`test_step3_session5_library_and_markers.py`, `<= 344` in `test_step2_session4_timestamps_frontend.py`)
+  - `dashboard/static/js/studio_canvas.js <= 245` lines (`test_step4_studio_ux_and_minimap.py`)
 - **WebIDL Timer Wrapping**: Wrap native timer methods (`window.setTimeout`, `window.clearTimeout`) in arrow functions (`(fn, ms) => setTimeout(fn, ms)`) rather than storing bare function references on class instances (`TypeError: Illegal invocation` in V8).
 - **Fetch Clone & HTML Asset Regex**: Shared `fetch` deduplication helpers MUST return `resp.clone()` before callers invoke `.json()` or `.text()`. Match real HTML asset tags with negative lookbehind `(?<!data-)src=` in static tests so lazy-loaded `data-src=` attributes do not trigger false failures.
 - **Node VM (`vm.runInNewContext`) Test Discipline**:
@@ -43,6 +46,8 @@ description: Apply when editing dashboard/static/ (HTML, CSS, JS), multiview (/w
   - When probing MJPEG `<img>` streams in headless Chrome, wait on `naturalWidth > 0` (never `img.complete`), and ensure `#studio-camera-select` `change` is dispatched after channel load.
   - Always grep legacy Node VM contract tests before changing URL query-param formats or eager HTML `src` attributes.
   - Plain JS DOM stubs in Node VM tests do not coerce numeric `input.value` to string like real `HTMLInputElement`; coerce in the stub or assert `String(el.value)`. Pass `json.dumps`-wrapped JS source strings to `vm.runInContext` instead of outer JS template literals when inner scripts contain backticks.
+  - **Windows `WinError 206` Prevention**: Pass inlined Node VM test scripts via `stdin` (`subprocess.run(["node", "-"], input=js_body, encoding="utf-8", ...)`) instead of `["node", "-e", js_body]`, which fails on Windows when multi-file JS sources exceed the 32 KB command-line limit.
+  - **Render Dedup, ResizeObserver Cache & Minimap Poll Contracts**: Default `ScrubberOverlay.render(force = true)` for explicit callers and pass `render(false)` inside `startLoop()`'s `rAF` loop so playback deduplicates unchanged frames without suppressing direct `render()` calls; invalidate `tileDimsCache.delete(tile)` in `grid_tile_overlay.js` when `ResizeObserver` fires without `contentRect`; keep `world_minimap.js` active-tab polling `<= 200ms` (`180ms`) when `#tab-studio` is active and paused when hidden.
 
 ## 4. Modal Ergonomics, `MediaEmptyState`, Tag UX & Interactive Studio (`ADRs 10–12`)
 - **Responsive Modal Grid & `MediaEmptyState`**: Keep wide dialogs adaptive (`width: min(94dvw, 1240px)`, `resize: both`, `@container (inline-size < 900px)` collapse, `min-width: 0` on `.modal-left-col`/`.modal-right-col`) with defined `.form-row`/`.col-*` rules (`modal_forms_grid.css`); never render raw empty `img.src = ''` or unguarded `<img>` icons — mount shared `MediaEmptyState` (`media_empty_state.js`) across `#studio-live-img`, `#static-heatmap-img`, `#tag-roi-crop-img`, `#snapshot-modal-img`, `#enroll-crop-preview-img`, and `#test-preview-img`.
