@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _run_node(js_body: str) -> dict:
-    proc = subprocess.run(["node", "-e", js_body], capture_output=True, text=True, check=False)
+    proc = subprocess.run(["node", "-"], input=js_body, capture_output=True, text=True, encoding="utf-8", check=False)
     if proc.returncode != 0:
         raise AssertionError(f"Node VM failed:\n{proc.stderr}\n{proc.stdout}")
     return json.loads(proc.stdout.strip().splitlines()[-1])

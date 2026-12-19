@@ -100,6 +100,7 @@
     const ro = new window.ResizeObserver((entries) => {
       const cr = entries?.[0]?.contentRect;
       if (cr && cr.width > 0 && cr.height > 0) tileDimsCache.set(tile, { width: cr.width, height: cr.height });
+      else tileDimsCache.delete(tile);
       const prev = lastTelemetryByTile.get(tile);
       if (prev) renderTileTracks(tile, prev);
     });

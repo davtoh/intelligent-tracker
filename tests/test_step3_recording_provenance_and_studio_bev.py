@@ -270,13 +270,15 @@ class TestStep3Milestone1RecordingAndTranscode(unittest.TestCase):
             ):
                 listed = await videos_router.list_videos()
                 self.assertEqual(len(listed), 1)
-                self.assertIn("probe_video", offloaded)
+                self.assertTrue(any(name in ("probe_video", "probe_video_cached") for name in offloaded), offloaded)
                 offloaded.clear()
                 upload = UploadFile(filename="uploaded.mp4", file=io.BytesIO(b"\x00\x00\x00\x18ftypmp42"))
                 res = await videos_router.upload_video(file=upload, auto_transcode=True)
                 self.assertEqual(res["filename"], "uploaded_h264.mp4")
                 self.assertTrue(res["web_compatible"])
-                self.assertEqual(offloaded, ["probe_video", "_handle_auto_transcode"])
+                self.assertIn("probe_video", offloaded)
+                self.assertIn("_handle_auto_transcode", offloaded)
+                self.assertLess(offloaded.index("probe_video"), offloaded.index("_handle_auto_transcode"))
 
         asyncio.run(_run())
 

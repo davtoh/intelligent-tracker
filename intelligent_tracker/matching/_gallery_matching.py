@@ -23,10 +23,10 @@ def _read_snapshot(matcher: Any) -> GallerySnapshot:
     if isinstance(snap, GallerySnapshot):
         return snap
     return GallerySnapshot(
-        gallery_matrix=matcher.gallery_matrix,
-        gallery_entity_ids=list(matcher.gallery_entity_ids),
-        gallery_names=list(matcher.gallery_names),
-        gallery_categories=list(matcher.gallery_categories),
+        gallery_matrix=getattr(matcher, "gallery_matrix", np.empty((0, 0), dtype=np.float32)),
+        gallery_entity_ids=list(getattr(matcher, "gallery_entity_ids", None) or []),
+        gallery_names=list(getattr(matcher, "gallery_names", None) or []),
+        gallery_categories=list(getattr(matcher, "gallery_categories", None) or []),
         entity_avatars=dict(getattr(matcher, "entity_avatars", None) or {}),
         negative_matrix=getattr(matcher, "negative_matrix", np.empty((0, 0), dtype=np.float32)),
         negative_entity_ids=list(getattr(matcher, "negative_entity_ids", None) or []),

@@ -103,8 +103,7 @@
       window.addEventListener('resize', () => render(true));
       window.addEventListener('video-job-event', handleVideoJobEvent);
       if (window.ResizeObserver && overlayCanvas?.parentElement) {
-        viewportResizeObserver = new ResizeObserver(() => render(true));
-        viewportResizeObserver.observe(overlayCanvas.parentElement);
+        (viewportResizeObserver = new ResizeObserver(() => render(true))).observe(overlayCanvas.parentElement);
       }
     }
   }
@@ -252,8 +251,7 @@
     } else if (type === 'job-finished') {
       removeLayer(`live:${job.job_id}`);
       if (progressiveJobId === job.job_id) {
-        progressiveJobId = null;
-        progressiveNextIndex = 0;
+        progressiveJobId = null; progressiveNextIndex = 0;
       }
       if (job.status === 'completed' && !window.OverlayLayers && job.result?.run_id) {
         loadDetections(currentFilename, job.result.run_id);
@@ -280,7 +278,7 @@
     overlayCtx.scale(dpr, dpr);
   }
 
-  function render(force = false) {
+  function render(force = true) {
     const renderer = getRenderer();
     if (!renderer || !overlayCanvas || !overlayCtx || !videoPlayer) return;
     const viewport = overlayCanvas.parentElement;
@@ -313,7 +311,7 @@
   function startLoop() {
     if (animFrameId) return;
     function loop() {
-      if (activeLayers.size > 0 || window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename) || lastRenderKey === '') render();
+      if (activeLayers.size > 0 || window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename) || lastRenderKey === '') render(false);
       animFrameId = (videoPlayer && !videoPlayer.paused) ? requestAnimationFrame(loop) : null;
     }
     animFrameId = requestAnimationFrame(loop);

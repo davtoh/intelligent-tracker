@@ -330,11 +330,9 @@ document.addEventListener('DOMContentLoaded', () => {
     switchCamera: switchCamera,
     getActiveCameraId: () => activeCameraId,
     connectCameraTelemetry,
-    navigate: (tab, sourceRef, opts) => (
-      window.AppNavigation?.navigate
-        ? window.AppNavigation.navigate(tab, sourceRef, opts)
-        : window.switchTab(String(tab || 'tab-live').startsWith('tab-') ? tab : `tab-${tab}`)
-    ),
+    navigate: (tab, sourceRef, opts) => (window.AppNavigation?.navigate
+      ? window.AppNavigation.navigate(tab, sourceRef, opts)
+      : window.switchTab(String(tab || 'tab-live').startsWith('tab-') ? tab : `tab-${tab}`)),
   };
   window.showSnapshotModal = (imgUrl, title) => window.GalleryTimeline?.showSnapshotModal(imgUrl, title);
   window.loadGallery = () => window.GalleryTimeline?.loadGallery();
