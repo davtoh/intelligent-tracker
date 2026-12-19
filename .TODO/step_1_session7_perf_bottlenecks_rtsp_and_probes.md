@@ -51,17 +51,17 @@
 ---
 
 ## Milestone 3: Frontend `#live` `rAF` Render Coalescing & Session 6 Contract Cleanups (`OBS-166`, `AUD-27`)
-- [ ] **dashboard/static/js/live_render_scheduler.js**: Create compact scheduler (`< 150L`) coalescing WS telemetry redraws via `requestAnimationFrame` and caching `DOMRect` values via `ResizeObserver` so per-tick `getBoundingClientRect()` layout reads disappear.
-- [ ] **dashboard/static/app.js**: Route WS telemetry `syncCanvas()` through `LiveRenderScheduler.schedule()`, and pass `forceReconnect = false` on healthy same-camera tab switches (`AUD-27`, minimal delta staying `< 350L`).
-- [ ] **dashboard/static/js/interactive_canvas.js**: Consume cached rects from `LiveRenderScheduler` and cached overlay checkbox state rather than querying 10 DOM IDs every frame (`OBS-166`).
-- [ ] **dashboard/static/js/telemetry.js**: Skip steady-state `isVisuallyClipped()` (`scrollWidth`/`clientWidth`) forced reflows when text is unchanged (`OBS-166`).
-- [ ] **dashboard/static/studio.js**: Expose `getState()` on `window.Studio` and replace stale `"read-only"` video copy (`AUD-27`).
-- [ ] **dashboard/static/js/hud_hub_manager.js**: Use `window.Studio.getState()` safely without dead-calling undefined API (`AUD-27`).
-- [ ] **dashboard/static/js/video_hud_overlay.js**: Attach `ResizeObserver` on the video viewport in `syncRepositionLayer()` and toggle `.active` on `#btn-video-reposition-huds` (`AUD-27`).
-- [ ] **dashboard/static/js/live_player.js**: Append `?annotated=false` in the `attachStudioStream()` fallback path (`AUD-27`).
-- [ ] **dashboard/static/js/bev_minimap.js**: Add `trk.track_id` fallback alongside `trk.id` (`AUD-27`).
-- [ ] **dashboard/static/js/process_monitor.js**: Deduplicate double `GET /api/processes` fetch on initial boot (`AUD-27`).
-- [ ] **tests/test_step1_session7_frontend_perf_contracts.py**: Add Node VM tests asserting `rAF` coalescing, cached `DOMRect`, healthy-stream non-reconnect, `Studio.getState()`, `video_hud_overlay.js` `.active`/`ResizeObserver`, `live_player.js` `?annotated=false`, `bev_minimap.js` `track_id`, and single boot fetch.
+- [x] **dashboard/static/js/live_render_scheduler.js**: Create compact scheduler (`< 150L`) coalescing WS telemetry redraws via `requestAnimationFrame` and caching `DOMRect` values via `ResizeObserver` so per-tick `getBoundingClientRect()` layout reads disappear.
+- [x] **dashboard/static/app.js**: Route WS telemetry `syncCanvas()` through `LiveRenderScheduler.schedule()`, and pass `forceReconnect = false` on healthy same-camera tab switches (`AUD-27`, minimal delta staying `< 350L`).
+- [x] **dashboard/static/js/interactive_canvas.js**: Consume cached rects from `LiveRenderScheduler` and cached overlay checkbox state rather than querying 10 DOM IDs every frame (`OBS-166`).
+- [x] **dashboard/static/js/telemetry.js**: Skip steady-state `isVisuallyClipped()` (`scrollWidth`/`clientWidth`) forced reflows when text is unchanged (`OBS-166`).
+- [x] **dashboard/static/studio.js**: Expose `getState()` on `window.Studio` and replace stale `"read-only"` video copy (`AUD-27`).
+- [x] **dashboard/static/js/hud_hub_manager.js**: Use `window.Studio.getState()` safely without dead-calling undefined API (`AUD-27`).
+- [x] **dashboard/static/js/video_hud_overlay.js**: Attach `ResizeObserver` on the video viewport in `syncRepositionLayer()` and toggle `.active` on `#btn-video-reposition-huds` (`AUD-27`).
+- [x] **dashboard/static/js/live_player.js**: Append `?annotated=false` in the `attachStudioStream()` fallback path (`AUD-27`).
+- [x] **dashboard/static/js/bev_minimap.js**: Add `trk.track_id` fallback alongside `trk.id` (`AUD-27`).
+- [x] **dashboard/static/js/process_monitor.js**: Deduplicate double `GET /api/processes` fetch on initial boot (`AUD-27`).
+- [x] **tests/test_step1_session7_frontend_perf_contracts.py**: Add Node VM tests asserting `rAF` coalescing, cached `DOMRect`, healthy-stream non-reconnect, `Studio.getState()`, `video_hud_overlay.js` `.active`/`ResizeObserver`, `live_player.js` `?annotated=false`, `bev_minimap.js` `track_id`, and single boot fetch.
 
 ---
 

@@ -178,15 +178,14 @@ class FileDetectionReplayProvider:
         revision_ttl_s: float = 2.0,
         detector_signature: dict[str, Any] | None = None,
     ) -> None:
-        self.db = db
-        self.video_source = video_source
-        self.run_id = run_id
+        self.db, self.video_source, self.run_id = db, video_source, run_id
         self.tolerance_s, self._empty_retry_ttl_s, self._revision_ttl_s = float(tolerance_s), max(0.0, float(empty_retry_ttl_s)), max(0.0, float(revision_ttl_s))
         self.detector_signature = dict(detector_signature) if isinstance(detector_signature, dict) else None
         self._loaded: bool = False
         self._last_empty_check_at: float | None = None
         self._last_revision: tuple[Any, ...] | None = None
         self._last_revision_check_at: float | None = None
+        self._last_db_epoch: int | None = None
         self._reload_count: int = 0
         self._stream: dict[str, Any] | None = None
         self._records: list[dict[str, Any]] = []
@@ -196,9 +195,7 @@ class FileDetectionReplayProvider:
     def invalidate(self) -> None:
         """Clear cached replay stream and force reload on next lookup."""
         self._loaded, self._records, self._stream = False, [], None
-        self._last_empty_check_at = None
-        self._last_revision = None
-        self._last_revision_check_at = None
+        self._last_empty_check_at, self._last_revision, self._last_revision_check_at, self._last_db_epoch = None, None, None, None
 
     def _resolve_filename(self) -> str:
         """Extract canonical video basename from video_source if it is a file source."""
@@ -246,9 +243,10 @@ class FileDetectionReplayProvider:
 
     def _is_loaded_revision_fresh(self, filename: str, now: float) -> bool:
         """Return True if cached replay records remain valid within TTL or unchanged video_runs revision."""
-        if self._last_revision_check_at is not None and (now - self._last_revision_check_at) < self._revision_ttl_s:
+        cur_epoch = getattr(self.db, "_video_runs_epoch", None)
+        if cur_epoch == self._last_db_epoch and self._last_revision_check_at is not None and (now - self._last_revision_check_at) < self._revision_ttl_s:
             return True
-        self._last_revision_check_at = now
+        self._last_revision_check_at, self._last_db_epoch = now, cur_epoch
         rev = self._read_video_run_revision(filename)
         if rev == ("__skip__",) or rev == self._last_revision:
             return True
@@ -270,7 +268,7 @@ class FileDetectionReplayProvider:
         same_rev = (rev == ("__skip__",)) or (rev == self._last_revision)
         if self._loaded and self._last_empty_check_at is not None and same_rev and (now - self._last_empty_check_at) < self._empty_retry_ttl_s:
             return False
-        self._loaded, self._last_empty_check_at, self._last_revision, self._last_revision_check_at = True, now, rev, now
+        self._loaded, self._last_empty_check_at, self._last_revision, self._last_revision_check_at, self._last_db_epoch = True, now, rev, now, getattr(self.db, "_video_runs_epoch", None)
         try:
             if self.detector_signature is not None and not self.run_id and hasattr(self.db, "get_latest_run_matching"):
                 stream = self.db.get_latest_run_matching(filename, self.detector_signature)

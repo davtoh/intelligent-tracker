@@ -8,23 +8,23 @@
 ---
 
 ## Step 1: P0 Replay Cache Thrash, RTSP Exhaustion, Stage Profiler, Concurrency & `#live` Render Coalescing
-- [ ] **Child Plan**: `.TODO/step_1_session7_perf_bottlenecks_rtsp_and_probes.md` (`--parent session7_perf_profiler_rbac_and_ux_master_roadmap --milestone 1`).
-- [ ] **Goal**: Eliminate `FileDetectionReplayProvider` global `PRAGMA data_version` cache thrash (`124.4%` stack time, dropping `cam_01` from `30.0 FPS` to `10.4 FPS`), index `world_timeline_events(is_read)` (`86.11 ms` -> `< 5 ms`), throttle `ConfidenceEngine._persist_state()` (`15.6%`), cache synthetic gradients & bypass `CaptureReadGuard` for in-memory synthetic sources, stop infinite RTSP `401` reconnect loops (`AUD-23`, `TRC-032`/`034`), fix `DEFECT-001`/`002`, `multiview_churn_and_recording_probe` (`AUD-24`), and router DI/`503` parity (`AUD-28`); add a lightweight `StageProfiler` + Process Monitor **Pipeline Profiler** panel, harden DVR/recording memory & lock bounds (`AUD-25`), and add `pipeline_perf_and_replay_probe`; coalesce `#live` WS telemetry redraws via `requestAnimationFrame` with cached `DOMRect` and fix `AUD-27` frontend contracts (`OBS-166`).
-- [ ] **Verifier**:
-  - [ ] `diagnose.py audit --path intelligent_tracker dashboard --max-lines 350 --max-fn-lines 40` (zero expansion of near-cap files: `capture_worker.py`, `dvr_ring.py`, `app.js`, `studio.js`, `live_player.js`, `video_library.js`)
-  - [ ] `diagnose.py tests tests/test_step1_session7_perf_and_rtsp.py tests/test_step1_session7_profiler_and_concurrency.py tests/test_step1_session7_frontend_perf_contracts.py`
-  - [ ] `diagnose.py probe run pipeline_perf_and_replay_probe`
-  - [ ] `diagnose.py probe run multiview_churn_and_recording_probe`
-  - [ ] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
-  - [ ] `diagnose.py probe run spa_nine_tab_cdp_probe`
-  - [ ] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active defects)
-  - [ ] `diagnose.py surface --verify --strict`
-  - [ ] `MPLBACKEND=Agg python -m unittest discover tests` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
-- [ ] **Review Gate**: Fresh reviewer verifies diff, zero near-cap expansion, all tests/probes passing, empirical FPS parity (`cam_01 >= 22 FPS` under armed replay + DB writes), and resolves `OBS-166` before marking Step 1 complete.
+- [x] **Child Plan**: `.TODO/step_1_session7_perf_bottlenecks_rtsp_and_probes.md` (`--parent session7_perf_profiler_rbac_and_ux_master_roadmap --milestone 1`).
+- [x] **Goal**: Eliminate `FileDetectionReplayProvider` global `PRAGMA data_version` cache thrash (`124.4%` stack time, dropping `cam_01` from `30.0 FPS` to `10.4 FPS`), index `world_timeline_events(is_read)` (`86.11 ms` -> `< 5 ms`), throttle `ConfidenceEngine._persist_state()` (`15.6%`), cache synthetic gradients & bypass `CaptureReadGuard` for in-memory synthetic sources, stop infinite RTSP `401` reconnect loops (`AUD-23`, `TRC-032`/`034`), fix `DEFECT-001`/`002`, `multiview_churn_and_recording_probe` (`AUD-24`), and router DI/`503` parity (`AUD-28`); add a lightweight `StageProfiler` + Process Monitor **Pipeline Profiler** panel, harden DVR/recording memory & lock bounds (`AUD-25`), and add `pipeline_perf_and_replay_probe`; coalesce `#live` WS telemetry redraws via `requestAnimationFrame` with cached `DOMRect` and fix `AUD-27` frontend contracts (`OBS-166`).
+- [x] **Verifier**:
+  - [x] `diagnose.py audit --path intelligent_tracker dashboard --max-lines 350 --max-fn-lines 40` (zero expansion of near-cap files: `capture_worker.py`, `dvr_ring.py`, `app.js`, `studio.js`, `live_player.js`, `video_library.js`)
+  - [x] `diagnose.py tests tests/test_step1_session7_perf_and_rtsp.py tests/test_step1_session7_profiler_and_concurrency.py tests/test_step1_session7_frontend_perf_contracts.py`
+  - [x] `diagnose.py probe run pipeline_perf_and_replay_probe`
+  - [x] `diagnose.py probe run multiview_churn_and_recording_probe`
+  - [x] `diagnose.py probe run dvr_concurrency_and_rbac_probe`
+  - [x] `diagnose.py probe run spa_nine_tab_cdp_probe`
+  - [x] `diagnose.py scan --path intelligent_tracker dashboard scripts` (`0` active defects)
+  - [x] `diagnose.py surface --verify --strict`
+  - [x] `MPLBACKEND=Agg python -m unittest discover tests` + `python -m sphinx -W --keep-going documentation/ documentation/_build/html/`
+- [x] **Review Gate**: Fresh reviewer verifies diff, zero near-cap expansion, all tests/probes passing, empirical FPS parity (`cam_01 >= 22 FPS` under armed replay + DB writes), and resolves `OBS-166` before marking Step 1 complete.
 
 ---
 
-## Step 2: Loopback Diagnostics Decoupling, Superuser Resume & RBAC UI Guard Parity *(Deferred to Next Turn / Milestone)*
+## Step 2: Loopback Diagnostics Decoupling, Superuser Resume & RBAC UI Guard Parity *(Active)*
 - [ ] **Goal**:
   - [ ] **Safe Loopback Dev Diagnostics in `VIEW` (`OBS-163`)**: Allow loopback (`127.0.0.1`, `::1`) mutating requests under `/api/diagnostics/*` while `FRONTIER_DEBUG_OBSERVATIONS=1` even in `VIEW` step-down, protected against cross-site browser requests by requiring same-origin (`Sec-Fetch-Site: same-origin` or matching `Origin`) **and** `X-Diagnostics-Client: hud` custom header (returning `404` when flag is unset and `403` on non-loopback or missing header).
   - [ ] **Superuser Step-Down Recovery (`OBS-164`)**: Add `POST /api/auth/resume-superuser` (`dashboard/routers/auth.py`, exempted cleanly in `auth_middleware.py` with `resolve_auth_mode() == 'superuser'`, `ctx.auth_method == 'view_stepdown'`, and same-origin guard); render conditional `'Resume Superuser (ADMIN)'` button in `admin_modals.html` / `admin_config_modal.js` only when `auth_mode === 'superuser' && auth_method === 'view_stepdown'`.

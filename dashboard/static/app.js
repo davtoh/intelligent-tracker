@@ -103,7 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.TelemetryGateway?.initWebSocket(activeCameraId, onTelemetryReceived, onWsStatusChange);
       }
       if (window.CameraGrid?.getGridMode?.() && window.CameraGrid.getGridMode() !== '1x1') window.GridTileOverlay?.startAlertsPoll?.();
-      if (!window.LivePlayer?.isPaused()) attachLiveStream(true);
+      if (!window.LivePlayer?.isPaused()) attachLiveStream(false);
     } else if (targetTabId === 'tab-videos') {
       window.VideoScrubber?.loadVideosList();
       window.VideoScrubber?.onTabEnter?.();
@@ -212,7 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (data.tripwires) data.tripwires.forEach((tw) => { totalCrossed += (tw.in_count + tw.out_count); });
     window.TelemetryGateway?.updateKpiDisplays(data, state.tracks.length, totalCrossed, activeCameraId);
     window.AppUIHelpers?.syncLiveTelemetryDisplays?.(data, state, totalCrossed, alertBadge);
-    syncCanvas();
+    window.LiveRenderScheduler ? window.LiveRenderScheduler.schedule(syncCanvas) : syncCanvas();
   }
 
   function onWsStatusChange(isOnline) {
@@ -238,7 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!canvas) return;
     canvas.addEventListener('mousemove', (e) => {
       if (window.RoiDrawTagger?.isDragging?.(canvas)) return;
-      const rect = canvas.getBoundingClientRect();
+      const rect = window.LiveRenderScheduler?.getRect ? window.LiveRenderScheduler.getRect(canvas) : canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       const prevTrack = state.hoveredTrack;
@@ -247,7 +247,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const prevId = prevTrack ? (prevTrack.track_id ?? prevTrack.id) : null;
       const nextId = nextTrack ? (nextTrack.track_id ?? nextTrack.id) : null;
       if (prevId !== nextId) {
-        syncCanvas();
+        window.LiveRenderScheduler ? window.LiveRenderScheduler.schedule(syncCanvas) : syncCanvas();
         if (nextTrack) {
           window.InteractiveCanvas?.updateTooltip(nextTrack, canvas, videoImg);
         } else {
@@ -261,7 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.hoveredTrack = null;
       const tooltip = document.getElementById('track-tooltip');
       if (tooltip) tooltip.style.display = 'none';
-      syncCanvas();
+      window.LiveRenderScheduler ? window.LiveRenderScheduler.schedule(syncCanvas) : syncCanvas();
     });
 
     canvas.addEventListener('click', () => {
@@ -289,7 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (state.activeTab === 'tab-videos') window.VideoScrubber?.onTabEnter?.();
       else if (state.activeTab === 'tab-live') {
         if (window.CameraGrid?.getGridMode?.() && window.CameraGrid.getGridMode() !== '1x1') window.GridTileOverlay?.startAlertsPoll?.();
-        if (!window.LivePlayer?.isPaused()) attachLiveStream(true);
+        if (!window.LivePlayer?.isPaused()) attachLiveStream(false);
       }
     }
   });

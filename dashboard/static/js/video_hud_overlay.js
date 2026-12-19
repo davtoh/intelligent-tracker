@@ -9,13 +9,8 @@
  *   persisted via `PUT /api/videos/{filename}/metadata/hubs`.
  */
 (function initVideoHudOverlay() {
-  const _cache = new Map();
-  const _inflight = new Map();
-  let _activeFilename = null;
-  let _repositionActive = false;
-  let _initialized = false;
-  let _filtersWrapped = false;
-  let _scrubberWrapped = false;
+  let _cache = new Map(), _inflight = new Map(), _vpObserver = null, _observedViewport = null;
+  let _activeFilename = null, _repositionActive = false, _initialized = false, _filtersWrapped = false, _scrubberWrapped = false;
 
   function escapeHtml(value) {
     return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -144,19 +139,26 @@
     Object.values(hubs).forEach((hub) => drawCustomVideoHub(ctx, hub, transform));
   }
 
+  function _ensureViewportObserver(viewport, video) {
+    if (typeof ResizeObserver !== 'function' || !viewport || _observedViewport === viewport) return;
+    _vpObserver?.disconnect?.();
+    _observedViewport = viewport;
+    _vpObserver = new ResizeObserver(() => { if (_repositionActive) syncRepositionLayer(); });
+    _vpObserver.observe(viewport);
+    if (video && video !== viewport) _vpObserver.observe(video);
+  }
   function syncRepositionLayer() {
     const layer = document.getElementById('video-hud-reposition-layer');
     const video = document.getElementById('scrubber-video-player');
     const viewport = layer?.parentElement;
     if (!layer || !video || !viewport) return null;
+    _ensureViewportObserver(viewport, video);
     const vpRect = viewport.getBoundingClientRect();
     const vRect = video.getBoundingClientRect();
     if (!vpRect.width || !vpRect.height || !vRect.width || !vRect.height) return null;
-    const box = window.UnifiedCanvasOverlay?.computeContainBox?.(
-      vRect, vpRect, video.videoWidth || vRect.width, video.videoHeight || vRect.height
-    ) || { offsetX: vRect.left - vpRect.left, offsetY: vRect.top - vpRect.top, renderW: vRect.width, renderH: vRect.height };
-    const left = box.offsetX;
-    const top = box.offsetY;
+    const box = window.UnifiedCanvasOverlay?.computeContainBox?.(vRect, vpRect, video.videoWidth || vRect.width, video.videoHeight || vRect.height)
+      || { offsetX: vRect.left - vpRect.left, offsetY: vRect.top - vpRect.top, renderW: vRect.width, renderH: vRect.height };
+    const left = box.offsetX, top = box.offsetY;
     Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${box.renderW}px`, height: `${box.renderH}px`, right: 'auto', bottom: 'auto' });
     return { left, top, width: box.renderW, height: box.renderH };
   }
@@ -251,7 +253,7 @@
     const layer = document.getElementById('video-hud-reposition-layer');
     const btn = document.getElementById('btn-video-reposition-huds');
     if (layer) layer.hidden = !_repositionActive;
-    if (btn) btn.setAttribute('aria-pressed', _repositionActive ? 'true' : 'false');
+    if (btn) { btn.setAttribute('aria-pressed', _repositionActive ? 'true' : 'false'); btn.classList?.toggle?.('active', _repositionActive); }
     if (_repositionActive) {
       if (_activeFilename && !_cache.has(_activeFilename)) loadScenario(_activeFilename);
       else renderRepositionHandles();

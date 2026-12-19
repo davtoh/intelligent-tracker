@@ -244,7 +244,7 @@
 
       ctx.fillStyle = '#f8fafc';
       ctx.font = 'bold 9px Inter, sans-serif';
-      ctx.fillText(trk.entity_name || `#${trk.id}`, cp.x + 8, cp.y + 3);
+      ctx.fillText(trk.entity_name || `#${trk.id ?? trk.track_id ?? ''}`, cp.x + 8, cp.y + 3);
     });
   }
 

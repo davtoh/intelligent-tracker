@@ -200,9 +200,9 @@
     }
     const text = String(label || '');
     const store = txt.dataset || txt;
+    if (store.lastStatusLabel === text) return;
+    txt.textContent = text;
     const isClipped = () => Number(txt.scrollWidth || 0) > Number(txt.clientWidth || 0) + 1;
-    if (store.lastStatusLabel === text && (store.lastStatusTruncated === '1' || !isClipped())) return;
-    if (store.lastStatusLabel !== text) txt.textContent = text;
     if (window.TextTruncationManager && (text.length > 24 || isClipped())) {
       window.TextTruncationManager.apply(txt, {
         fullText: text, mode: 'middle', maxLength: 24, preserveExt: false, label: 'Active Stream',

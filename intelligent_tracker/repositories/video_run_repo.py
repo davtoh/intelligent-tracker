@@ -96,6 +96,7 @@ class VideoRunRepositoryMixin:
             try:
                 cur.execute(UPSERT_VIDEO_RUN_SQL, params)
                 self._conn.commit()
+                self._video_runs_epoch = getattr(self, "_video_runs_epoch", 0) + 1
             except Exception:
                 self._conn.rollback()
                 raise
@@ -272,6 +273,8 @@ class VideoRunRepositoryMixin:
                     (rep_json, det_json, met_json, str(run_id).strip()),
                 )
                 self._conn.commit()
+                if cur.rowcount > 0:
+                    self._video_runs_epoch = getattr(self, "_video_runs_epoch", 0) + 1
                 return cur.rowcount > 0
             except Exception:
                 self._conn.rollback()
@@ -297,6 +300,8 @@ class VideoRunRepositoryMixin:
                     [safe_rid] + aliases + aliases,
                 )
                 self._conn.commit()
+                if cur.rowcount > 0:
+                    self._video_runs_epoch = getattr(self, "_video_runs_epoch", 0) + 1
                 return cur.rowcount > 0
             except Exception:
                 self._conn.rollback()
@@ -320,6 +325,8 @@ class VideoRunRepositoryMixin:
                     aliases + aliases,
                 )
                 self._conn.commit()
+                if cur.rowcount > 0:
+                    self._video_runs_epoch = getattr(self, "_video_runs_epoch", 0) + 1
                 return cur.rowcount
             except Exception:
                 self._conn.rollback()

@@ -192,7 +192,7 @@ class TestStep2TabScopedPerfIntegration(unittest.TestCase):
         """
         out = _run_integration_vm(script)
         self.assertTrue(out["studioState"]["live"].startswith("data:image/svg+xml"))
-        self.assertIn("/stream/cam_02?t=", out["studioState"]["studio"])
+        self.assertIn("/stream/cam_02?annotated=false&t=", out["studioState"]["studio"])
         self.assertEqual(out["studioState"]["timers"], 1)
         self.assertGreaterEqual(out["studioState"]["renders"], 1)
         self.assertIn("/stream/cam_01?annotated=false&t=", out["backLive"])

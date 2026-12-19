@@ -198,7 +198,7 @@
 
   function requireActiveCamera() {
     if (studioState.activeCamera && ((!studioState.isVideo && !isVideoId(studioState.activeCamera)) || window.VideoStudioBridge?.canEditVideo?.(studioState.activeCamera))) return true;
-    showToast(studioState.isVideo ? 'Video Channel Read-Only' : 'No Channel Selected', studioState.isVideo ? 'Select a camera profile to edit zones, tripwires, or calibration.' : 'Select a camera profile first.', 'warning');
+    showToast(studioState.isVideo ? 'Channel Not Editable' : 'No Channel Selected', studioState.isVideo ? 'Select a camera profile or an editable recorded video.' : 'Select a camera profile first.', 'warning');
     return false;
   }
 
@@ -301,7 +301,7 @@
       studioState.cameraName = e.target.selectedOptions?.[0]?.textContent || targetId;
       window.StudioShapeEditor?.cancelDrag?.(); setStudioMode('idle');
       window.ActiveSourceContext?.set?.(isVideo ? { kind: 'video', videoFilename: targetId } : { kind: 'camera', cameraId: targetId }, { skipLegacyCamera: true });
-      updateStudioStatus(isVideo ? `Previewing recorded video '${targetId}' (read-only).` : `Loaded scenario profile for '${targetId}'.`);
+      updateStudioStatus(isVideo ? `Loaded recorded video '${targetId}' (video-scoped zones & HUDs).` : `Loaded scenario profile for '${targetId}'.`);
       loadCameraScenario(targetId); applyStudioChannel(targetId, isVideo);
       if (!isVideo) window.StudioMedia?.syncStudioCameraTelemetry?.(targetId);
     });
@@ -337,7 +337,7 @@
   }
   window.addEventListener('tab-changed', (ev) => syncStudioTabState(ev?.detail?.activeTab ? ev.detail.activeTab === 'tab-studio' : isStudioTabActive()));
   window.Studio = {
-    init: initStudio, setMode: setStudioMode, setBevQuadMode, getBevQuadMode: () => studioState.bevQuadMode,
+    init: initStudio, getState: () => ({ ...studioState }), setMode: setStudioMode, setBevQuadMode, getBevQuadMode: () => studioState.bevQuadMode,
     drawOverlay, saveHomographyCalibration, deleteZone, deleteTripwire, deleteTopologyLink,
     loadStudioChannels, renderBEV: renderBEVMinimap, startMinimapLoop, stopMinimapLoop,
     syncStudioTabState, syncTabVisibility: syncStudioTabState,
