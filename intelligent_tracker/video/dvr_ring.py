@@ -21,6 +21,10 @@ from intelligent_tracker.video._dvr_ffmpeg_helpers import (
     write_cfr_fallback_frames,
     write_cfr_raw_frames,
 )
+from intelligent_tracker.video._dvr_proc_helpers import (
+    drain_pipe as _drain_pipe,
+    stop_ffmpeg_process as _stop_ffmpeg_process,
+)
 from intelligent_tracker.video.writers import PipelineVideoWriter
 
 logger = logging.getLogger(__name__)
@@ -29,54 +33,6 @@ logger = logging.getLogger(__name__)
 def _wall_clock_now() -> float:
     """Isolated wall-clock epoch helper for Dual-Clock Domain Boundary compliance."""
     return time.time()
-
-
-def _drain_pipe(pipe: Any) -> None:
-    """Drain a subprocess pipe until EOF to prevent 64KB OS buffer deadlocks."""
-    if pipe is None:
-        return
-    try:
-        while pipe.read(4096):
-            pass
-    except Exception:
-        pass
-    finally:
-        try:
-            if not pipe.closed:
-                pipe.close()
-        except Exception:
-            pass
-
-
-def _close_pipe_quietly(pipe: Any) -> None:
-    if pipe is not None and not getattr(pipe, "closed", True):
-        try:
-            pipe.close()
-        except OSError:
-            pass
-
-
-def _stop_ffmpeg_process(
-    proc: subprocess.Popen[bytes] | None,
-    stderr_thread: threading.Thread | None,
-    io_lock: Any = None,
-) -> None:
-    """Close FFmpeg stdin under io_lock, then wait/terminate and join outside locks."""
-    if proc is not None:
-        if io_lock is not None:
-            with io_lock:
-                _close_pipe_quietly(proc.stdin)
-        else:
-            _close_pipe_quietly(proc.stdin)
-        for step in (lambda: proc.wait(timeout=15), lambda: (proc.terminate(), proc.wait(timeout=5)), lambda: (proc.kill(), proc.wait(timeout=5))):
-            try:
-                step()
-                break
-            except subprocess.TimeoutExpired:
-                continue
-        _close_pipe_quietly(proc.stderr)
-    if stderr_thread is not None and stderr_thread.is_alive():
-        stderr_thread.join(timeout=2.0)
 
 
 def _build_manifest_payload(writer: "RollingDvrWriter") -> dict[str, Any]:

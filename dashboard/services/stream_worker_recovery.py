@@ -17,6 +17,7 @@ from dashboard.services.cached_replay_provider import reset_bundle_loop_state
 from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.services.diagnostic_bridge import capture_runtime_exception
 from dashboard.services.recording_transcode_helper import get_active_recording_provenance
+from dashboard.services.stream_worker_io import sync_profiler_sources
 
 logger = logging.getLogger("intelligent_tracker.dashboard.worker.recovery")
 
@@ -123,5 +124,6 @@ def step_worker_vs_frame(
     if step_res.frame_count % 30 == 1 or consecutive_errors > 0:
         vs_fps = float(getattr(vs, "measured_fps", getattr(vs, "_measured_fps", 0.0)) or 0.0)
         CameraHealthManager().set_online(worker.manager.camera_id, fps=vs_fps if vs_fps > 0 else (step_res.fps or 0.0))
+    sync_profiler_sources(getattr(worker.manager, "_stage_profiler", None), vs, async_worker, replay)
     worker._process_single_frame(step_res)
     return frame_seq, last_loop_count, consecutive_empty, 0

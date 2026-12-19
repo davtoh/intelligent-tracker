@@ -188,7 +188,7 @@
     setText('pm-stat-ai', summary.active_ai_cameras || 0);
     setText('pm-updated-at', `Updated ${new Date().toLocaleTimeString()}`);
 
-    ['pm-dvr-section', 'pm-live-ai-section', 'pm-stat-dvr-wrap', 'pm-stat-ai-wrap', 'pm-ai-controls-bar'].forEach((id) => {
+    ['pm-dvr-section', 'pm-live-ai-section', 'pm-perf-section', 'pm-stat-dvr-wrap', 'pm-stat-ai-wrap', 'pm-ai-controls-bar'].forEach((id) => {
       const el = _byId(id);
       if (el) el.hidden = !isAdmin;
     });
@@ -197,6 +197,9 @@
     if (isAdmin) {
       _renderDvrList(data.dvr_rings || []);
       _renderLiveAi(data.live_ai || {});
+      if (root.ProcessMonitorPerf && typeof root.ProcessMonitorPerf.render === 'function') {
+        root.ProcessMonitorPerf.render(data.live_ai || {});
+      }
     }
     _updateHeaderBadge(summary);
   }

@@ -6,6 +6,7 @@ publishing, and WorldEntityBridge synchronization on tracked objects.
 """
 
 import logging
+import time
 from typing import Any
 
 import numpy as np
@@ -183,6 +184,37 @@ def _evaluate_ownership(
         logger.debug("Ownership association error: %s", exc)
 
 
+def _run_reid_matching(
+    bundle: PipelineBundle,
+    frame: np.ndarray,
+    tracks: dict[int, Any],
+    zone_lookup: dict[int, str],
+    timestamp: float,
+    *,
+    topology: Any = None,
+    bridge: Any = None,
+    run_reid: bool = True,
+) -> list[Any]:
+    """Run gallery matching and event publishing when Re-ID is enabled."""
+    matcher = bundle.gallery_matcher if run_reid else None
+    if matcher is None or not tracks:
+        return []
+    try:
+        if topology is not None and getattr(matcher, "topology", None) is None:
+            matcher.topology = topology
+        if bridge is not None and getattr(matcher, "world_bridge", None) is None:
+            matcher.world_bridge = bridge
+        ids = list(matcher.match_tracks(
+            tracks=tracks, frame=frame, source=resolve_camera_id(bundle),
+            timestamp=timestamp, zone_lookup=zone_lookup,
+        ) or [])
+        publish_id_events(bundle, frame, tracks, ids, timestamp)
+        return ids
+    except Exception as exc:
+        logger.debug("Re-ID matching error: %s", exc)
+        return []
+
+
 def evaluate_tracks_governance(
     bundle: PipelineBundle,
     frame: np.ndarray,
@@ -192,10 +224,12 @@ def evaluate_tracks_governance(
     topology: Any = None,
     world_bridge: Any = None,
     run_reid: bool = True,
+    stage_timings: dict[str, float] | None = None,
 ) -> tuple[dict[str, Any], list[Any]]:
     """Run AnalyticsEngine, zone exits, optional Re-ID, and WorldEntityBridge sync."""
     bridge = world_bridge if world_bridge is not None else getattr(bundle, "world_bridge", None)
     analytics_res: dict[str, Any] = {}
+    t_ana = time.perf_counter() if stage_timings is not None else 0.0
     if bundle.analytics is not None:
         try:
             raw = bundle.analytics.update(tracks, timestamp=timestamp, current_frame=frame)
@@ -204,21 +238,14 @@ def evaluate_tracks_governance(
             logger.warning("Analytics error: %s", exc, exc_info=True)
     handle_zone_exits(bundle, analytics_res, tracks, timestamp, topology=topology, world_bridge=bridge)
     zone_lookup = build_zone_lookup(bundle, tracks)
-    identifications: list[Any] = []
-    matcher = bundle.gallery_matcher if run_reid else None
-    if matcher is not None and tracks:
-        try:
-            if topology is not None and getattr(matcher, "topology", None) is None:
-                matcher.topology = topology
-            if bridge is not None and getattr(matcher, "world_bridge", None) is None:
-                matcher.world_bridge = bridge
-            identifications = list(matcher.match_tracks(
-                tracks=tracks, frame=frame, source=resolve_camera_id(bundle),
-                timestamp=timestamp, zone_lookup=zone_lookup,
-            ) or [])
-            publish_id_events(bundle, frame, tracks, identifications, timestamp)
-        except Exception as exc:
-            logger.debug("Re-ID matching error: %s", exc)
+    if stage_timings is not None:
+        stage_timings["analytics_ms"] = (time.perf_counter() - t_ana) * 1000.0
+    t_reid = time.perf_counter() if stage_timings is not None else 0.0
+    identifications = _run_reid_matching(
+        bundle, frame, tracks, zone_lookup, timestamp, topology=topology, bridge=bridge, run_reid=run_reid,
+    )
+    if stage_timings is not None:
+        stage_timings["reid_ms"] = (time.perf_counter() - t_reid) * 1000.0
     sync_world_bridge(bundle, tracks, zone_lookup, timestamp, world_bridge=bridge, run_reid=run_reid)
     _evaluate_ownership(bundle, frame, tracks, zone_lookup, timestamp)
     return analytics_res, identifications

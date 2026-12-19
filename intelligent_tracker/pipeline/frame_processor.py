@@ -13,6 +13,7 @@ import numpy as np
 
 from intelligent_tracker.pipeline.bundle import PipelineBundle
 from intelligent_tracker.pipeline.post_detection_governance import evaluate_tracks_governance
+from intelligent_tracker.pipeline.stage_profiler import StageProfiler
 
 logger = logging.getLogger("intelligent_tracker.pipeline.frame_processor")
 
@@ -109,10 +110,12 @@ class FrameProcessor:
         topology: Any = None,
         world_bridge: Any = None,
         fps_window: int = 30,
+        profiler: StageProfiler | None = None,
     ) -> None:
         self.bundle = bundle
         self.topology = topology
         self._world_bridge = world_bridge
+        self.profiler = profiler if profiler is not None else StageProfiler()
         self.frame_count = 0
         self.measured_fps = 0.0
         self._last_step_perf: float | None = None
@@ -177,17 +180,20 @@ class FrameProcessor:
         self._sync_live_recording_provenance(now)
         processed = prepare_frame(frame, target_size=target_size, max_dim=max_dim)
 
+        t_det = time.perf_counter()
         detections = self._run_detector(processed)
+        t_trk = time.perf_counter()
         tracks = self._run_tracker(detections, now)
+        timings: dict[str, float] = {"detect_ms": (t_trk - t_det) * 1000.0, "track_ms": (time.perf_counter() - t_trk) * 1000.0}
         tracks, detections = _rescale_tracks_and_detections(tracks, detections, frame.shape, processed.shape)
-        gov_lock = getattr(self.bundle, "_governance_lock", None)
-        with gov_lock if gov_lock is not None else nullcontext():
+        with getattr(self.bundle, "_governance_lock", None) or nullcontext():
             analytics_res, identifications = evaluate_tracks_governance(
-                self.bundle, frame, tracks, now,
-                topology=self.topology, world_bridge=self.world_bridge, run_reid=True,
+                self.bundle, frame, tracks, now, topology=self.topology,
+                world_bridge=self.world_bridge, run_reid=True, stage_timings=timings,
             )
             self._sync_governance_attrs_to_tracker(tracks)
-
+        self.profiler.record_stages(timings)
+        self.profiler.record_ai_frame()
         elapsed_s = self._record_step_timing(t_perf)
         return FrameStepResult(
             frame=processed,

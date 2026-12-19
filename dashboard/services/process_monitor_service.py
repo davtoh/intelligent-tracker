@@ -26,6 +26,28 @@ def _snapshot_pool_streams(pool: Any) -> dict[str, Any]:
     return dict(pool.streams)
 
 
+def _resolve_camera_profiler(stream: Any, telemetry: dict[str, Any]) -> dict[str, Any]:
+    """Return StageProfiler snapshot for a camera stream, or telemetry fallback."""
+    profiler = getattr(stream, "_stage_profiler", None) if stream is not None else None
+    if profiler is None and stream is not None:
+        worker = getattr(stream, "_worker", None)
+        proc = getattr(worker, "_processor", None) if worker is not None else None
+        profiler = getattr(proc, "profiler", None) if proc is not None else None
+    if profiler is not None and hasattr(profiler, "snapshot"):
+        return dict(profiler.snapshot())
+    return {
+        "capture_fps": round(float(telemetry.get("fps", 0.0) or 0.0), 1),
+        "worker_fps": round(float(telemetry.get("worker_fps", 0.0) or 0.0), 1),
+        "ai_fps": round(float(telemetry.get("ai_fps", 0.0) or 0.0), 1),
+        "frames_dropped": 0,
+        "drop_rate_pct": round(float(telemetry.get("drop_rate_pct", 0.0) or 0.0), 1),
+        "replay_reloads": 0,
+        "stage_ms": dict(telemetry.get("stage_ms") or {}),
+        "stage_p95_ms": {},
+        "bottleneck": "none",
+    }
+
+
 def _extract_dvr_pid_and_alive(dvr_svc: Any, dvr_id: str) -> tuple[Optional[int], Optional[bool]]:
     """Return (pid, proc_alive) from DvrService's RollingDvrWriter._proc if present."""
     sessions = getattr(dvr_svc, "_sessions", None)
@@ -174,6 +196,7 @@ class ProcessMonitorService:
             health = "hibernating"
         else:
             health = "stalled" if lag_ms >= self._ai_lag_stall_ms else "healthy"
+        profiler = _resolve_camera_profiler(stream, telemetry)
         return {
             "camera_id": cam_id, "priority_tier": state.get("priority_tier") or telemetry.get("priority_tier") or "P2",
             "target_fps": float(state.get("target_fps", telemetry.get("target_fps", 0.0)) or 0.0),
@@ -182,6 +205,7 @@ class ProcessMonitorService:
             "is_running": is_running, "is_hibernating": is_hibernating,
             "is_recording": bool(state.get("is_recording", False)), "is_armed": bool(state.get("is_armed", False)),
             "subscriber_count": int(state.get("subscriber_count", 0) or 0), "health": health,
+            "profiler": profiler,
         }
 
     def _build_summary(

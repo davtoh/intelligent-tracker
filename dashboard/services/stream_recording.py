@@ -104,8 +104,11 @@ class StreamRecordingController:
         self._auto_transcode, self._job_mgr_getter = bool(auto_transcode), job_mgr_getter
         self._lock, self._starting, self._stop_requested = threading.RLock(), False, False
         self._writer: PipelineVideoWriter | None = None
-        self._active_meta, self._last_meta, self._stat_cache = None, None, None
-        self._recorded_frames, self._live_stats = [], {}
+        self._active_meta: dict[str, Any] | None = None
+        self._last_meta: dict[str, Any] | None = None
+        self._stat_cache: tuple[str, float, int | None] | None = None
+        self._recorded_frames: list[dict[str, Any]] = []
+        self._live_stats: dict[str, Any] = {}
 
     def _current_processing_mode(self) -> tuple[Any, str | None]:
         """Return (ProcessingModeService | None, active mode string | None)."""
@@ -115,17 +118,16 @@ class StreamRecordingController:
 
     @property
     def is_recording(self) -> bool:
-        """Return True while a recording writer is active and open."""
-        with self._lock:
-            return self._writer is not None and self._writer.is_open
+        """Return True while a recording writer is active and open (proc.poll outside _lock)."""
+        with self._lock: writer = self._writer
+        return writer is not None and bool(writer.is_open)
 
     @property
     def needs_annotated_frames(self) -> bool:
         """Return True when active recording requires OpenCV-burned annotated frames."""
-        with self._lock:
-            if self._writer is None or not self._writer.is_open or self._active_meta is None:
-                return False
-            return self._active_meta.get("processing_mode") != "capture_only" and bool(self._active_meta.get("annotated", True))
+        with self._lock: writer, meta = self._writer, self._active_meta
+        if writer is None or meta is None or not writer.is_open: return False
+        return meta.get("processing_mode") != "capture_only" and bool(meta.get("annotated", True))
 
     def start(
         self, *, filename: str | None = None, fps: float = 20.0,
@@ -152,15 +154,16 @@ class StreamRecordingController:
             with self._lock:
                 self._starting, self._stop_requested = False, False
             raise
+        aborted = False
         with self._lock:
             self._starting = False
             if self._stop_requested:
-                self._stop_requested = False
+                self._stop_requested, aborted = False, True
             else:
                 self._writer = writer
                 self._active_meta = _build_active_meta(self.camera_id, safe_name, out_path, dvr_id, fps, proc_mode, annotated, record_layers)
                 self._recorded_frames, self._live_stats, self._stat_cache = [], create_live_stats(overlays_getter=getattr(self, "_overlays_getter", None)), None
-                return self.status()
+        if not aborted: return self.status()
         release_recording_writer(writer, {"dvr_id": dvr_id})
         finalize_dvr_session({"dvr_id": dvr_id})
         raise RuntimeError(f"Recording start aborted for camera '{self.camera_id}'")
@@ -285,24 +288,23 @@ class StreamRecordingController:
         return meta
 
     def status(self) -> dict[str, Any]:
-        """Return active, last completed, or idle recording status snapshot."""
+        """Return active, last completed, or idle recording status snapshot (I/O outside _lock)."""
         now_m = _mono_now()
         with self._lock:
-            if self._writer is not None and self._active_meta is not None:
-                return {**self._active_meta, **self._writer.snapshot(), "is_recording": self._writer.is_open}
-            if self._last_meta is None:
-                return _idle_status(self.camera_id)
-            snap = dict(self._last_meta)
-            out_path = str(snap.get("output_path") or "")
-            cached = self._stat_cache
-            if out_path and cached is not None and cached[0] == out_path and (now_m - cached[1]) < _STAT_CACHE_TTL_SEC:
-                if cached[2] is not None: snap["size_bytes"] = cached[2]
-                return snap
+            writer, active_meta = self._writer, (dict(self._active_meta) if self._active_meta is not None else None)
+            last_meta, cached = (dict(self._last_meta) if self._last_meta is not None else None), self._stat_cache
+        if writer is not None and active_meta is not None:
+            return {**active_meta, **writer.snapshot(), "is_recording": writer.is_open}
+        if last_meta is None: return _idle_status(self.camera_id)
+        out_path = str(last_meta.get("output_path") or "")
+        if out_path and cached is not None and cached[0] == out_path and (now_m - cached[1]) < _STAT_CACHE_TTL_SEC:
+            if cached[2] is not None: last_meta["size_bytes"] = cached[2]
+            return last_meta
         if out_path:
             size_bytes = _stat_file_size(out_path)
             with self._lock: self._stat_cache = (out_path, now_m, size_bytes)
-            if size_bytes is not None: snap["size_bytes"] = size_bytes
-        return snap
+            if size_bytes is not None: last_meta["size_bytes"] = size_bytes
+        return last_meta
 
 
 class StreamRecordingMixin:
@@ -328,22 +330,16 @@ class StreamRecordingMixin:
     def start_recording(self, **kwargs: Any) -> dict[str, Any]:
         """Start MP4 recording and wake a hibernating video source if needed."""
         from intelligent_tracker.video._dvr_ffmpeg_helpers import resolve_recording_fps
-        cfg_fps = self.cfg.get("video", {}).get("framerate", 20.0)
-        if kwargs.get("fps") is None:
-            kwargs["fps"] = resolve_recording_fps(self.video_source, fallback_fps=float(cfg_fps))
+        if not isinstance(self.cfg, dict): cfg_fps = 20.0
+        else: cfg_fps = self.cfg.get("video", {}).get("framerate", 20.0)
+        if kwargs.get("fps") is None: kwargs["fps"] = resolve_recording_fps(self.video_source, fallback_fps=float(cfg_fps))
         kwargs.setdefault("resolution", (self.width, self.height))
         res = self._recording_controller.start(**kwargs)
         with self._lock:
             self._is_hibernating = False
-            if self._latest_telemetry and self._latest_telemetry.get("status") == "hibernating":
-                self._latest_telemetry["status"] = "online"
+            if self._latest_telemetry and self._latest_telemetry.get("status") == "hibernating": self._latest_telemetry["status"] = "online"
         self._resume_video_source()
         return res
 
-    def stop_recording(self) -> dict[str, Any]:
-        """Stop active MP4 recording and return finalized metadata."""
-        return self._recording_controller.stop()
-
-    def get_recording_status(self) -> dict[str, Any]:
-        """Return current or last completed recording telemetry."""
-        return self._recording_controller.status()
+    def stop_recording(self) -> dict[str, Any]: return self._recording_controller.stop()
+    def get_recording_status(self) -> dict[str, Any]: return self._recording_controller.status()

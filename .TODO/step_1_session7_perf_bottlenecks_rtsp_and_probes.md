@@ -34,19 +34,19 @@
 ---
 
 ## Milestone 2: Built-In Pipeline Stage Profiler, Process Monitor Perf Panel, Concurrency Hardening & Perf Probe (`OBS-166`, `AUD-25`)
-- [ ] **intelligent_tracker/pipeline/stage_profiler.py**: Create lightweight ring-buffered `StageProfiler` (`< 180L`) recording `capture_fps`, `worker_fps`, `ai_fps`, EWMA/p95 stage timings (`detect_ms`, `track_ms`, `reid_ms`, `analytics_ms`, `encode_ms`, `telemetry_ms`), `frames_dropped`, `drop_rate_pct`, and `replay_reloads` using `time.monotonic()`.
-- [ ] **intelligent_tracker/pipeline/frame_processor.py**: Instrument `FrameProcessor.step()` sub-stages (`detect_ms`, `track_ms`, `reid_ms`, `analytics_ms`) via `StageProfiler` with negligible overhead when unqueried.
-- [ ] **dashboard/services/stream_worker.py**: Track `worker_fps`, `encode_ms`, and `telemetry_ms` via `StageProfiler` without expanding `stream_worker.py` past soft cap.
-- [ ] **dashboard/services/stream_telemetry.py**: Expose optional `ai_fps`, `worker_fps`, `drop_rate_pct`, and compact `stage_ms` in `build_stream_telemetry()` while preserving existing `fps` (`VideoSource.measured_fps`).
-- [ ] **dashboard/services/process_monitor_service.py**: Surface per-camera `StageProfiler` snapshots (`capture_fps`, `worker_fps`, `ai_fps`, `drop_rate_pct`, `replay_reloads`, `stage_ms`, bottleneck label) in `GET /api/processes`.
-- [ ] **dashboard/static/js/process_monitor_perf.js**: Create focused renderer (`< 200L`) displaying per-camera Pipeline Profiler / Bottlenecks rows (color-coded drop/lag/stage breakdown) inside `#modal-process-monitor`.
-- [ ] **dashboard/static/js/process_monitor.js**: Wire `ProcessMonitorPerf.render()` cleanly into the existing modal refresh cycle (minimal hook).
-- [ ] **dashboard/static/partials/modals/process_monitor_modal.html**: Add container slot for the Pipeline Profiler section inside `#modal-process-monitor` (reusing existing modal).
-- [ ] **dashboard/services/stream_recording.py**: Cap `_recorded_frames` in-memory buffer to a bounded window (preventing unbounded RAM growth on long recordings), and move `stat()`/`proc.poll()` reads outside `StreamRecordingController._lock` (`AUD-25`).
-- [ ] **intelligent_tracker/video/dvr_ring.py**: Avoid blocking `release()` on `_io_lock` when terminating a stalled FFmpeg process (`terminate()`/`kill()` before waiting on writer pipe cleanup) (`AUD-25`).
-- [ ] **dashboard/stream_manager.py**: Align `StreamManager.stop()` worker join timeout (`>= 2.2s`) above `StreamWorker` sequential `_thumb_dispatcher` + `async_worker` teardown (`AUD-25`).
-- [ ] **.diagnostics/probes/pipeline_perf_and_replay_probe.py**: Add workspace perf regression probe verifying (a) 1-cam synthetic `>= 25 FPS`, (b) synthetic `cam_01` + armed replay video under concurrent DB writes has `replay_reloads <= 1` and `cam_01 >= 22 FPS`, (c) indexed unread count `< 5 ms`, and (d) exhausted RTSP sets `_eof == True`.
-- [ ] **tests/test_step1_session7_profiler_and_concurrency.py**: Add tests for `StageProfiler`, `GET /api/processes` perf payload, `_recorded_frames` cap, FFmpeg stalled-pipe `release()`, and `StreamManager.stop()` teardown ordering.
+- [x] **intelligent_tracker/pipeline/stage_profiler.py**: Create lightweight ring-buffered `StageProfiler` (`< 180L`) recording `capture_fps`, `worker_fps`, `ai_fps`, EWMA/p95 stage timings (`detect_ms`, `track_ms`, `reid_ms`, `analytics_ms`, `encode_ms`, `telemetry_ms`), `frames_dropped`, `drop_rate_pct`, and `replay_reloads` using `time.monotonic()`.
+- [x] **intelligent_tracker/pipeline/frame_processor.py**: Instrument `FrameProcessor.step()` sub-stages (`detect_ms`, `track_ms`, `reid_ms`, `analytics_ms`) via `StageProfiler` with negligible overhead when unqueried.
+- [x] **dashboard/services/stream_worker.py**: Track `worker_fps`, `encode_ms`, and `telemetry_ms` via `StageProfiler` without expanding `stream_worker.py` past soft cap.
+- [x] **dashboard/services/stream_telemetry.py**: Expose optional `ai_fps`, `worker_fps`, `drop_rate_pct`, and compact `stage_ms` in `build_stream_telemetry()` while preserving existing `fps` (`VideoSource.measured_fps`).
+- [x] **dashboard/services/process_monitor_service.py**: Surface per-camera `StageProfiler` snapshots (`capture_fps`, `worker_fps`, `ai_fps`, `drop_rate_pct`, `replay_reloads`, `stage_ms`, bottleneck label) in `GET /api/processes`.
+- [x] **dashboard/static/js/process_monitor_perf.js**: Create focused renderer (`< 200L`) displaying per-camera Pipeline Profiler / Bottlenecks rows (color-coded drop/lag/stage breakdown) inside `#modal-process-monitor`.
+- [x] **dashboard/static/js/process_monitor.js**: Wire `ProcessMonitorPerf.render()` cleanly into the existing modal refresh cycle (minimal hook).
+- [x] **dashboard/static/partials/modals/process_monitor_modal.html**: Add container slot for the Pipeline Profiler section inside `#modal-process-monitor` (reusing existing modal).
+- [x] **dashboard/services/stream_recording.py**: Cap `_recorded_frames` in-memory buffer to a bounded window (preventing unbounded RAM growth on long recordings), and move `stat()`/`proc.poll()` reads outside `StreamRecordingController._lock` (`AUD-25`).
+- [x] **intelligent_tracker/video/dvr_ring.py**: Avoid blocking `release()` on `_io_lock` when terminating a stalled FFmpeg process (`terminate()`/`kill()` before waiting on writer pipe cleanup) (`AUD-25`).
+- [x] **dashboard/stream_manager.py**: Align `StreamManager.stop()` worker join timeout (`>= 2.2s`) above `StreamWorker` sequential `_thumb_dispatcher` + `async_worker` teardown (`AUD-25`).
+- [x] **.diagnostics/probes/pipeline_perf_and_replay_probe.py**: Add workspace perf regression probe verifying (a) 1-cam synthetic `>= 25 FPS`, (b) synthetic `cam_01` + armed replay video under concurrent DB writes has `replay_reloads <= 1` and `cam_01 >= 22 FPS`, (c) indexed unread count `< 5 ms`, and (d) exhausted RTSP sets `_eof == True`.
+- [x] **tests/test_step1_session7_profiler_and_concurrency.py**: Add tests for `StageProfiler`, `GET /api/processes` perf payload, `_recorded_frames` cap, FFmpeg stalled-pipe `release()`, and `StreamManager.stop()` teardown ordering.
 
 ---
 

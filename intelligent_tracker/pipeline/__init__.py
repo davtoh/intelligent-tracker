@@ -9,6 +9,7 @@ from intelligent_tracker.pipeline.config import (
 )
 from intelligent_tracker.pipeline.engine import PipelineEngine
 from intelligent_tracker.pipeline.frame_processor import FrameProcessor, FrameStepResult
+from intelligent_tracker.pipeline.stage_profiler import StageProfiler
 
 __all__ = [
     "FrameProcessor",
@@ -16,6 +17,7 @@ __all__ = [
     "PipelineBundle",
     "PipelineConfig",
     "PipelineEngine",
+    "StageProfiler",
     "build_writer",
     "load_pipeline_config",
     "parse_classes",
