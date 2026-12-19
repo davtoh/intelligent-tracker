@@ -15,6 +15,9 @@
     '#btn-studio-place-bev-hub',
     '#btn-studio-place-preview-hub',
     '#btn-studio-add-custom-hub',
+    '#btn-studio-custom-hub-save',
+    '#btn-studio-custom-hub-delete',
+    '.hub-pill-edit',
     '#btn-studio-clear',
     '#btn-save-world-pose',
     '#btn-add-transition-link',
@@ -22,8 +25,10 @@
     '#btn-modal-tripwire-save',
     '#btn-modal-homography-save',
     '#btn-modal-transition-save',
+    '[data-action="toggle-zone"]',
     '[data-action="rename-zone"]',
     '[data-action="delete-zone"]',
+    '[data-action="toggle-tripwire"]',
     '[data-action="flip-tripwire"]',
     '[data-action="rename-tripwire"]',
     '[data-action="delete-tripwire"]',
@@ -31,6 +36,8 @@
     // Camera, multiview tile & live HUD mutating controls
     '#toggle-heatmap-btn',
     '#btn-live-reposition-huds',
+    '#btn-video-reposition-huds',
+    '#btn-record-start',
     '#btn-quick-tag',
     '#btn-scan-devices',
     '#btn-release-cameras',
@@ -138,6 +145,10 @@
 
   function applyViewGuards(isAdmin) {
     lastIsAdmin = Boolean(isAdmin);
+    if (lastIsAdmin) {
+      pendingRoots.clear();
+      forceFullReapply = false;
+    }
     if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
     const nodes = document.querySelectorAll(LOCKED_SELECTOR);
     for (let i = 0; i < nodes.length; i += 1) {

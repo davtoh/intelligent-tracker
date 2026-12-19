@@ -263,7 +263,7 @@ class MultiviewSession:
 
         cache = getattr(mgr, "thumbnail_cache", None)
         slot = cache.get_latest(tier) if cache is not None else None
-        if slot is None or slot.seq == self._last_sent_seq.get(cam_id):
+        if slot is None or slot.seq == self._last_sent_seq.get(cam_id) or self._sender.has_seq(cam_id, slot.seq):
             return
         self._sender.enqueue_frame(cam_id, slot.seq, pack_frame(cam_id, slot.seq, slot.ts_ms, slot.data))
         self._sender.maybe_enqueue_telemetry(cam_id, mgr, seq=slot.seq)

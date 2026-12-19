@@ -207,8 +207,11 @@ class TestMultiviewOnnxReidAndMemoryFixes(unittest.TestCase):
             async def slow_bytes(_):
                 await asyncio.sleep(0.2)
             ws.send_bytes = slow_bytes
+            sess._active["cam_slow"] = (MagicMock(), 320)
             await _send_frame_without_cancel(sess, "cam_slow", 42, b"pkt")
             self.assertEqual(sess._last_sent_seq["cam_slow"], 42)
+            await _send_frame_without_cancel(sess, "cam_dropped", 99, b"pkt")
+            self.assertNotIn("cam_dropped", sess._last_sent_seq)
 
         asyncio.run(run())
         mgr = MagicMock()

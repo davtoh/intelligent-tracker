@@ -92,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.VideoScrubber?.onTabLeave?.();
     } else if (previousTab === 'tab-live' && targetTabId !== 'tab-live') {
       detachLiveStream();
+      window.GridTileOverlay?.stopAlertsPoll?.();
     }
     window.Studio?.syncStudioTabState?.(targetTabId === 'tab-studio');
 
@@ -101,6 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
         pendingLiveWsCamId = null;
         window.TelemetryGateway?.initWebSocket(activeCameraId, onTelemetryReceived, onWsStatusChange);
       }
+      if (window.CameraGrid?.getGridMode?.() && window.CameraGrid.getGridMode() !== '1x1') window.GridTileOverlay?.startAlertsPoll?.();
       if (!window.LivePlayer?.isPaused()) attachLiveStream(true);
     } else if (targetTabId === 'tab-videos') {
       window.VideoScrubber?.loadVideosList();
@@ -285,7 +287,10 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (state.activeTab === 'tab-live') detachLiveStream();
     } else {
       if (state.activeTab === 'tab-videos') window.VideoScrubber?.onTabEnter?.();
-      else if (state.activeTab === 'tab-live' && !window.LivePlayer?.isPaused()) attachLiveStream(true);
+      else if (state.activeTab === 'tab-live') {
+        if (window.CameraGrid?.getGridMode?.() && window.CameraGrid.getGridMode() !== '1x1') window.GridTileOverlay?.startAlertsPoll?.();
+        if (!window.LivePlayer?.isPaused()) attachLiveStream(true);
+      }
     }
   });
 

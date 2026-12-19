@@ -54,6 +54,7 @@
     if (!clean) return null;
     _activeFilename = clean;
     if (!opts.force && _cache.has(clean)) {
+      window.ScrubberOverlay?.render?.(true);
       if (_repositionActive) renderRepositionHandles();
       return _cache.get(clean);
     }
@@ -152,10 +153,10 @@
     const vRect = video.getBoundingClientRect();
     if (!vpRect.width || !vpRect.height || !vRect.width || !vRect.height) return null;
     const box = window.UnifiedCanvasOverlay?.computeContainBox?.(
-      vRect.width, vRect.height, video.videoWidth || vRect.width, video.videoHeight || vRect.height
-    ) || { offsetX: 0, offsetY: 0, renderW: vRect.width, renderH: vRect.height };
-    const left = (vRect.left - vpRect.left) + box.offsetX;
-    const top = (vRect.top - vpRect.top) + box.offsetY;
+      vRect, vpRect, video.videoWidth || vRect.width, video.videoHeight || vRect.height
+    ) || { offsetX: vRect.left - vpRect.left, offsetY: vRect.top - vpRect.top, renderW: vRect.width, renderH: vRect.height };
+    const left = box.offsetX;
+    const top = box.offsetY;
     Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${box.renderW}px`, height: `${box.renderH}px`, right: 'auto', bottom: 'auto' });
     return { left, top, width: box.renderW, height: box.renderH };
   }

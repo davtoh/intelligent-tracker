@@ -27,12 +27,14 @@ class SessionGalleryManager:
 
         self.session_entities: Dict[int, SessionEntity] = {}
         self.next_session_id: int = 1
+        self._centroid_cache: Dict[int, Tuple[int, np.ndarray]] = {}
 
     def update_existing_track_session(self, track: Any, feat: np.ndarray, now: float) -> bool:
         """Update feature history and telemetry if track is already bound to a session entity."""
         if track.session_id is not None and track.session_id in self.session_entities:
             ent = self.session_entities[track.session_id]
             ent.feature_history.append(feat)
+            self._centroid_cache.pop(ent.session_id, None)
             ent.last_seen = now
             ent.last_centroid = track.centroid
             ent.exit_point = None
@@ -59,6 +61,21 @@ class SessionGalleryManager:
                 return 0.15 * (1.0 - dist / self.spatial_bonus_radius)
         return 0.0
 
+    def _get_cached_embedding(self, ent: SessionEntity) -> Optional[np.ndarray]:
+        """Return cached normalized centroid embedding for ``ent``, recomputing only on history change."""
+        hist_len = len(ent.feature_history)
+        cached = self._centroid_cache.get(ent.session_id)
+        if cached is not None and cached[0] == hist_len:
+            return cached[1]
+        vec = ent.get_embedding()
+        if vec is None:
+            self._centroid_cache.pop(ent.session_id, None)
+            return None
+        norm = float(np.linalg.norm(vec))
+        normed = (vec / norm) if norm > 1e-7 else vec
+        self._centroid_cache[ent.session_id] = (hist_len, normed)
+        return normed
+
     def _find_best_dormant_candidate(
         self,
         track: Any,
@@ -70,23 +87,23 @@ class SessionGalleryManager:
         tid = track.track_id
         best_ent: Optional[SessionEntity] = None
         best_fused_score = -1.0
+        active_sids = {
+            other_trk.session_id
+            for other_tid, other_trk in active_tracks_cache.items()
+            if other_tid != tid and getattr(other_trk, "session_id", None) is not None and other_trk.missed_frames == 0
+        }
+        q_dim = query_vec.shape[0] if hasattr(query_vec, "shape") else 0
 
         for ent in self.session_entities.values():
+            if ent.session_id in active_sids:
+                continue
             if not classes_compatible(
                 ent.category, 0, getattr(track, "label", "object"), getattr(track, "class_id", 0)
             ):
                 continue
 
-            # Don't steal identity from another track currently active in this frame
-            is_active_elsewhere = any(
-                other_tid != tid and other_trk.session_id == ent.session_id and other_trk.missed_frames == 0
-                for other_tid, other_trk in active_tracks_cache.items()
-            )
-            if is_active_elsewhere:
-                continue
-
-            ent_vec = ent.get_embedding()
-            if ent_vec is None:
+            ent_vec = self._get_cached_embedding(ent)
+            if ent_vec is None or ent_vec.shape[0] != q_dim:
                 continue
 
             visual_sim = float(np.dot(ent_vec, query_vec))
@@ -116,6 +133,7 @@ class SessionGalleryManager:
             track.identity_label = best_ent.label
             best_ent.assigned_track_ids.append(track.track_id)
             best_ent.feature_history.append(feat)
+            self._centroid_cache.pop(best_ent.session_id, None)
             best_ent.last_seen = now
             best_ent.last_centroid = track.centroid
             best_ent.exit_point = None
@@ -124,7 +142,10 @@ class SessionGalleryManager:
 
         return False
 
-    def allocate_new_session_entity(self, track: Any, feat: np.ndarray, now: float) -> SessionEntity:
+    def allocate_new_session_entity(
+        self, track: Any, feat: np.ndarray, now: float,
+        active_tracks_cache: Optional[Dict[int, Any]] = None,
+    ) -> SessionEntity:
         """Create and register a new canonical session entity for an unlinked track."""
         sess_id = self.next_session_id
         self.next_session_id += 1
@@ -142,11 +163,19 @@ class SessionGalleryManager:
             assigned_track_ids=[track.track_id],
         )
         if len(self.session_entities) >= self.max_entities:
-            dormant = [e for e in self.session_entities.values() if e.exit_time is not None]
-            victim = min(dormant, key=lambda e: e.exit_time or 0.0) if dormant else min(
-                self.session_entities.values(), key=lambda e: e.last_seen,
-            )
+            active_sids = {
+                t.session_id for t in (active_tracks_cache or {}).values()
+                if getattr(t, "session_id", None) is not None and getattr(t, "missed_frames", 0) == 0
+            }
+            dormant = [e for e in self.session_entities.values() if e.exit_time is not None and e.session_id not in active_sids]
+            inactive = [e for e in self.session_entities.values() if e.session_id not in active_sids]
+            pool = dormant or inactive or list(self.session_entities.values())
+            victim = min(pool, key=lambda e: (e.exit_time if e.exit_time is not None else e.last_seen))
             self.session_entities.pop(victim.session_id, None)
+            self._centroid_cache.pop(victim.session_id, None)
+            for t in (active_tracks_cache or {}).values():
+                if getattr(t, "session_id", None) == victim.session_id:
+                    t.session_id = None
         self.session_entities[sess_id] = new_ent
         track.session_id = sess_id
         track.identity_label = label

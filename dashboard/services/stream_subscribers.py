@@ -21,7 +21,9 @@ def _prune_expired_and_count(registry: "StreamSubscriberRegistry") -> int:
     expired = [sid for sid, last_seen in registry._subscribers.items() if (now - last_seen) > registry.lease_ttl]
     for sid in expired:
         registry._subscribers.pop(sid, None)
-        registry._subscriber_modes.pop(sid, None)
+        mode = registry._subscriber_modes.pop(sid, None)
+        if mode is not None and len(registry._expired_modes) < 256:
+            registry._expired_modes[sid] = mode
     return len(registry._subscribers) + len(registry._ws_subscribers)
 
 
@@ -38,7 +40,8 @@ class StreamSubscriberRegistry:
         lease_ttl: float = 3.0,
     ) -> None:
         self._subscribers: Dict[str, float] = {}
-        self._subscriber_modes: Dict[str, bool] = {}
+        self._subscriber_modes: Dict[str, Any] = {}
+        self._expired_modes: Dict[str, Any] = {}
         self._ws_subscribers: List[Any] = []
         self._lock = threading.Lock()
         self._is_hibernating: bool = False
@@ -66,6 +69,7 @@ class StreamSubscriberRegistry:
         with self._lock:
             self._subscribers[token] = now
             self._subscriber_modes[token] = "thumbnail" if thumbnail_only else bool(annotated)
+            self._expired_modes.pop(token, None)
 
         if self.resume_callback is not None:
             try:
@@ -75,10 +79,20 @@ class StreamSubscriberRegistry:
         return token
 
     def heartbeat_subscriber(self, sub_id: str) -> None:
-        """Update last-seen timestamp for an active leased subscriber."""
+        """Update last-seen timestamp, or re-register an expired active viewer lease."""
+        should_resume = False
         with self._lock:
             if sub_id in self._subscribers:
                 self._subscribers[sub_id] = time.time()
+            elif sub_id in self._expired_modes:
+                self._subscribers[sub_id] = time.time()
+                self._subscriber_modes[sub_id] = self._expired_modes.pop(sub_id)
+                should_resume = True
+        if should_resume and self.resume_callback is not None:
+            try:
+                self.resume_callback()
+            except Exception as e:
+                logger.debug("Heartbeat resume callback failed: %s", e)
 
     def remove_subscriber(self, sub_id: Optional[str] = None) -> int:
         """Unregister an active client subscriber by token or pop one."""
@@ -87,10 +101,12 @@ class StreamSubscriberRegistry:
                 key = str(sub_id)
                 self._subscribers.pop(key, None)
                 self._subscriber_modes.pop(key, None)
+                self._expired_modes.pop(key, None)
             elif self._subscribers:
                 key = next(iter(self._subscribers))
                 self._subscribers.pop(key, None)
                 self._subscriber_modes.pop(key, None)
+                self._expired_modes.pop(key, None)
             return _prune_expired_and_count(self)
 
     @property

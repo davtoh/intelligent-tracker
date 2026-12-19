@@ -75,16 +75,17 @@ def _ensure_waiter_registry(obj: Any) -> tuple[threading.Lock, list[tuple[Any, A
     return lock, waiters
 
 
+def create_placeholder_jpeg(text: str) -> bytes:
+    """Generate a slate-dark JPEG placeholder with centered text."""
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    img[:] = (20, 24, 33)
+    cv2.putText(img, text, (160, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 220, 255), 2)
+    ret, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+    return buf.tobytes() if ret else b""
+
+
 class StreamMediaMixin:
     """Provides video frame rendering, overlay toggling, and media export methods."""
-
-    def _create_placeholder_jpeg(self, text: str) -> bytes:
-        """Generate a slate-dark JPEG placeholder with centered text."""
-        img = np.zeros((480, 640, 3), dtype=np.uint8)
-        img[:] = (20, 24, 33)
-        cv2.putText(img, text, (160, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 220, 255), 2)
-        ret, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-        return buf.tobytes() if ret else b""
 
     def set_overlays(self, options: Dict[str, Any]) -> Dict[str, Any]:
         """Update floating video overlay settings dynamically."""
@@ -114,6 +115,11 @@ class StreamMediaMixin:
         with self._lock:
             return _copy_overlays(self.overlays)
 
+    def get_overlays_version(self) -> int:
+        """Return monotonically incremented overlays revision counter."""
+        with self._lock:
+            return int(getattr(self, "_overlays_version", 0))
+
     def get_bev_minimap_jpeg(self) -> bytes:
         """Render and encode real-time 2D Bird's-Eye-View (BEV) minimap image."""
         with self._lock:
@@ -139,7 +145,7 @@ class StreamMediaMixin:
                 return self._latest_jpeg
             if raw_jpeg is not None:
                 return raw_jpeg
-            return self._create_placeholder_jpeg("Waiting for stream...")
+            return create_placeholder_jpeg("Waiting for stream...")
 
     def get_latest_telemetry(
         self, camera_id: Optional[str] = None, *, include_recording: bool = True,
@@ -155,7 +161,7 @@ class StreamMediaMixin:
     def get_heatmap_jpeg(self) -> bytes:
         """Render accumulated spatial occupancy heatmap as JPEG."""
         if not self.analytics or not self.analytics.heatmap:
-            return self._create_placeholder_jpeg("Heatmap Not Initialized")
+            return create_placeholder_jpeg("Heatmap Not Initialized")
         hm_colored = self.analytics.heatmap.get_colored_map()
         ret, buf = cv2.imencode(".jpg", hm_colored, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
         return buf.tobytes() if ret else b""

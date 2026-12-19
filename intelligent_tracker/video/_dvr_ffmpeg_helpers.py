@@ -95,24 +95,27 @@ def _reap_deferred_paths(deferred_reap: list[Path]) -> list[Path]:
 def _evict_oldest_segments(
     dvr_dir: Path,
     seg_files: list[Path],
+    seg_sizes: dict[str, int],
     total_sz: int,
     max_bytes: int,
     evicted_out: set[str],
     segment_seconds: int,
     disk_playlist: str,
     endlist: bool,
-) -> tuple[int, str, list[str], str, list[Path]]:
+    init_exists: bool,
+) -> tuple[int, int, str, list[str], str, list[Path]]:
     """Evict oldest seg_*.m4s files until total_sz <= max_bytes with a single playlist write."""
     pub_m3u8 = dvr_dir / "index.m3u8"
     playlist_text, segments, to_unlink, locked = "", [], [], []
     while total_sz > max_bytes and len(seg_files) > 1:
         oldest = seg_files.pop(0)
-        sz = oldest.stat().st_size if oldest.exists() else 0
+        sz = seg_sizes.pop(oldest.name, 0)
         evicted_out.add(oldest.name)
         to_unlink.append(oldest)
         total_sz = max(0, total_sz - sz)
     if to_unlink:
-        text, segs = build_playlist_from_disk(dvr_dir, evicted_out, segment_seconds, endlist)
+        surviving = [p.name for p in seg_files if seg_sizes.get(p.name, 0) > 0]
+        text, segs = _build_playlist_from_names(surviving, segment_seconds, endlist) if init_exists else ("", [])
         if text:
             playlist_text, segments = text, segs
             disk_playlist = write_playlist_atomic(pub_m3u8, text, disk_playlist)
@@ -123,7 +126,36 @@ def _evict_oldest_segments(
                 locked.append(oldest)
             except OSError:
                 pass
-    return total_sz, playlist_text, segments, disk_playlist, locked
+    return total_sz, len(to_unlink), playlist_text, segments, disk_playlist, locked
+
+
+def _collect_segment_sizes(all_segs: list[Path], evicted_out: set[str]) -> tuple[list[Path], dict[str, int], set[str]]:
+    """Stat segment files once, returning surviving paths, size map, and all disk names."""
+    seg_files: list[Path] = []
+    seg_sizes: dict[str, int] = {}
+    all_names: set[str] = set()
+    for p in all_segs:
+        all_names.add(p.name)
+        if p.name in evicted_out:
+            continue
+        try:
+            sz = p.stat().st_size
+        except OSError:
+            continue
+        seg_files.append(p)
+        seg_sizes[p.name] = sz
+    return seg_files, seg_sizes, all_names
+
+
+def _write_surviving_playlist(
+    dvr_dir: Path, seg_files: list[Path], seg_sizes: dict[str, int],
+    segment_seconds: int, disk_playlist: str, endlist: bool,
+) -> tuple[str, list[str], str]:
+    surviving = [p.name for p in seg_files if seg_sizes.get(p.name, 0) > 0]
+    text, segs = _build_playlist_from_names(surviving, segment_seconds, endlist)
+    if text:
+        return text, segs, write_playlist_atomic(dvr_dir / "index.m3u8", text, disk_playlist)
+    return "", [], disk_playlist
 
 
 def sync_dvr_ring_disk(
@@ -140,28 +172,27 @@ def sync_dvr_ring_disk(
     remaining_reap = _reap_deferred_paths(deferred_reap)
     max_bytes = max(1, int(float(max_storage_mb) * 1024 * 1024))
     init_path = dvr_dir / "init.mp4"
-    init_sz = init_path.stat().st_size if init_path.exists() else 0
+    try:
+        init_sz, init_exists = init_path.stat().st_size, True
+    except OSError:
+        init_sz, init_exists = 0, False
     evicted_out = set(evicted)
-    all_segs = sorted(dvr_dir.glob("seg_*.m4s"))
-    seg_files = [p for p in all_segs if p.name not in evicted_out]
-    total_sz = init_sz + sum(p.stat().st_size for p in seg_files if p.exists())
-    total_sz, playlist_text, segments, disk_playlist, locked = _evict_oldest_segments(
-        dvr_dir, seg_files, total_sz, max_bytes, evicted_out, segment_seconds, last_disk_playlist, endlist,
+    seg_files, seg_sizes, _all_names = _collect_segment_sizes(sorted(dvr_dir.glob("seg_*.m4s")), evicted_out)
+    total_sz = init_sz + sum(seg_sizes.values())
+    total_sz, evicted_delta, playlist_text, segments, disk_playlist, locked = _evict_oldest_segments(
+        dvr_dir, seg_files, seg_sizes, total_sz, max_bytes, evicted_out,
+        segment_seconds, last_disk_playlist, endlist, init_exists,
     )
     remaining_reap.extend(locked)
     if evicted_out:
-        present_names = {p.name for p in dvr_dir.glob("seg_*.m4s")}
-        evicted_out &= present_names
-    text, segs = build_playlist_from_disk(dvr_dir, evicted_out, segment_seconds, endlist)
-    if text:
-        playlist_text, segments = text, segs
-        disk_playlist = write_playlist_atomic(dvr_dir / "index.m3u8", text, disk_playlist)
+        evicted_out &= {p.name for p in seg_files} | {p.name for p in remaining_reap}
+    if not playlist_text and init_exists:
+        playlist_text, segments, disk_playlist = _write_surviving_playlist(
+            dvr_dir, seg_files, seg_sizes, segment_seconds, disk_playlist, endlist,
+        )
     return {
-        "deferred_reap": remaining_reap,
-        "evicted": evicted_out,
-        "ring_bytes": total_sz,
-        "playlist_text": playlist_text,
-        "segments": segments,
+        "deferred_reap": remaining_reap, "evicted": evicted_out, "evicted_delta": evicted_delta,
+        "ring_bytes": total_sz, "playlist_text": playlist_text, "segments": segments,
         "last_disk_playlist": disk_playlist,
     }
 
@@ -198,21 +229,8 @@ def build_ffmpeg_hls_cmd(ffmpeg_bin: str, cfg: Any) -> list[str]:
     ]
 
 
-def build_playlist_from_disk(
-    dvr_dir: Path, evicted: set[str], seg_sec: int, endlist: bool = False
-) -> tuple[str, list[str]]:
-    """Build a valid CMAF/fMP4 HLS playlist strictly from surviving seg_*.m4s files."""
-    if not (dvr_dir / "init.mp4").exists():
-        return "", []
-    segs: list[str] = []
-    for path in sorted(dvr_dir.glob("seg_*.m4s")):
-        if path.name in evicted:
-            continue
-        try:
-            if path.stat().st_size > 0:
-                segs.append(path.name)
-        except OSError:
-            continue
+def _build_playlist_from_names(segs: list[str], seg_sec: int, endlist: bool = False) -> tuple[str, list[str]]:
+    """Build a valid CMAF/fMP4 HLS playlist from pre-validated segment filenames."""
     if not segs:
         return "", []
     match = re.search(r"(\d+)", segs[0])
@@ -229,6 +247,24 @@ def build_playlist_from_disk(
     if endlist:
         lines.append("#EXT-X-ENDLIST")
     return "\n".join(lines) + "\n", segs
+
+
+def build_playlist_from_disk(
+    dvr_dir: Path, evicted: set[str], seg_sec: int, endlist: bool = False
+) -> tuple[str, list[str]]:
+    """Build a valid CMAF/fMP4 HLS playlist strictly from surviving seg_*.m4s files."""
+    if not (dvr_dir / "init.mp4").exists():
+        return "", []
+    segs: list[str] = []
+    for path in sorted(dvr_dir.glob("seg_*.m4s")):
+        if path.name in evicted:
+            continue
+        try:
+            if path.stat().st_size > 0:
+                segs.append(path.name)
+        except OSError:
+            continue
+    return _build_playlist_from_names(segs, seg_sec, endlist)
 
 
 def write_playlist_atomic(public_m3u8: Path, new_text: str, last_text: str) -> str:

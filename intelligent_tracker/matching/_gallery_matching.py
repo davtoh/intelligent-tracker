@@ -5,26 +5,34 @@ import logging
 import numpy as np
 
 from intelligent_tracker.matching.types import EntityIdentifiedEvent
-from intelligent_tracker.matching._gallery_signals import (
-    apply_topology_priors,
-    apply_track_confidence_signals,
-    process_confirmed_identification,
-)
+from intelligent_tracker.matching._gallery_signals import apply_topology_priors, apply_track_confidence_signals, process_confirmed_identification
+from intelligent_tracker.matching._gallery_snapshot import GallerySnapshot, avatars_from_signatures, get_cached_category_mask
 from intelligent_tracker.reid import batch_cosine_similarity
 from intelligent_tracker.tracker import Track
 
 logger = logging.getLogger(__name__)
 
 
-def _crop_path_to_avatar_url(crop_path: Optional[str]) -> Optional[str]:
-    """Normalize a stored signature crop path into an HTTP-servable ``/crops/<file>`` URL."""
-    raw = str(crop_path or "").strip()
-    if not raw:
-        return None
-    if raw.startswith(("/", "http://", "https://", "data:")):
-        return raw
-    import os
-    return f"/crops/{os.path.basename(raw.replace(chr(92), '/'))}"
+def _read_snapshot(matcher: Any) -> GallerySnapshot:
+    """Return atomic GallerySnapshot from matcher, with attribute fallback for lightweight fakes."""
+    lock = getattr(matcher, "_gallery_lock", None)
+    snap = getattr(matcher, "_snapshot", None)
+    if lock is not None and isinstance(snap, GallerySnapshot):
+        with lock:
+            return matcher._snapshot
+    if isinstance(snap, GallerySnapshot):
+        return snap
+    return GallerySnapshot(
+        gallery_matrix=matcher.gallery_matrix,
+        gallery_entity_ids=list(matcher.gallery_entity_ids),
+        gallery_names=list(matcher.gallery_names),
+        gallery_categories=list(matcher.gallery_categories),
+        entity_avatars=dict(getattr(matcher, "entity_avatars", None) or {}),
+        negative_matrix=getattr(matcher, "negative_matrix", np.empty((0, 0), dtype=np.float32)),
+        negative_entity_ids=list(getattr(matcher, "negative_entity_ids", None) or []),
+        negative_labels=list(getattr(matcher, "negative_labels", None) or []),
+        pre_normalized=bool(getattr(matcher, "_gallery_pre_normalized", False)),
+    )
 
 
 def resolve_entity_avatars(db: Any) -> Dict[int, str]:
@@ -32,26 +40,19 @@ def resolve_entity_avatars(db: Any) -> Dict[int, str]:
     if db is None or not hasattr(db, "get_signatures"):
         return {}
     try:
-        sigs = db.get_signatures()
+        return avatars_from_signatures(db.get_signatures())
     except Exception:
         return {}
-    avatars: Dict[int, str] = {}
-    for sig in sigs or ():
-        eid = sig.get("entity_id")
-        url = _crop_path_to_avatar_url(sig.get("crop_path"))
-        if eid is None or not url:
-            continue
-        if int(eid) not in avatars or int(sig.get("is_anchor") or 0) == 1:
-            avatars[int(eid)] = url
-    return avatars
 
 
-def log_skipped_signature_dims(matcher: Any, expected_dim: Optional[int], ids: List[int]) -> None:
+def log_skipped_signature_dims(
+    matcher: Any, expected_dim: Optional[int], ids: List[int], *, sigs: Optional[List[dict]] = None,
+) -> None:
     """Log active signatures skipped during gallery load due to embedding dimension mismatch."""
     if expected_dim is None or len(ids) > 0 or matcher.db is None:
         return
     try:
-        all_sigs = matcher.db.get_signatures()
+        all_sigs = sigs if sigs is not None else matcher.db.get_signatures()
         if all_sigs:
             other_dims = {(s["embedding"].shape[0] if hasattr(s.get("embedding"), "shape") else 0) for s in all_sigs}
             logger.info(
@@ -100,19 +101,21 @@ def is_gallery_category_compatible(track_label: Optional[str], gallery_category:
 def _notify_active_learning(
     matcher: Any, track: Track, frame: np.ndarray, best_idx: Optional[int], best_score: float,
     source: str, now: float, track_dwell_sec: Optional[float] = None,
+    *, snap: Optional[GallerySnapshot] = None,
 ) -> None:
     """Send borderline or recurring-unknown candidate to active learning triage."""
     if matcher.active_learning is None:
         return
+    active = snap or _read_snapshot(matcher)
     score = max(0.0, float(best_score))
     min_conf = float(getattr(matcher.active_learning, "min_confidence", 0.45))
-    valid_idx = best_idx is not None and 0 <= best_idx < len(matcher.gallery_entity_ids)
+    valid_idx = best_idx is not None and 0 <= best_idx < len(active.gallery_entity_ids)
     idx_val = best_idx if valid_idx and best_idx is not None else -1
-    cand_eid = matcher.gallery_entity_ids[idx_val] if (idx_val >= 0 and score >= min_conf) else None
-    cand_name = matcher.gallery_names[idx_val] if (idx_val >= 0 and score >= min_conf) else ""
+    cand_eid = active.gallery_entity_ids[idx_val] if (idx_val >= 0 and score >= min_conf) else None
+    cand_name = active.gallery_names[idx_val] if (idx_val >= 0 and score >= min_conf) else ""
     cand_cat = (
-        matcher.gallery_categories[idx_val]
-        if (idx_val >= 0 and idx_val < len(matcher.gallery_categories))
+        active.gallery_categories[idx_val]
+        if (idx_val >= 0 and idx_val < len(active.gallery_categories))
         else str(getattr(track, "label", "") or "")
     )
     dwell = float(track_dwell_sec) if track_dwell_sec is not None else float(getattr(track, "dwell_time", 0.0) or 0.0)
@@ -128,15 +131,16 @@ def _notify_active_learning(
 
 
 def _apply_negative_suppression(
-    matcher: Any, query_vec: np.ndarray, similarities: np.ndarray
+    matcher: Any, query_vec: np.ndarray, similarities: np.ndarray,
+    snap: Optional[GallerySnapshot] = None,
 ) -> tuple[np.ndarray, bool]:
     """Suppress candidates matching negative exemplars or global false-positive clutter."""
-    neg_mat = getattr(matcher, "negative_matrix", None)
+    active = snap if snap is not None else _read_snapshot(matcher)
+    neg_mat = active.negative_matrix
     if neg_mat is None or neg_mat.size == 0:
         return similarities, False
-    pre_norm = bool(getattr(matcher, "_gallery_pre_normalized", False))
-    neg_sims = batch_cosine_similarity(neg_mat, query_vec, pre_normalized=pre_norm)
-    neg_ids = getattr(matcher, "negative_entity_ids", [])
+    neg_sims = batch_cosine_similarity(neg_mat, query_vec, pre_normalized=active.pre_normalized)
+    neg_ids = active.negative_entity_ids
     global_thresh = float(getattr(matcher, "global_negative_threshold", 0.82))
     entity_thresh = float(getattr(matcher, "negative_suppression_threshold", 0.78))
     suppressed_eids: set[int] = set()
@@ -147,7 +151,7 @@ def _apply_negative_suppression(
         if eid is not None and float(sim) >= entity_thresh:
             suppressed_eids.add(eid)
     if suppressed_eids:
-        keep_mask = np.array([eid not in suppressed_eids for eid in matcher.gallery_entity_ids], dtype=bool)
+        keep_mask = np.array([eid not in suppressed_eids for eid in active.gallery_entity_ids], dtype=bool)
         similarities = np.where(keep_mask, similarities, -1.0)
     return similarities, False
 
@@ -156,18 +160,19 @@ def _confirm_gallery_match(
     matcher: Any, track: Track, query_vec: np.ndarray, similarities: np.ndarray,
     raw_similarities: Optional[np.ndarray], matched_priors: dict,
     best_idx: int, best_score: float, source: str, now: float, zone_id: str,
-    frame: Optional[np.ndarray] = None,
+    frame: Optional[np.ndarray] = None, *, snap: Optional[GallerySnapshot] = None,
 ) -> Optional[EntityIdentifiedEvent]:
     """Apply confidence signals, consume topology prior, and emit identification event."""
+    active = snap or _read_snapshot(matcher)
     apply_track_confidence_signals(
-        track, extractor=matcher.extractor, query_vec=query_vec, gallery_matrix=matcher.gallery_matrix,
-        gallery_entity_ids=matcher.gallery_entity_ids, similarities=similarities,
+        track, extractor=matcher.extractor, query_vec=query_vec, gallery_matrix=active.gallery_matrix,
+        gallery_entity_ids=active.gallery_entity_ids, similarities=similarities,
         raw_similarities=raw_similarities, matched_priors=matched_priors, best_idx=best_idx,
     )
     if matcher.topology is not None and best_idx in matched_priors:
         matcher.topology.consume_prior(matched_priors[best_idx].prior_id)
     return process_confirmed_identification(
-        matcher, track, best_idx, best_score, query_vec, source, now, zone_id, frame=frame,
+        matcher, track, best_idx, best_score, query_vec, source, now, zone_id, frame=frame, snap=active,
     )
 
 
@@ -208,20 +213,17 @@ def _observe_gallery_miss(matcher: Any, track: Track, source: str, now: float, z
 
 def _score_compatible_gallery(
     matcher: Any, track: Track, query_vec: np.ndarray, source: str, zone_id: str, now: float,
+    snap: Optional[GallerySnapshot] = None,
 ) -> tuple[Optional[np.ndarray], Optional[np.ndarray], dict]:
     """Compute compatible, topology-boosted, negative-suppressed gallery similarities."""
-    pre_norm = bool(getattr(matcher, "_gallery_pre_normalized", False))
-    similarities = batch_cosine_similarity(matcher.gallery_matrix, query_vec, pre_normalized=pre_norm)
+    active = snap if snap is not None else _read_snapshot(matcher)
+    similarities = batch_cosine_similarity(active.gallery_matrix, query_vec, pre_normalized=active.pre_normalized)
     if similarities.size == 0:
         return None, None, {}
     t_label = getattr(track, "label", "object")
-    compatible_mask = np.array([is_gallery_category_compatible(t_label, c) for c in matcher.gallery_categories], dtype=bool)
-    allowed_cats = getattr(matcher, "tracked_categories", None)
-    if allowed_cats:
-        allowed_set = {str(c).strip().lower() for c in allowed_cats if str(c).strip()}
-        if allowed_set:
-            cat_mask = np.array([str(c or "").strip().lower() in allowed_set for c in matcher.gallery_categories], dtype=bool)
-            compatible_mask = compatible_mask & cat_mask
+    compatible_mask = get_cached_category_mask(
+        active, t_label, getattr(matcher, "tracked_categories", None), is_gallery_category_compatible,
+    )
     if not np.any(compatible_mask):
         return None, None, {}
     similarities = np.where(compatible_mask, similarities, -1.0)
@@ -229,10 +231,10 @@ def _score_compatible_gallery(
     if matcher.topology is not None:
         raw_similarities = similarities.copy()
         matched_priors = apply_topology_priors(
-            matcher.topology, matcher.gallery_entity_ids, matcher.gallery_names, similarities, source, zone_id, now,
+            matcher.topology, active.gallery_entity_ids, active.gallery_names, similarities, source, zone_id, now,
         )
         similarities = np.where(compatible_mask, similarities, -1.0)
-    similarities, globally_suppressed = _apply_negative_suppression(matcher, query_vec, similarities)
+    similarities, globally_suppressed = _apply_negative_suppression(matcher, query_vec, similarities, active)
     if globally_suppressed:
         return None, None, {"_globally_suppressed": True}
     return similarities, raw_similarities, matched_priors
@@ -240,18 +242,19 @@ def _score_compatible_gallery(
 
 def _passes_hysteresis_gate(
     matcher: Any, track: Track, best_idx: int, best_score: float,
-    source: str, now: float, zone_id: str,
+    source: str, now: float, zone_id: str, snap: Optional[GallerySnapshot] = None,
 ) -> bool:
     """Return True when hysteresis confirms or reinforces ``best_idx``; else hold/unbind."""
     hyst = getattr(matcher, "hysteresis", None)
     if hyst is None:
         return True
-    cand_eid = matcher.gallery_entity_ids[best_idx]
-    avatar_url = (getattr(matcher, "entity_avatars", None) or {}).get(cand_eid)
+    active = snap if snap is not None else _read_snapshot(matcher)
+    cand_eid = active.gallery_entity_ids[best_idx]
+    avatar_url = active.entity_avatars.get(cand_eid)
     locked, status = hyst.observe(
         track.track_id, cand_eid, best_score,
-        entity_name=matcher.gallery_names[best_idx],
-        entity_category=matcher.gallery_categories[best_idx],
+        entity_name=active.gallery_names[best_idx],
+        entity_category=active.gallery_categories[best_idx],
         avatar_url=avatar_url, now=now, threshold=matcher.reid_threshold,
     )
     if status == "pending":
@@ -270,34 +273,35 @@ def match_persistent_gallery(
     source: str, now: float, zone_id: str,
 ) -> Optional[EntityIdentifiedEvent]:
     """Query persistent database gallery with class compatibility, priors, hysteresis, and triage."""
+    snap = _read_snapshot(matcher)
     similarities, raw_similarities, matched_priors = _score_compatible_gallery(
-        matcher, track, query_vec, source, zone_id, now,
+        matcher, track, query_vec, source, zone_id, now, snap,
     )
     hyst = getattr(matcher, "hysteresis", None)
     unlocked = hyst is None or hyst.get_locked(track.track_id) is None
     if similarities is None:
         if unlocked and not matched_priors.get("_globally_suppressed"):
-            _notify_active_learning(matcher, track, frame, None, 0.0, source, now)
+            _notify_active_learning(matcher, track, frame, None, 0.0, source, now, snap=snap)
         _observe_gallery_miss(matcher, track, source, now, zone_id)
         return None
     best_idx = int(np.argmax(similarities))
     best_score = float(similarities[best_idx])
     if best_score < 0.0:
         if unlocked:
-            _notify_active_learning(matcher, track, frame, None, 0.0, source, now)
+            _notify_active_learning(matcher, track, frame, None, 0.0, source, now, snap=snap)
         _observe_gallery_miss(matcher, track, source, now, zone_id)
         return None
     if best_score < matcher.reid_threshold:
         if unlocked:
-            _notify_active_learning(matcher, track, frame, best_idx, best_score, source, now)
+            _notify_active_learning(matcher, track, frame, best_idx, best_score, source, now, snap=snap)
         _observe_gallery_miss(matcher, track, source, now, zone_id)
         return None
-    if not _passes_hysteresis_gate(matcher, track, best_idx, best_score, source, now, zone_id):
+    if not _passes_hysteresis_gate(matcher, track, best_idx, best_score, source, now, zone_id, snap):
         return None
     setattr(track, "_identity_unbound", False)
     return _confirm_gallery_match(
         matcher, track, query_vec, similarities, raw_similarities,
-        matched_priors, best_idx, best_score, source, now, zone_id, frame=frame,
+        matched_priors, best_idx, best_score, source, now, zone_id, frame=frame, snap=snap,
     )
 
 

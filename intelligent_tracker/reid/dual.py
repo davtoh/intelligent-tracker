@@ -1,5 +1,6 @@
 """Dual-Model feature extractor combining body/artifact appearance with localized facial biometrics."""
 
+from collections.abc import Sequence
 from typing import Optional, Any
 import numpy as np
 
@@ -90,4 +91,35 @@ class DualModelFeatureExtractor(BaseFeatureExtractor):
         if norm > 1e-7:
             fused = (fused / norm).astype(np.float32)
         return fused
+
+    def _fuse_with_face(self, crop: np.ndarray, primary_vec: np.ndarray) -> np.ndarray:
+        """Fuse a primary appearance embedding with localized face descriptor."""
+        face_vec = np.zeros(self.face_extractor.embedding_dim, dtype=np.float32)
+        if self.face_detector is not None:
+            try:
+                faces = self.face_detector.detect(crop)
+                if faces:
+                    best_face = max(faces, key=lambda f: f.bbox[2] * f.bbox[3])
+                    face_vec = self.face_extractor.extract(crop, best_face.bbox)
+            except Exception:
+                pass
+        fused = np.concatenate([primary_vec, face_vec]).astype(np.float32)
+        norm = float(np.linalg.norm(fused))
+        return (fused / norm).astype(np.float32) if norm > 1e-7 else fused
+
+    def extract_crops(self, crops: Sequence[np.ndarray]) -> list[np.ndarray]:
+        """Batch-extract fused embeddings using primary_extractor.extract_crops when available."""
+        if not crops:
+            return []
+        batch_fn = getattr(self.primary_extractor, "extract_crops", None)
+        if not callable(batch_fn):
+            return [self.extract_crop(c) for c in crops]
+        valid_indices = [i for i, c in enumerate(crops) if c is not None and getattr(c, "size", 0) > 0]
+        out: list[np.ndarray] = [np.zeros(self._dim, dtype=np.float32) for _ in crops]
+        if not valid_indices:
+            return out
+        primary_vecs = batch_fn([crops[i] for i in valid_indices])
+        for idx, p_vec in zip(valid_indices, primary_vecs):
+            out[idx] = self._fuse_with_face(crops[idx], p_vec)
+        return out
 

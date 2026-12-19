@@ -289,14 +289,14 @@
     const vRect = videoPlayer.getBoundingClientRect();
     if (vpRect.width === 0 || vpRect.height === 0) return;
     const currentTime = videoPlayer.currentTime || 0;
-    const renderKey = `${currentFilename || ''}|${activeLayers.size}|${stateRev}|${currentTime}|${Math.round(vpRect.width)}x${Math.round(vpRect.height)}`;
+    const renderKey = `${currentFilename || ''}|${activeLayers.size}|${stateRev}|${currentTime}|${videoPlayer.videoWidth || 0}x${videoPlayer.videoHeight || 0}|${Math.round(vpRect.width)}x${Math.round(vpRect.height)}`;
     if (!force && renderKey === lastRenderKey) return;
-    lastRenderKey = renderKey;
     overlayCtx.save();
     syncViewportCanvas(vpRect);
     if (!videoPlayer.videoWidth || !videoPlayer.videoHeight || vRect.width === 0 || vRect.height === 0 || (activeLayers.size === 0 && !window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename))) {
       overlayCtx.restore(); return;
     }
+    lastRenderKey = renderKey;
     const { offsetX, offsetY, renderW, renderH } = renderer.computeVideoRenderBox(vRect, vpRect, videoPlayer.videoWidth, videoPlayer.videoHeight);
     const multiLayer = activeLayers.size > 1;
     for (const layer of activeLayers.values()) {

@@ -21,10 +21,12 @@ from dashboard.dependencies import (
     VIDEOS_DIR,
     get_camera_pool,
     get_db,
+    get_stream_manager,
 )
 from dashboard.routers.video_jobs import router as video_jobs_router
 from dashboard.routers.video_scenarios import router as video_scenarios_router
 from dashboard.schemas import VideoAddAsCameraRequest
+from dashboard.services.video_job_route_helpers import active_recording_conflict
 from dashboard.services.video_jobs_service import get_video_job_manager
 from dashboard.services.video_library_metadata import (
     build_video_metadata_index,
@@ -90,8 +92,35 @@ def _list_video_filenames(videos_dir: str) -> list[str]:
         return []
     return [
         f for f in sorted(os.listdir(videos_dir))
-        if f.lower().endswith((".mp4", ".avi", ".mkv", ".mov")) and not f.lower().endswith(".part.mp4")
+        if f.lower().endswith((".mp4", ".avi", ".mkv", ".mov"))
+        and not f.lower().endswith((".part.mp4", ".remux.tmp.mp4"))
     ]
+
+
+def _write_upload_chunk(path: str, chunk: bytes, mode: str) -> None:
+    with open(path, mode) as fh:
+        fh.write(chunk)
+
+
+async def _stream_upload_to_disk(file: UploadFile, dest_path: str, chunk_size: int = 1024 * 1024) -> None:
+    """Stream an UploadFile to disk in chunks without blocking the asyncio event loop."""
+    first = True
+    try:
+        while chunk := await file.read(chunk_size):
+            await asyncio.to_thread(_write_upload_chunk, dest_path, chunk, "wb" if first else "ab")
+            first = False
+        if first:
+            await asyncio.to_thread(_write_upload_chunk, dest_path, b"", "wb")
+    except Exception:
+        await asyncio.to_thread(lambda: os.path.exists(dest_path) and os.remove(dest_path))
+        raise
+
+
+def _delete_video_sync(safe_name: str, path: str, pool: Optional[CameraPool]) -> None:
+    """Cancel jobs, stop referencing pool streams, and delete ``path`` off the event loop."""
+    get_video_job_manager().cancel_active_job_for_file(safe_name, wait_timeout=2.0)
+    _release_pool_video_streams(pool, safe_name)
+    os.remove(path)
 
 
 @router.get("/api/videos")
@@ -108,7 +137,8 @@ async def list_videos(db: Optional[TrackerDB] = Depends(get_db)):
         full = os.path.join(VIDEOS_DIR, filename)
         async with sem:
             probe = await asyncio.to_thread(probe_video_cached, full)
-        return enrich_video_entry(_build_video_file_entry(full, filename, probe), run_index, meta_index)
+            entry = await asyncio.to_thread(_build_video_file_entry, full, filename, probe)
+        return enrich_video_entry(entry, run_index, meta_index)
 
     files = list(await asyncio.gather(*(_probe_one(f) for f in names))) if names else []
     from dashboard.services.recording_dvr_bridge import active_dvr_video_entries
@@ -139,9 +169,7 @@ async def upload_video(
     safe_name = os.path.basename(file.filename)
     dest_path = os.path.join(VIDEOS_DIR, safe_name)
 
-    with open(dest_path, "wb") as buffer:
-        content = await file.read()
-        buffer.write(content)
+    await _stream_upload_to_disk(file, dest_path)
 
     probe = await asyncio.to_thread(VideoTranscodeService.probe_video, dest_path)
     is_web = probe.get("web_compatible", False)
@@ -149,7 +177,7 @@ async def upload_video(
     if auto_transcode and not is_web:
         safe_name, dest_path, probe = await asyncio.to_thread(_handle_auto_transcode, dest_path, safe_name)
 
-    stat = os.stat(dest_path)
+    stat = await asyncio.to_thread(os.stat, dest_path)
     return {
         "status": "success",
         "filename": safe_name,
@@ -180,16 +208,18 @@ def _release_pool_video_streams(pool: Optional[CameraPool], safe_name: str) -> N
 async def delete_video(
     filename: str,
     pool: Optional[CameraPool] = Depends(get_camera_pool),
+    sm=Depends(get_stream_manager),
 ):
     """Delete a recording from data/videos/ after releasing active jobs/streams."""
     safe_name = os.path.basename(filename)
     path = os.path.join(VIDEOS_DIR, safe_name)
-    if not os.path.exists(path):
+    if not await asyncio.to_thread(os.path.exists, path):
         raise HTTPException(status_code=404, detail="Video file not found")
-    get_video_job_manager().cancel_active_job_for_file(safe_name, wait_timeout=2.0)
-    _release_pool_video_streams(pool, safe_name)
+    rec_conflict = await asyncio.to_thread(active_recording_conflict, safe_name, pool, sm)
+    if rec_conflict is not None:
+        return rec_conflict
     try:
-        os.remove(path)
+        await asyncio.to_thread(_delete_video_sync, safe_name, path, pool)
     except PermissionError as exc:
         raise HTTPException(status_code=409, detail=f"Video file '{safe_name}' is in use: {exc}") from exc
     return {"status": "success", "deleted": safe_name}
@@ -242,7 +272,7 @@ async def add_video_as_camera(
     """Dynamically register an uploaded video file as an active camera stream."""
     safe_name = os.path.basename(filename)
     path = os.path.join(VIDEOS_DIR, safe_name)
-    if not os.path.exists(path):
+    if not await asyncio.to_thread(os.path.exists, path):
         raise HTTPException(status_code=404, detail="Video file not found")
     if not pool:
         raise HTTPException(status_code=503, detail="Camera pool not initialized")
@@ -250,7 +280,8 @@ async def add_video_as_camera(
     cam_id, cam_name, det, trk, conf, target_classes, target_cats = _parse_video_camera_params(
         safe_name, camera_id, name, detector, tracker, confidence, classes, req, tracked_categories
     )
-    pool.add_camera(
+    await asyncio.to_thread(
+        pool.add_camera,
         camera_id=cam_id, name=cam_name, source=CameraPathResolver.normalize_source_path(path),
         cam_type="video_file", detector=det, tracker=trk, confidence=conf,
         classes=target_classes, tracked_categories=target_cats, enabled=True,
@@ -267,7 +298,7 @@ async def serve_video_stream(filename: str, request: Request):
     """Serve local video recording supporting HTML5 video scrubber seeking."""
     safe_name = os.path.basename(filename)
     path = os.path.join(VIDEOS_DIR, safe_name)
-    if os.path.exists(path):
+    if await asyncio.to_thread(os.path.exists, path):
         media_type = "video/mp4"
         if safe_name.endswith(".mkv"):
             media_type = "video/x-matroska"

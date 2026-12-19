@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 from dashboard.services.base_config_resolver import resolve_base_config_path
 from dashboard.services.stream_subscribers import StreamSubscriberRegistry, StreamSubscriberMixin
 from dashboard.services.frame_overlay import FrameOverlayRenderer
-from dashboard.services.stream_media import StreamMediaMixin, _default_hubs
+from dashboard.services.stream_media import StreamMediaMixin, _default_hubs, create_placeholder_jpeg
 from dashboard.services.stream_recording import StreamRecordingController, StreamRecordingMixin
 from dashboard.services.stream_worker import StreamWorker
 from dashboard.services.pipeline_factory import StreamPipelineFactory, load_stream_config
@@ -129,6 +129,7 @@ def _init_manager_runtime(manager: "StreamManager") -> None:
     manager.homography = GroundPlaneHomography(camera_id=manager.camera_id)
     manager.topology = None
     manager.overlays = _default_overlays()
+    manager._overlays_version = 0
     manager._subscriber_registry = StreamSubscriberRegistry(
         resume_callback=manager._resume_video_source,
         lease_ttl=3.0,
@@ -255,7 +256,7 @@ class StreamManager(StreamSubscriberMixin, StreamMediaMixin, StreamRecordingMixi
         self.world_rule_engine = bundle.world_rule_engine
         self.event_fts_index = bundle.event_fts_index
         self._pipeline_bundle = bundle.pipeline_bundle
-        self._latest_jpeg = self._create_placeholder_jpeg("Camera Initializing...")
+        self._latest_jpeg = create_placeholder_jpeg("Camera Initializing...")
 
     def set_armed(self, armed: bool) -> None:
         """Propagate dynamic armed status to manager and active AsyncInferenceWorker."""

@@ -69,6 +69,7 @@ class MultiviewTelemetrySender:
     def __init__(self, telemetry_interval_s: float = 0.2) -> None:
         self._telemetry_interval_s = max(0.05, float(telemetry_interval_s))
         self._pending_frames: dict[str, tuple[int, bytes]] = {}
+        self._in_flight_seq: dict[str, int] = {}
         self._pending_telemetry: dict[str, dict[str, Any]] = {}
         self._pending_json: deque[dict[str, Any]] = deque(maxlen=64)
         self._last_telemetry_at: dict[str, float] = {}
@@ -81,8 +82,16 @@ class MultiviewTelemetrySender:
     def clear_camera(self, cam_id: str) -> None:
         """Drop any queued frame and telemetry throttle state for ``cam_id``."""
         self._pending_frames.pop(cam_id, None)
+        self._in_flight_seq.pop(cam_id, None)
         self._pending_telemetry.pop(cam_id, None)
         self._last_telemetry_at.pop(cam_id, None)
+
+    def has_seq(self, cam_id: str, seq: int) -> bool:
+        """Return True when ``seq`` is already queued or currently in-flight for ``cam_id``."""
+        pending = self._pending_frames.get(cam_id)
+        if pending is not None and pending[0] == seq:
+            return True
+        return self._in_flight_seq.get(cam_id) == seq
 
     def enqueue_frame(self, cam_id: str, seq: int, payload: bytes) -> None:
         """Store latest encoded binary frame for ``cam_id`` without blocking."""
@@ -127,7 +136,12 @@ class MultiviewTelemetrySender:
                     break
                 entry = self._pending_frames.pop(cam_id, None)
                 if entry is not None:
-                    await _send_frame_without_cancel(session, cam_id, entry[0], entry[1])
+                    self._in_flight_seq[cam_id] = entry[0]
+                    try:
+                        await _send_frame_without_cancel(session, cam_id, entry[0], entry[1])
+                    finally:
+                        if self._in_flight_seq.get(cam_id) == entry[0]:
+                            self._in_flight_seq.pop(cam_id, None)
             for cam_id in list(self._pending_telemetry):
                 if session._stopped or session._paused:
                     break
@@ -146,13 +160,17 @@ async def _send_frame_without_cancel(session: Any, cam_id: str, seq: int, payloa
             done, _ = await asyncio.wait({task}, timeout=session._limits.send_timeout_s)
             if task not in done:
                 session._slow_skips += 1
-                session._last_sent_seq[cam_id] = seq
+                active = getattr(session, "_active", None)
+                if isinstance(active, dict) and cam_id in active:
+                    session._last_sent_seq[cam_id] = seq
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, asyncio.TimeoutError, Exception):
                     await asyncio.wait_for(task, timeout=0.05)
                 return
             await task
-            session._last_sent_seq[cam_id] = seq
+            active = getattr(session, "_active", None)
+            if isinstance(active, dict) and cam_id in active:
+                session._last_sent_seq[cam_id] = seq
         except (WebSocketDisconnect, RuntimeError):
             session._stopped = True
         except Exception:

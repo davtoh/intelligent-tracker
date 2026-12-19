@@ -114,9 +114,13 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
 
             inp_shape = inp_node.shape
             self.expected_batch_size = 1
+            self._is_dynamic_batch = False
             if len(inp_shape) == 4:
                 if isinstance(inp_shape[0], int) and inp_shape[0] > 0:
                     self.expected_batch_size = inp_shape[0]
+                else:
+                    self._is_dynamic_batch = True
+                    self.expected_batch_size = 16
                 if isinstance(inp_shape[2], int) and isinstance(inp_shape[3], int):
                     self.input_height = inp_shape[2]
                     self.input_width = inp_shape[3]
@@ -161,9 +165,10 @@ class OnnxReIDExtractor(BaseFeatureExtractor):
             if c is not None and c.size > 0 and c.shape[0] >= 2 and c.shape[1] >= 2
         ]
         bs = max(1, int(getattr(self, "expected_batch_size", 1)))
+        is_dynamic = bool(getattr(self, "_is_dynamic_batch", False))
         for start in range(0, len(valid), bs):
             chunk = valid[start:start + bs]
-            batch_len = bs if bs > 1 else len(chunk)
+            batch_len = len(chunk) if is_dynamic else (bs if bs > 1 else len(chunk))
             batch = np.zeros((batch_len, 3, self.input_height, self.input_width), dtype=np.float32)
             for slot, (_, crop) in enumerate(chunk):
                 batch[slot] = self._preprocess_to_chw(crop)

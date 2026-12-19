@@ -87,7 +87,7 @@ def _build_manifest_payload(writer: "RollingDvrWriter") -> dict[str, Any]:
     return {
         "dvr_id": writer.config.dvr_id, "active": writer._is_open, "using_fallback": writer.using_fallback,
         "segment_seconds": seg_s, "segment_count": len(writer._segments),
-        "evicted_count": len(writer._evicted), "deferred_reap_count": len(writer._deferred_reap),
+        "evicted_count": writer._evicted_count, "deferred_reap_count": len(writer._deferred_reap),
         "window_start_sec": win_start, "window_end_sec": round(win_start + win_dur, 3),
         "duration_s": win_dur, "ring_bytes": writer._ring_bytes,
         "max_storage_mb": float(writer._max_storage_mb),
@@ -162,7 +162,7 @@ class RollingDvrWriter:
         self._deferred_reap: list[Path] = []
         self._segments: list[str] = []
         self._playlist_text = self._last_disk_playlist = ""
-        self._ring_bytes, self._remux_ok, self._is_open = 0, False, False
+        self._ring_bytes, self._remux_ok, self._is_open, self._evicted_count = 0, False, False, 0
         self.needs_finalize = False
         self._manifest_cache: dict[str, Any] | None = None
         self._manifest_mono: float | None = None
@@ -231,6 +231,7 @@ class RollingDvrWriter:
         with self._sync_lock:
             with self._lock:
                 if self.using_fallback or not self.dvr_dir.exists():
+                    self._manifest_mono, self._manifest_cache = time.monotonic(), _build_manifest_payload(self)
                     return
                 eff_endlist = bool(endlist or not self._is_open)
                 snap = (self.dvr_dir, self._max_storage_mb, self.config.segment_seconds, set(self._evicted), list(self._deferred_reap), self._last_disk_playlist)
@@ -241,6 +242,7 @@ class RollingDvrWriter:
             with self._lock:
                 self._deferred_reap = res["deferred_reap"]
                 self._evicted = set(res["evicted"])
+                self._evicted_count += int(res.get("evicted_delta", 0))
                 self._ring_bytes = res["ring_bytes"]
                 if res["playlist_text"]:
                     self._playlist_text, self._segments = res["playlist_text"], res["segments"]
@@ -310,7 +312,11 @@ class RollingDvrWriter:
     def dvr_manifest(self) -> dict[str, Any]:
         with self._lock:
             now_m = time.monotonic()
-            stale = self._manifest_cache is None or self._manifest_mono is None or (now_m - self._manifest_mono) >= 0.25
+            stale = (
+                self._manifest_cache is None or self._manifest_mono is None
+                or self._manifest_cache.get("active") != self._is_open
+                or (now_m - self._manifest_mono) >= 0.25
+            )
             endlist = not self._is_open
         if stale:
             self._enforce_cap_and_sync(endlist=endlist)
@@ -337,8 +343,5 @@ class RollingDvrWriter:
                 "dvr_fallback": False, "remux_ok": self._remux_ok,
             }
 
-    def __enter__(self) -> "RollingDvrWriter":
-        return self
-
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        self.release()
+    def __enter__(self) -> "RollingDvrWriter": return self
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None: self.release()

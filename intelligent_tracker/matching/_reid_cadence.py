@@ -7,6 +7,7 @@ periodic refresh for contradiction unbinding (``contradict_m``).
 """
 
 import os
+import threading
 from typing import Any, Sequence
 
 DEFAULT_LIVE_LOCKED_INTERVAL_S = 1.0
@@ -74,6 +75,7 @@ class ReidCadencePolicy:
         self.locked_interval_s = max(0.0, float(locked_interval_s))
         self.unmatched_interval_s = max(0.0, float(unmatched_interval_s))
         self.bbox_shift_ratio = max(0.0, float(bbox_shift_ratio))
+        self._lock = threading.Lock()
         self._state: dict[int, tuple[float, tuple[float, float, float, float], bool]] = {}
 
     @property
@@ -98,7 +100,8 @@ class ReidCadencePolicy:
         )
         if interval <= 0.0:
             return True
-        entry = self._state.get(int(track_id))
+        with self._lock:
+            entry = self._state.get(int(track_id))
         if entry is None:
             return True
         last_ts, last_bbox, last_locked = entry
@@ -123,16 +126,19 @@ class ReidCadencePolicy:
         if len(bbox) < 4:
             return
         box = (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3]))
-        self._state[int(track_id)] = (float(now), box, bool(is_locked))
+        with self._lock:
+            self._state[int(track_id)] = (float(now), box, bool(is_locked))
 
     def prune_stale(self, active_track_ids: set[int]) -> None:
         """Drop cadence state for tracks no longer active in the tracker."""
-        for tid in [t for t in self._state if t not in active_track_ids]:
-            self._state.pop(tid, None)
+        with self._lock:
+            for tid in [t for t in self._state if t not in active_track_ids]:
+                self._state.pop(tid, None)
 
     def reset(self) -> None:
         """Clear all per-track cadence history (e.g. on gallery reload or video loop)."""
-        self._state.clear()
+        with self._lock:
+            self._state.clear()
 
 
 def should_skip_by_cadence(matcher: Any, track: Any, locked: Any, now: float) -> bool:

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from dashboard.dependencies import get_camera_pool
 from dashboard.services.cached_replay_provider import reset_bundle_loop_state
+from dashboard.services.camera_pool_queries import snapshot_pool_streams
 from dashboard.services.dvr_service import DvrService, get_dvr_service
 from dashboard.services.recording_dvr_bridge import stop_or_finalize_dvr_session
 
@@ -28,12 +29,18 @@ def _resolve_dvr_service(request: Request) -> DvrService:
 
 
 def _resolve_camera_stream(camera_id: str, pool: Any) -> Any:
-    if pool is None:
+    if pool is None or not camera_id:
         return None
+    if camera_id in ("default", "primary"):
+        cfgs = getattr(pool, "camera_configs", None)
+        if not isinstance(cfgs, dict) or camera_id not in cfgs:
+            return None
+    streams = snapshot_pool_streams(pool)
+    if camera_id in streams:
+        return streams[camera_id]
     if hasattr(pool, "get_stream"):
         return pool.get_stream(camera_id)
-    streams = getattr(pool, "streams", None)
-    return streams.get(camera_id) if isinstance(streams, dict) else None
+    return None
 
 
 @router.get("/api/dvr/sessions")
@@ -95,7 +102,7 @@ async def seek_camera_stream(camera_id: str, payload: CameraSeekRequest, pool=De
     if not vs.request_seek(payload.offset_sec):
         raise HTTPException(status_code=400, detail=f"Seek rejected for camera '{camera_id}'")
     bundle = getattr(sm, "_pipeline_bundle", None) or sm
-    reset_bundle_loop_state(bundle, time.time(), reset_tracker=True)
+    await asyncio.to_thread(reset_bundle_loop_state, bundle, time.time(), reset_tracker=True)
     dur = getattr(vs, "duration_s", None)
     clamped = min(payload.offset_sec, dur) if (dur is not None and dur > 0.0) else payload.offset_sec
     return {

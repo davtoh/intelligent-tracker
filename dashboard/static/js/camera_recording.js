@@ -108,10 +108,11 @@
     if (bytesEl) bytesEl.textContent = formatBytes(status.size_bytes);
     if (fileEl) { fileEl.textContent = status.filename || '—'; fileEl.title = status.filename || 'Output MP4 Filename'; }
     if (recBtn) {
-      recBtn.disabled = false;
+      const isViewLocked = window.AuthSession?.isAdmin?.() === false || recBtn.dataset?.rbacViewLocked === '1';
+      recBtn.disabled = isViewLocked;
       recBtn.textContent = status.is_recording ? '⏹ Stop Recording' : '⏺ Record MP4';
-      recBtn.title = status.is_recording ? 'Stop Active MP4 Recording' : 'Start Live MP4 Recording for Active Camera';
-      recBtn.className = `btn btn-sm ${status.is_recording ? 'btn-danger is-recording' : 'btn-outline'} rec-action-btn`;
+      recBtn.title = isViewLocked ? 'Admin login required (VIEW mode)' : (status.is_recording ? 'Stop Active MP4 Recording' : 'Start Live MP4 Recording for Active Camera');
+      recBtn.className = `btn btn-sm ${status.is_recording ? 'btn-danger is-recording' : 'btn-outline'} rec-action-btn${isViewLocked ? ' rbac-readonly-locked' : ''}`;
       recBtn.setAttribute('aria-pressed', String(Boolean(status.is_recording)));
     }
     if (studioBtn) {
@@ -224,7 +225,7 @@
       renderActiveBar(recordingByCamera.get(getActiveCameraId()) || normalizeStatus({}, getActiveCameraId()));
       return null;
     } finally {
-      if (startBtn) startBtn.disabled = false;
+      if (startBtn && window.AuthSession?.isAdmin?.() !== false && startBtn.dataset?.rbacViewLocked !== '1') startBtn.disabled = false;
     }
   }
 
@@ -250,7 +251,7 @@
       renderActiveBar(recordingByCamera.get(getActiveCameraId()) || normalizeStatus({}, getActiveCameraId()));
       return null;
     } finally {
-      if (recBtn) recBtn.disabled = false;
+      if (recBtn && window.AuthSession?.isAdmin?.() !== false && recBtn.dataset?.rbacViewLocked !== '1') recBtn.disabled = false;
     }
   }
 
