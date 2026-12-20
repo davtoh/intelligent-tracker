@@ -33,11 +33,11 @@
 
 ---
 
-## Step 3: Fluid `1025–1440px` Header Compaction, Universal `:disabled` CSS & Multi-Viewport CDP Guards *(Active)*
-- [ ] **Goal**:
-  - [ ] **Desktop/Laptop Header Compaction & Contrast (`OBS-135`)**: Compact `.header-right` text labels / secondary pills across `1025–1440px` (not only `<= 1280px`), add `width: 100%` to `.nav-tabs-container` under `1025–1080px` column wrap, let `.header-right` wrap/shrink cleanly so `#nav-tabs-container` retains `>= 45–50%` width at `1080px`/`1081px`/`1280px`/`1281px`/`1360px`, and fix low-contrast `#btn-open-enrollment` text visible in `OBS-135-1.png`.
-  - [ ] **Universal `:disabled` & `:not(:disabled):hover` Button Styles (`OBS-165`)**: Add global `.btn:disabled`, `.btn-link:disabled`, and `button:disabled` rules (`cursor: not-allowed; opacity: 0.52; pointer-events: auto` so hover tooltips & `not-allowed` cursor show clearly), wrap `:hover` rules with `:not(:disabled)` across `components.css`, `vms_grid.css`, `review.css`, `scrubber.css`, and `camera_ai_config.css`, and fix `video_jobs_ui.js:155` / `scrubber_library_bridge.js:80` disabled-state races.
-- [ ] **Verifier**: *(Deferred — expand in Step 3 child plan)* Multi-viewport CDP sweep (`580`/`768`/`1080`/`1081`/`1280`/`1281`/`1360`/`1920px` asserting `#nav-tabs-container` ratio & zero collisions, plus disabled-button computed `cursor === 'not-allowed'`) + `surface --verify --strict` + resolve `OBS-135`, `OBS-165`.
+## Step 3: Fluid `1025–1440px` Header Compaction, Universal `:disabled` CSS & Multi-Viewport CDP Guards
+- [x] **Goal**:
+  - [x] **Desktop/Laptop Header Compaction & Contrast (`OBS-135`)**: Compact `.header-right` text labels / secondary pills across `1025–1440px` (not only `<= 1280px`), add `width: 100%` to `.nav-tabs-container` under `1025–1080px` column wrap, let `.header-right` wrap/shrink cleanly so `#nav-tabs-container` retains `>= 45–50%` width at `1080px`/`1081px`/`1280px`/`1281px`/`1360px`, and fix low-contrast `#btn-open-enrollment` text visible in `OBS-135-1.png`.
+  - [x] **Universal `:disabled` & `:not(:disabled):hover` Button Styles (`OBS-165`)**: Add global `.btn:disabled`, `.btn-link:disabled`, and `button:disabled` rules (`cursor: not-allowed; opacity: 0.52; pointer-events: auto` so hover tooltips & `not-allowed` cursor show clearly), wrap `:hover` rules with `:not(:disabled)` across `components.css`, `vms_grid.css`, `review.css`, `scrubber.css`, and `camera_ai_config.css`, and fix `video_jobs_ui.js:155` / `scrubber_library_bridge.js:80` disabled-state races.
+- [x] **Verifier**: *(Deferred — expand in Step 3 child plan)* Multi-viewport CDP sweep (`580`/`768`/`1080`/`1081`/`1280`/`1281`/`1360`/`1920px` asserting `#nav-tabs-container` ratio & zero collisions, plus disabled-button computed `cursor === 'not-allowed'`) + `surface --verify --strict` + resolve `OBS-135`, `OBS-165`.
 
 ---
 

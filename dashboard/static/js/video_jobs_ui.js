@@ -158,10 +158,17 @@
     if (!filename) {
       if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
       if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
+      if (btnAnalyze) {
+        btnAnalyze.disabled = true;
+        btnAnalyze.textContent = '⚡ Run Batch Analytics';
+        btnAnalyze.title = '';
+      }
       return;
     }
 
     const activeJob = client.getActiveJob(filename);
+    const recActive = isRecordingFile(filename);
+    const analyzeLocked = Boolean(recActive || btnAnalyze?.dataset?.rbacViewLocked === '1');
     window.VideoBatch?.syncContainerVisibility?.(filename);
     if (activeJob) {
       if (banner) { renderProgressBar(client, banner, activeJob); banner.style.display = 'block'; }
@@ -171,7 +178,7 @@
         badge.style.display = 'inline-flex';
       }
       if (btnAnalyze) {
-        btnAnalyze.disabled = false;
+        btnAnalyze.disabled = analyzeLocked;
         btnAnalyze.textContent = activeJob.job_type === 'analytics'
           ? '⏳ Indexing Active (Click to Manage)' : '⚡ Run Batch Analytics (Transcode Active)';
       }
@@ -180,7 +187,7 @@
     }
     if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
     if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
-    if (btnAnalyze) { btnAnalyze.disabled = false; btnAnalyze.textContent = '⚡ Run Batch Analytics'; }
+    if (btnAnalyze) { btnAnalyze.disabled = analyzeLocked; btnAnalyze.textContent = '⚡ Run Batch Analytics'; }
     syncRecordingActionGuards(filename, false);
   }
 

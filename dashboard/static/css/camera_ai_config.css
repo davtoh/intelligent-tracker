@@ -86,7 +86,7 @@
   gap: 4px;
 }
 
-.btn-tag-preset:hover,
+.btn-tag-preset:not(:disabled):hover,
 .btn-tag-preset:focus-visible {
   background: rgba(56, 189, 248, 0.15);
   border-color: var(--accent-color, #38bdf8);
@@ -125,7 +125,7 @@
   transition: all 0.18s ease-in-out;
 }
 
-.btn-quick-source:hover,
+.btn-quick-source:not(:disabled):hover,
 .btn-quick-source:focus-visible {
   background: rgba(16, 185, 129, 0.25);
   border-color: #10b981;

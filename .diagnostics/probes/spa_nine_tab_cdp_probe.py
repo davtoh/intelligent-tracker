@@ -36,14 +36,22 @@ def _free_port() -> int:
 def _write_synth_mp4(path: Path) -> bytes:
     import cv2
     import numpy as np
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))  # type: ignore[attr-defined]
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     cv2.rectangle(frame, (40, 40), (140, 180), (60, 180, 220), -1)
-    try:
-        for _ in range(5):
-            writer.write(frame)
-    finally:
-        writer.release()
+    for fourcc in ("mp4v", "avc1"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), 10.0, (320, 240))  # type: ignore[attr-defined]
+        if not writer.isOpened():
+            writer.release()
+            continue
+        try:
+            for _ in range(5):
+                writer.write(frame)
+        finally:
+            writer.release()
+        if path.exists() and path.stat().st_size > 0:
+            break
+    if not path.exists():
+        raise RuntimeError(f"OpenCV VideoWriter failed to create synthetic MP4: {path}")
     return cv2.imencode(".jpg", frame)[1].tobytes()
 
 
