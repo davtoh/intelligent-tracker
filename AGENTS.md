@@ -21,7 +21,7 @@ This file defines repository-wide architecture invariants and execution standard
 ---
 
 ## 2. Python 3.12+ Modernization & Domain Comment Preservation
-- **Modern Python 3.10–3.12+ Only**: Zero `from __future__ import ...` (enforced by `tests/test_modernization.py`), zero `six`/`future`/`past` shims, native `class Foo:`, `raise ... from err`, and `collections.abc`.
+- **Modern Python 3.10–3.12+ Only**: Zero `from __future__ import ...` (enforced by `tests/test_modernization.py`), zero `six`/`future`/`past` shims, native `class Foo:`, `raise ... from err`, and `collections.abc`. Use `Any` (never `threading.RLock | None`, as `RLock` is a factory function).
 - **Preserve Domain Math & Reference Comments**: Never delete computer vision docstrings, OpenCV matrix/homography equations, Kalman/IoU formulas, or reference URLs.
 
 ---
