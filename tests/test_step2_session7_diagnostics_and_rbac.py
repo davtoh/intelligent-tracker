@@ -304,7 +304,8 @@ class TestStep2Session7RbacFrontendVM(unittest.TestCase):
         for sel in (
             ".overlay-feature-pill[data-hub-id]", "#btn-live-title-edit-camera",
             '#live-overlay-control-bar input[type="checkbox"]', "#btn-resume-processing-mode",
-            "#btn-snapshot-save", "#btn-upload-video", "#btn-video-add-camera", ".btn-del-video",
+            "#btn-snapshot-save", "#btn-upload-video", "#btn-video-add-camera", "#btn-add-as-camera",
+            ".btn-del-video", "#btn-delete-report-run", "#btn-clear-report-runs", "#btn-reeval-report-run",
         ):
             self.assertIn(sel, out["selectors"])
         self.assertNotIn("#btn-video-analyze", out["selectors"])

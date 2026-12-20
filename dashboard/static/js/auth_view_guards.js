@@ -99,7 +99,11 @@
     '#btn-snapshot-save',
     '#btn-upload-video',
     '#btn-video-add-camera',
+    '#btn-add-as-camera',
     '.btn-del-video',
+    '#btn-delete-report-run',
+    '#btn-clear-report-runs',
+    '#btn-reeval-report-run',
   ];
 
   const LOCK_TITLE = 'Admin login required (VIEW mode)';
