@@ -19,9 +19,9 @@ Verifier: `python -m unittest tests/test_step3_worker_hibernation_and_ai_gating.
 
 *Deferred to Next Turn / Milestone.*
 
-- [ ] **.frontier/plans/session7_perf_profiler_rbac_and_ux_master_roadmap/** and **.frontier/plans/regress_audit_session6_perf_followups/**: backfill missing `plan_engine.py retrospective` entries (`1/3` and `0/1` logged) so `LEARNING_SCAFFOLD.md` integrity warnings clear.
-- [ ] **.TODO/**: run `plan_engine.py reconcile --apply` and `plan_engine.py plan-doctor --fix unreachable-sha` (after reviewing dry-run output) to clean up the 9 drifted/stale plans (`camera_pipeline_and_detector_configuration_plan`, `local_mini_ci_plan`, `step_1_unified_pipeline_engine`, `step_2_scoped_world_graph`, `step_3_monolith_decomposition_di_sqlite`, `world_architecture_master_roadmap`, `dashboard_refactor_plan`, `dashboard_modernization_plan`, `milestone_plan`).
-- [ ] **tests/**: run full `diagnose.py scan`, `diagnose.py traces`, and `plan_engine.py plans` to verify 0 drift and clean active defect/trace catalogs.
+- [x] **.frontier/plans/session7_perf_profiler_rbac_and_ux_master_roadmap/** and **.frontier/plans/regress_audit_session6_perf_followups/**: backfill missing `plan_engine.py retrospective` entries (`1/3` and `0/1` logged) so `LEARNING_SCAFFOLD.md` integrity warnings clear.
+- [x] **.TODO/**: run `plan_engine.py reconcile --apply` and `plan_engine.py plan-doctor --fix unreachable-sha` (after reviewing dry-run output) to clean up the 9 drifted/stale plans (`camera_pipeline_and_detector_configuration_plan`, `local_mini_ci_plan`, `step_1_unified_pipeline_engine`, `step_2_scoped_world_graph`, `step_3_monolith_decomposition_di_sqlite`, `world_architecture_master_roadmap`, `dashboard_refactor_plan`, `dashboard_modernization_plan`, `milestone_plan`).
+- [x] **tests/**: run full `diagnose.py scan`, `diagnose.py traces`, and `plan_engine.py plans` to verify 0 drift and clean active defect/trace catalogs.
 
 Verifier: `python -m pytest -q` *(run via repo `.venv` Python: `.venv/bin/python` on macOS/Linux or `.venv\Scripts\python.exe` on Windows)*
 
