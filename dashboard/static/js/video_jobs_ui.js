@@ -142,8 +142,11 @@
       btnAnalyze.title = '';
     }
     if (btnAdd) {
-      btnAdd.disabled = recActive;
-      btnAdd.title = recActive ? RECORDING_LOCK_TOOLTIP : '';
+      const isViewLocked = window.AuthSession?.isAdmin?.() === false || btnAdd.dataset?.rbacViewLocked === '1';
+      if (!isViewLocked) {
+        btnAdd.disabled = recActive;
+        btnAdd.title = recActive ? RECORDING_LOCK_TOOLTIP : '';
+      }
     }
   }
 
@@ -186,9 +189,12 @@
       const fn = card.getAttribute('data-file');
       const delBtn = card.querySelector('.btn-del-video');
       if (delBtn && fn) {
-        const recActive = isRecordingFile(fn);
-        delBtn.disabled = recActive;
-        if (recActive) delBtn.title = RECORDING_LOCK_TOOLTIP;
+        const isViewLocked = window.AuthSession?.isAdmin?.() === false || delBtn.dataset?.rbacViewLocked === '1';
+        if (!isViewLocked) {
+          const recActive = isRecordingFile(fn);
+          delBtn.disabled = recActive;
+          if (recActive) delBtn.title = RECORDING_LOCK_TOOLTIP;
+        }
       }
       const job = fn ? client.getActiveJob(fn) : null;
       let pill = card.querySelector('.video-file-card-job-pill');

@@ -91,6 +91,15 @@
     '#pm-btn-hibernate-all',
     '.pm-dvr-stop-action',
     '.pm-evict-cam-action',
+    // Live HUD overlay, camera title, snapshot & admin video controls (AUD-26)
+    '.overlay-feature-pill[data-hub-id]',
+    '#btn-live-title-edit-camera',
+    '#live-overlay-control-bar input[type="checkbox"]',
+    '#btn-resume-processing-mode',
+    '#btn-snapshot-save',
+    '#btn-upload-video',
+    '#btn-video-add-camera',
+    '.btn-del-video',
   ];
 
   const LOCK_TITLE = 'Admin login required (VIEW mode)';

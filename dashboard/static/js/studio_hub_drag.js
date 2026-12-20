@@ -49,7 +49,12 @@
     return { x: px, y: py, width: rawW, height: rawH };
   }
 
+  function canEditHubs() {
+    return window.AuthSession?.isAdmin?.() !== false;
+  }
+
   function hitTestHub(pt, canvas) {
+    if (!canEditHubs()) return null;
     if (!pt || _scene.mode !== 'idle' || !_scene.activeCamera) return null;
     if (_scene.overlayVisibility?.hud === false) return null;
     const hubs = window.HudHubManager?.getHubs?.(_scene.activeCamera);
@@ -77,6 +82,7 @@
   }
 
   function onPointerDown(pt, canvas) {
+    if (!canEditHubs()) { _drag = null; return false; }
     const hit = hitTestHub(pt, canvas);
     if (!hit) return false;
     _drag = {
@@ -101,6 +107,7 @@
   }
 
   function onPointerMove(pt, canvas) {
+    if (!canEditHubs()) { _drag = null; return false; }
     if (!_drag || !pt) return false;
     const nextPos = computeDraggedPos(pt, canvas);
     _drag.moved = true;
@@ -115,6 +122,7 @@
   }
 
   function onPointerUp(pt, canvas) {
+    if (!canEditHubs()) { _drag = null; return false; }
     if (!_drag) return false;
     const active = _drag;
     const finalPos = pt && active.moved

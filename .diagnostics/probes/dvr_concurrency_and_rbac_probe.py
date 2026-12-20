@@ -208,6 +208,12 @@ def _check_superuser_stepdown(tmpdir: Path, failures: list[str]) -> None:
             st_view = client.get("/api/auth/status").json()
             if st_view.get("role") != "VIEW" or st_view.get("auth_method") != "view_stepdown":
                 failures.append(f"Expected VIEW/view_stepdown after logout, got {st_view}")
+            if client.post("/api/auth/resume-superuser", headers={"Sec-Fetch-Site": "cross-site"}).status_code != 403:
+                failures.append("Cross-site POST /api/auth/resume-superuser was not rejected with 403")
+            resumed = client.post("/api/auth/resume-superuser", headers={"Sec-Fetch-Site": "same-origin"})
+            if resumed.status_code != 200 or client.get("/api/auth/status").json().get("role") != "ADMIN":
+                failures.append("Same-origin POST /api/auth/resume-superuser did not restore ADMIN")
+            client.post("/api/auth/logout")
             login = client.post("/api/auth/login", json={"password": "probe-password", "username": "probe"})
             if login.status_code != 200 or client.get("/api/auth/status").json().get("role") != "ADMIN":
                 failures.append("Superuser login did not clear view step-down and restore ADMIN")

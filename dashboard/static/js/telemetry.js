@@ -59,7 +59,11 @@
       console.warn('WebSocket init error:', e);
       return;
     }
-    activeWs.onopen = () => onStatusChange?.(true);
+    const wasReconnect = wsReconnectAttempt > 0;
+    activeWs.onopen = () => {
+      onStatusChange?.(true);
+      if (wasReconnect) window.AuthSession?.refresh?.();
+    };
     activeWs.onmessage = (event) => {
       wsReconnectAttempt = 0;
       try { onMessage?.(JSON.parse(event.data)); } catch (err) { console.error('WS parse error:', err); }
