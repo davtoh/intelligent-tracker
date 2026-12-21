@@ -1,6 +1,6 @@
 /* ==========================================================================
    Intelligent Tracker - Encapsulated Reusable Responsive Patterns & Objects
-   Supports 320px-1440px+ viewports, 256px+ height, 400% zoom & a11y preferences
+   Supports 320px-1600px+ viewports, 256px+ height, 400% zoom & a11y preferences
    Natural CSS Specificity - Modularity Budget <= 350 lines
    ========================================================================== */
 
@@ -90,8 +90,8 @@ body {
   }
 }
 
-/* --- 2. Desktop Small / High-DPI Compacting (1025px - 1440px) --- */
-@media (max-width: 1440px) {
+/* --- 2. Desktop Small / High-DPI Compacting (1025px - 1600px) --- */
+@media (max-width: 1600px) {
   .header-action-btn .btn-text { display: none; }
   .header-action-btn { padding: 4px 7px; gap: 3px; }
   .header-left .live-pill { display: none; }

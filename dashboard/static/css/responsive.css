@@ -2,8 +2,8 @@
    Intelligent Tracker - Global Responsive Breakpoints & Media Adaptations
    ========================================================================== */
 
-/* Breakpoint: Desktop / Laptop Compacting (max-width: 1440px) */
-@media (max-width: 1440px) {
+/* Breakpoint: Desktop / Laptop Compacting (max-width: 1600px) */
+@media (max-width: 1600px) {
   .app-header {
     padding: 0 14px;
     gap: 10px;

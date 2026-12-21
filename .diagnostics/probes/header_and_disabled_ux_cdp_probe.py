@@ -21,10 +21,11 @@ from spa_nine_tab_cdp_probe import DIAGNOSE_PY, _start_server, _stop_server
 SWEEP_JS_PATH = PROBES_DIR / "header_and_disabled_ux_sweep.js"
 VIEWPORTS = (
     "580x900", "768x900", "1080x900", "1081x900",
-    "1280x900", "1281x900", "1360x900", "1440x900", "1920x1080",
+    "1280x900", "1281x900", "1360x900", "1440x900",
+    "1441x900", "1500x900", "1600x900", "1601x900", "1920x1080",
 )
 HEADER_SELECTORS = ".header-left,.nav-tabs-container,.header-right,#btn-open-enrollment"
-NAV_RATIO_WIDTHS = {1080, 1081, 1280, 1281, 1360, 1440}
+NAV_RATIO_WIDTHS = {1080, 1081, 1280, 1281, 1360, 1440, 1441, 1500, 1600}
 
 
 def _parse_cdp_outputs(stdout: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:

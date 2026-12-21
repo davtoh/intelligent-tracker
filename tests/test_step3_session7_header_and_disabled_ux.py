@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Step 3 Session 7 tests: fluid 1025-1440px header compaction and disabled button UX."""
+"""Step 3 Session 7 tests: fluid 1025-1600px header compaction and disabled button UX."""
 
 import json
 from pathlib import Path
@@ -159,10 +159,10 @@ class TestStep3Session7HeaderAndDisabledCss(unittest.TestCase):
         resp = (CSS_DIR / "responsive.css").read_text(encoding="utf-8")
         rpat = (CSS_DIR / "responsive_patterns.css").read_text(encoding="utf-8")
         vms = (CSS_DIR / "vms_grid.css").read_text(encoding="utf-8")
-        self.assertIn("@media (max-width: 1440px)", resp)
+        self.assertIn("@media (max-width: 1600px)", resp)
         self.assertIn("@media (max-width: 1360px)", resp)
         self.assertIn("@media (max-width: 1200px)", resp)
-        self.assertIn("@media (max-width: 1440px)", rpat)
+        self.assertIn("@media (max-width: 1600px)", rpat)
         self.assertIn("@media (min-width: 1025px) and (max-width: 1080px)", rpat)
         self.assertIn(".header-action-btn.btn-primary", vms)
         self.assertIn("color: #ffffff;", vms)
