@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from dashboard.services.admin_config_service import get_admin_config_service
+from dashboard.services.auth_middleware import is_same_origin_request
 from dashboard.services.auth_service import (
     CSRF_COOKIE_NAME,
     Role,
@@ -108,6 +109,28 @@ async def auth_logout(request: Request, response: Response) -> dict[str, Any]:
     else:
         response.delete_cookie(VIEW_STEPDOWN_COOKIE_NAME, path="/")
     return {"status": "ok", "role": Role.VIEW.value}
+
+
+@router.post("/resume-superuser")
+async def auth_resume_superuser(request: Request, response: Response) -> dict[str, Any]:
+    """Clear VIEW step-down cookie to resume ADMIN role in superuser mode."""
+    if resolve_auth_mode() != "superuser":
+        raise HTTPException(status_code=403, detail="Superuser mode is not active")
+    if not is_same_origin_request(request.headers):
+        raise HTTPException(status_code=403, detail="Cross-origin superuser resume rejected")
+    ctx = getattr(request.state, "auth", None)
+    if ctx is None:
+        ctx = get_auth_service().authenticate_request(request.headers, request.cookies)
+    if ctx.auth_method != "view_stepdown":
+        raise HTTPException(status_code=403, detail="Superuser resume requires an active VIEW step-down session")
+    response.delete_cookie(VIEW_STEPDOWN_COOKIE_NAME, path="/")
+    return {
+        "status": "ok",
+        "role": Role.ADMIN.value,
+        "subject": "superuser",
+        "auth_method": "superuser",
+        "auth_mode": "superuser",
+    }
 
 
 @router.post("/hub-exchange")

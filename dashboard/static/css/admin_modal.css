@@ -35,6 +35,10 @@
   cursor: not-allowed;
 }
 
+#btn-admin-resume-superuser[hidden] {
+  display: none;
+}
+
 .admin-modal-tabs {
   display: flex;
   flex-wrap: wrap;

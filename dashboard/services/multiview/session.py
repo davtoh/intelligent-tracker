@@ -121,11 +121,15 @@ class MultiviewSession:
         if self._stopped or self._send_lock is None:
             return
         async with self._send_lock:
-            with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            try:
                 await asyncio.wait_for(
                     self._ws.send_json(payload),
                     timeout=self._limits.send_timeout_s,
                 )
+            except (asyncio.TimeoutError, TimeoutError):
+                self._slow_skips += 1
+            except (WebSocketDisconnect, RuntimeError):
+                pass
 
     async def _receive_loop(self) -> None:
         while not self._stopped:
@@ -232,7 +236,11 @@ class MultiviewSession:
 
     async def _flush_camera(self, cam_id: str, mgr: Any, tier: int) -> None:
         """Emit status/rebind updates, throttled telemetry, and latest unseen thumbnail."""
+        if cam_id not in self._active:
+            return
         resolved, _ = _resolve_stream(cam_id, self._pool, self._stream_manager)
+        if cam_id not in self._active:
+            return
         if resolved is None:
             handle_missing_stream(self, cam_id)
             return
@@ -255,7 +263,7 @@ class MultiviewSession:
 
         cache = getattr(mgr, "thumbnail_cache", None)
         slot = cache.get_latest(tier) if cache is not None else None
-        if slot is None or slot.seq == self._last_sent_seq.get(cam_id):
+        if slot is None or slot.seq == self._last_sent_seq.get(cam_id) or self._sender.has_seq(cam_id, slot.seq):
             return
         self._sender.enqueue_frame(cam_id, slot.seq, pack_frame(cam_id, slot.seq, slot.ts_ms, slot.data))
         self._sender.maybe_enqueue_telemetry(cam_id, mgr, seq=slot.seq)

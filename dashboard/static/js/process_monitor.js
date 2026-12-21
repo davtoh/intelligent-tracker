@@ -7,10 +7,7 @@
   'use strict';
 
   const POLL_INTERVAL_MS = 3000;
-  let _pollTimer = null;
-  let _isOpen = false;
-  let _initialized = false;
-  let _lastSnapshot = null;
+  let _pollTimer = null, _isOpen = false, _initialized = false, _lastSnapshot = null, _inflightRefresh = null, _lastAuthKey = null;
 
   function _byId(id) {
     return typeof document !== 'undefined' ? document.getElementById(id) : null;
@@ -188,7 +185,7 @@
     setText('pm-stat-ai', summary.active_ai_cameras || 0);
     setText('pm-updated-at', `Updated ${new Date().toLocaleTimeString()}`);
 
-    ['pm-dvr-section', 'pm-live-ai-section', 'pm-stat-dvr-wrap', 'pm-stat-ai-wrap', 'pm-ai-controls-bar'].forEach((id) => {
+    ['pm-dvr-section', 'pm-live-ai-section', 'pm-perf-section', 'pm-stat-dvr-wrap', 'pm-stat-ai-wrap', 'pm-ai-controls-bar'].forEach((id) => {
       const el = _byId(id);
       if (el) el.hidden = !isAdmin;
     });
@@ -197,25 +194,26 @@
     if (isAdmin) {
       _renderDvrList(data.dvr_rings || []);
       _renderLiveAi(data.live_ai || {});
+      if (root.ProcessMonitorPerf && typeof root.ProcessMonitorPerf.render === 'function') {
+        root.ProcessMonitorPerf.render(data.live_ai || {});
+      }
     }
     _updateHeaderBadge(summary);
   }
 
   async function refresh() {
-    try {
-      const resp = await fetch('/api/processes', { cache: 'no-store' });
-      if (!resp.ok) {
-        _setBannerError(`Failed to load processes (${resp.status})`);
-        return null;
-      }
-      const data = await resp.json();
-      _setBannerError('');
-      renderSnapshot(data);
-      return data;
-    } catch (err) {
-      _setBannerError(err && err.message ? err.message : 'Process monitor request failed');
-      return null;
-    }
+    if (_inflightRefresh) return _inflightRefresh;
+    _inflightRefresh = (async () => {
+      try {
+        const resp = await fetch('/api/processes', { cache: 'no-store' });
+        if (!resp.ok) { _setBannerError(`Failed to load processes (${resp.status})`); return null; }
+        const data = await resp.json();
+        _setBannerError(''); renderSnapshot(data); return data;
+      } catch (err) {
+        _setBannerError(err && err.message ? err.message : 'Process monitor request failed'); return null;
+      } finally { _inflightRefresh = null; }
+    })();
+    return _inflightRefresh;
   }
 
   const _ctrlHooks = { refresh, setError: _setBannerError };
@@ -259,7 +257,7 @@
     refresh();
     _stopPolling();
     _pollTimer = setInterval(() => {
-      if (_isOpen) refresh();
+      if (_isOpen && !(typeof document !== 'undefined' && document.hidden)) refresh();
     }, POLL_INTERVAL_MS);
   }
 
@@ -304,7 +302,16 @@
         if (typeof document !== 'undefined' && typeof document.querySelector === 'function' && document.querySelector('[data-confirm-dialog]')) return;
         close();
       });
-      root.addEventListener('auth-session-changed', () => { refresh(); });
+      root.addEventListener('auth-session-changed', (ev) => {
+        const d = ev && ev.detail ? ev.detail : null;
+        const key = d ? `${d.role || ''}:${d.subject || ''}:${Boolean(d.authenticated)}` : '';
+        if (key && _lastAuthKey === null) {
+          _lastAuthKey = key;
+          if (_inflightRefresh || (_lastSnapshot && String(_lastSnapshot.role || '') === String(d.role || ''))) return;
+        } else if (key && key === _lastAuthKey) { return; }
+        _lastAuthKey = key || _lastAuthKey;
+        refresh();
+      });
       root.addEventListener('pagehide', close);
     }
   }

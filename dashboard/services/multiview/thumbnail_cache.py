@@ -161,8 +161,9 @@ class ThumbnailCache:
 
 def maybe_update_manager_thumbnail(
     manager: Any, frame: Any, seq: int, timestamp_s: float, *, mono_s: float | None = None
-) -> None:
-    """Update ``manager.thumbnail_cache`` if present and at least one tier is leased."""
+) -> bool:
+    """Update ``manager.thumbnail_cache`` if present and return True if any tier updated."""
     cache = getattr(manager, "thumbnail_cache", None)
     if cache is not None and cache.has_leases():
-        cache.update_frame(frame, seq, timestamp_s, mono_s=mono_s)
+        return bool(cache.update_frame(frame, seq, timestamp_s, mono_s=mono_s))
+    return False

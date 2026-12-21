@@ -140,6 +140,14 @@ def _ensure_timeline_unread_columns(cursor: sqlite3.Cursor) -> None:
     )
 
 
+def ensure_timeline_is_read_index(cursor: sqlite3.Cursor) -> None:
+    """Idempotently create single-column index on ``world_timeline_events(is_read)``."""
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_world_timeline_events_is_read "
+        "ON world_timeline_events(is_read);"
+    )
+
+
 def apply_memory_schema_migrations(cursor: sqlite3.Cursor) -> int:
     """Idempotently migrate SQLite schema to ``MEMORY_SCHEMA_VERSION`` (1)."""
     row = cursor.execute("PRAGMA user_version;").fetchone()

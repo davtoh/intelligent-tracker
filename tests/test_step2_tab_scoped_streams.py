@@ -109,7 +109,7 @@ class TestStep2TabScopedStreams(unittest.TestCase):
         """
         out = _run_node_vm([JS_DIR / "live_player.js"], script)
         self.assertTrue(out["liveAfterStudio"].startswith("data:image/svg+xml"))
-        self.assertIn("/stream/cam_02?t=", out["studioAfterStudio"])
+        self.assertIn("/stream/cam_02?annotated=false&t=", out["studioAfterStudio"])
         self.assertTrue(out["studioAfterLive"].startswith("data:image/svg+xml"))
         self.assertIn("/stream/cam_01?annotated=false&t=", out["liveAfterLive"])
 

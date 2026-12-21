@@ -45,7 +45,7 @@ def _step_capture_iteration(
         return ok, next_deadline, consecutive_empty, reconnect_attempts
     apply_pending_seek(worker)
     timeout = getattr(worker, "warmup_timeout", 5.0) if getattr(worker, "_needs_warmup", True) else getattr(worker, "read_timeout", 2.0)
-    ret, frame = guard.read(worker._cap, timeout=timeout, stop_event=worker._stop_event)
+    ret, frame = worker._cap.read() if (worker.is_synthetic is True and type(worker._cap).__name__ == "SyntheticFrameGenerator") else guard.read(worker._cap, timeout=timeout, stop_event=worker._stop_event)
     if not ret or frame is None:
         keep, consecutive_empty, reconnect_attempts = worker._handle_read_failure(guard, consecutive_empty, reconnect_attempts)
         return keep, next_deadline, consecutive_empty, reconnect_attempts
@@ -202,6 +202,7 @@ class CaptureWorkerMixin:
         if not can_retry:
             logger.error("VideoSource '%s': Stream closed and reconnect exhausted.", self.source)
             self._running = False
+            self._eof = True
             try:
                 self._queue.put_nowait(None)
             except Exception:

@@ -10,23 +10,23 @@
   let recognitionSeq = 0;
   let categoryTouched = false;
   let latestState = { ctx: null, canvas: null, videoImg: null, tracks: [], hoveredTrack: null, sceneExtras: {} };
+  let visEls = {}, visBound = false;
   const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
-
   function getCssDimensions(canvas) {
     return { width: parseFloat(canvas?.style?.width) || canvas?.clientWidth || canvas?.width || 0, height: parseFloat(canvas?.style?.height) || canvas?.clientHeight || canvas?.height || 0 };
   }
   function readLiveOverlayVisibility() {
-    const defaults = window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, trails: false, zones: true, tripwires: true, heatmap: false, hud_bar: true, clutter: false };
-    const vis = {};
-    Object.keys(defaults).forEach((k) => { const n = el(`overlay-toggle-${k}`); vis[k] = n ? Boolean(n.checked) : defaults[k]; });
+    const defaults = window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || { bboxes: true, track_ids: true, dwell_timers: true, velocity: false, trails: false, zones: true, tripwires: true, heatmap: false, hud_bar: true, clutter: false }, vis = {};
+    if (!visBound && typeof document !== 'undefined') { visBound = true; document.getElementById('live-overlay-control-bar')?.addEventListener?.('change', () => { visEls = {}; }); }
+    Object.keys(defaults).forEach((k) => { const c = visEls[k], n = c && c.isConnected !== false ? c : (visEls[k] = el(`overlay-toggle-${k}`)); vis[k] = n ? Boolean(n.checked) : defaults[k]; });
     if (window.LivePlayer?.isBurnedAnnotationMode?.()) Object.keys(vis).forEach((k) => { vis[k] = false; });
     return vis;
   }
   function syncCanvasSize(videoImg, canvas) {
     if (!videoImg || !canvas || !videoImg.clientWidth || !videoImg.clientHeight) return;
-    const overlay = window.UnifiedCanvasOverlay;
-    const elemRect = typeof videoImg.getBoundingClientRect === 'function' ? videoImg.getBoundingClientRect() : { left: videoImg.offsetLeft || 0, top: videoImg.offsetTop || 0, width: videoImg.clientWidth, height: videoImg.clientHeight };
-    const containerRect = typeof videoImg.parentElement?.getBoundingClientRect === 'function' ? videoImg.parentElement.getBoundingClientRect() : { left: 0, top: 0 };
+    const overlay = window.UnifiedCanvasOverlay, sched = window.LiveRenderScheduler;
+    const elemRect = sched?.getRect ? sched.getRect(videoImg) : (typeof videoImg.getBoundingClientRect === 'function' ? videoImg.getBoundingClientRect() : { left: videoImg.offsetLeft || 0, top: videoImg.offsetTop || 0, width: videoImg.clientWidth, height: videoImg.clientHeight });
+    const containerRect = videoImg.parentElement ? (sched?.getRect ? sched.getRect(videoImg.parentElement) : (typeof videoImg.parentElement.getBoundingClientRect === 'function' ? videoImg.parentElement.getBoundingClientRect() : { left: 0, top: 0 })) : { left: 0, top: 0 };
     const box = overlay.computeContainBox(elemRect, containerRect, videoImg.naturalWidth || 640, videoImg.naturalHeight || 480);
     overlay.syncCanvasDpr(canvas, typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null, box.renderW, box.renderH);
     canvas.style.left = `${box.offsetX}px`; canvas.style.top = `${box.offsetY}px`;

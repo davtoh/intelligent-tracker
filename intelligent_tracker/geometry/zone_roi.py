@@ -1,5 +1,6 @@
 """Polygonal Region of Interest (ROI) for occupancy counting and dwell monitoring."""
 
+from collections import deque
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -79,7 +80,7 @@ class ZoneROI:
         self.total_entries = 0
         self.total_exits = 0
         self.max_occupancy = 0
-        self.event_history: List[ZoneEvent] = []
+        self.event_history: deque[ZoneEvent] = deque(maxlen=500)
 
     def contains_point(self, pt) -> bool:
         """Vectorized point-in-polygon containment test via cv2.pointPolygonTest."""

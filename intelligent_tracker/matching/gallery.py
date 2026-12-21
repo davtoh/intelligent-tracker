@@ -4,6 +4,7 @@ Coordinates short-term frame-to-frame multi-object tracking with long-term visua
 gallery matching against TrackerDB and in-memory session tracking.
 """
 
+import threading
 import time
 import logging
 from typing import Dict, List, Optional, Any
@@ -21,7 +22,13 @@ from intelligent_tracker.matching._gallery_matching import (
     enforce_unique_entity_bindings,
     log_skipped_signature_dims,
     match_persistent_gallery,
-    resolve_entity_avatars,
+)
+from intelligent_tracker.matching._gallery_snapshot import (
+    GallerySnapshot,
+    apply_snapshot_to_matcher,
+    build_gallery_snapshot,
+    empty_gallery_snapshot,
+    extract_track_features_batch,
 )
 from intelligent_tracker.matching._reid_cadence import ReidCadencePolicy, should_skip_by_cadence
 
@@ -57,36 +64,10 @@ def _should_skip_track_reid(matcher: "GalleryMatcher", track: Track, now: float)
     return should_skip_by_cadence(matcher, track, locked, now)
 
 
-def _recompute_mismatched_signatures(db: Any, extractor: Any, expected_dim: int) -> None:
-    """Auto-recompute DB signatures whose embedding dim mismatches extractor from stored crop_path."""
-    if db is None or extractor is None or not hasattr(db, "get_signatures") or not hasattr(db, "update_entity_signature"):
-        return
-    try:
-        sigs = db.get_signatures()
-    except Exception:
-        return
-    import os
-    import cv2
-    for sig in sigs:
-        emb = sig.get("embedding")
-        dim = int(emb.shape[0]) if hasattr(emb, "shape") and emb.ndim == 1 else (int(emb.size) if hasattr(emb, "size") else 0)
-        crop_path = str(sig.get("crop_path") or "").strip()
-        if dim == expected_dim:
-            logger.debug("Signature id=%s already matches expected_dim=%d", sig.get("id"), expected_dim)
-            continue
-        if not crop_path or not os.path.exists(crop_path):
-            logger.debug("Signature id=%s dim=%d mismatch without readable crop_path", sig.get("id"), dim)
-            continue
-        try:
-            crop = cv2.imread(crop_path)
-            if crop is None or getattr(crop, "size", 0) == 0:
-                logger.debug("Empty crop skipped during signature recompute: %s", crop_path)
-                continue
-            new_vec = extractor.extract_crop(crop)
-            if hasattr(new_vec, "shape") and int(new_vec.shape[0]) == expected_dim and float(np.linalg.norm(new_vec)) > 1e-7:
-                db.update_entity_signature(int(sig["id"]), embedding=new_vec)
-        except Exception as exc:
-            logger.debug("Signature recompute skipped for id=%s: %s", sig.get("id"), exc)
+def _snapshot_of(matcher: "GalleryMatcher") -> GallerySnapshot:
+    """Return the current immutable gallery snapshot atomically under lock."""
+    with matcher._gallery_lock:
+        return matcher._snapshot
 
 
 class GalleryMatcher:
@@ -152,46 +133,28 @@ class GalleryMatcher:
             locked_interval_s=float(kwargs.get("reid_locked_interval_s", 0.0)),
             unmatched_interval_s=float(kwargs.get("reid_unmatched_interval_s", 0.0)),
         )
-        self.gallery_matrix = np.empty((0, 0), dtype=np.float32)
-        self.gallery_entity_ids: List[int] = []
-        self.gallery_names: List[str] = []
-        self.gallery_categories: List[str] = []
-        self.entity_avatars: Dict[int, str] = {}
-        self.negative_matrix = np.empty((0, 0), dtype=np.float32)
-        self.negative_entity_ids: List[Optional[int]] = []
-        self.negative_labels: List[str] = []
+        self._gallery_lock = threading.Lock()
+        self._snapshot = empty_gallery_snapshot()
+        apply_snapshot_to_matcher(self, self._snapshot)
 
     @property
     def next_session_id(self) -> int:
         return self._session_manager.next_session_id
 
     def reload_gallery(self):
-        """Reload and vectorize all enrolled active signatures from SQLite database."""
+        """Reload and atomically swap enrolled active signatures from SQLite database."""
         self._cadence.reset()
-        if self.db is None:
-            self.gallery_matrix = np.empty((0, 0), dtype=np.float32)
-            self.gallery_entity_ids, self.gallery_names, self.gallery_categories = [], [], []
-            self.entity_avatars = {}
-            self.negative_matrix = np.empty((0, 0), dtype=np.float32)
-            self.negative_entity_ids, self.negative_labels = [], []
-            return
+        snap, sigs = build_gallery_snapshot(self.db, self.extractor)
+        apply_snapshot_to_matcher(self, snap)
         expected_dim = getattr(self.extractor, "embedding_dim", None)
-        if expected_dim is not None and self.extractor is not None:
-            _recompute_mismatched_signatures(self.db, self.extractor, int(expected_dim))
-        mat, ids, names, categories = self.db.get_gallery_embeddings(expected_dim=expected_dim)
-        self.gallery_matrix, self.gallery_entity_ids = mat, ids
-        self.gallery_names, self.gallery_categories = names, categories
-        self.entity_avatars = resolve_entity_avatars(self.db)
-        if hasattr(self.db, "get_negative_embeddings"):
-            neg_mat, neg_ids, neg_labels = self.db.get_negative_embeddings(expected_dim=expected_dim)
-            self.negative_matrix, self.negative_entity_ids, self.negative_labels = neg_mat, neg_ids, neg_labels
-        log_skipped_signature_dims(self, expected_dim, ids)
+        if self.db is not None and not snap.gallery_entity_ids and sigs:
+            log_skipped_signature_dims(self, expected_dim, snap.gallery_entity_ids, sigs=sigs)
 
     refresh_gallery = reload_gallery
 
     @property
     def gallery_size(self) -> int:
-        return len(self.gallery_entity_ids)
+        return len(_snapshot_of(self).gallery_entity_ids)
 
     def _get_smoothed_embedding(self, track_id: int) -> Optional[np.ndarray]:
         """Compute mean feature vector from accumulated history."""
@@ -211,15 +174,18 @@ class GalleryMatcher:
         source: str = "",
         timestamp: Optional[float] = None,
         zone_id: str = "",
+        *,
+        precomputed_feat: Optional[np.ndarray] = None,
+        skip_checked: bool = False,
     ) -> Optional[EntityIdentifiedEvent]:
         """Process a single track: extract feature, smooth embedding, and query gallery."""
         now = timestamp if timestamp is not None else time.time()
-        if _should_skip_track_reid(self, track, now) or self.extractor is None:
+        if (not skip_checked and _should_skip_track_reid(self, track, now)) or self.extractor is None:
             return None
 
         source = source or self.camera_id
         zone_id = zone_id or getattr(track, "current_zone", "") or ""
-        feat = self.extractor.extract(frame, track.bbox)
+        feat = precomputed_feat if precomputed_feat is not None else self.extractor.extract(frame, track.bbox)
         self._feature_buffer.append(track.track_id, feat, now)
         query_vec = self._get_smoothed_embedding(track.track_id)
         if query_vec is None:
@@ -246,7 +212,9 @@ class GalleryMatcher:
                 track, feat, query_vec, now, self._active_tracks_cache
             )
             if not matched:
-                self._session_manager.allocate_new_session_entity(track, feat, now)
+                self._session_manager.allocate_new_session_entity(
+                    track, feat, now, active_tracks_cache=self._active_tracks_cache,
+                )
         if self.world_bridge is not None and getattr(track, "session_id", None) is not None:
             self.world_bridge.sync_session_track(
                 source, track, track.session_id,
@@ -275,9 +243,15 @@ class GalleryMatcher:
         self._session_manager.update_exit_telemetry(tracks)
         check_track_occlusions(tracks, timestamp=now)
 
-        for tid, trk in tracks.items():
+        ready = [trk for trk in tracks.values() if not _should_skip_track_reid(self, trk, now)]
+        batch_feats = extract_track_features_batch(self.extractor, frame, ready)
+        for trk in ready:
+            tid = trk.track_id
             zid = zone_lookup.get(tid, "") if zone_lookup else ""
-            ev = self.match_track(trk, frame, source=source, timestamp=now, zone_id=zid)
+            ev = self.match_track(
+                trk, frame, source=source, timestamp=now, zone_id=zid,
+                precomputed_feat=batch_feats.get(int(tid)), skip_checked=True,
+            )
             if ev is not None:
                 events.append(ev)
 
@@ -299,8 +273,9 @@ class GalleryMatcher:
         candidate_features: Optional[np.ndarray] = None, track_confidence: float = 0.9,
     ) -> bool:
         """Continuously adapt running descriptor centroid using Bounded Exponential Moving Average."""
+        snap = _snapshot_of(self)
         return apply_bounded_ema_update(
-            db=self.db, gallery_matrix=self.gallery_matrix, gallery_entity_ids=self.gallery_entity_ids,
+            db=self.db, gallery_matrix=snap.gallery_matrix, gallery_entity_ids=snap.gallery_entity_ids,
             ema_alpha=self.ema_alpha, min_anchor_similarity=self.min_anchor_similarity,
             entity_id=entity_id, query_vec=query_vec, gallery_idx=gallery_idx,
             timestamp=timestamp, candidate_features=candidate_features, track_confidence=track_confidence,

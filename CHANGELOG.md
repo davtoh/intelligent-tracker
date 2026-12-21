@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-20] fix: Session 7 Step 3: Fluid 1025-1440px header compaction, enrollment contrast, universal :disabled CSS & CDP probe
+- **Type**: fix
+- **Summary**: Compacted .header-right at 1025-1440px (keeping flex:0 0 auto and connection-status-pill cap so #nav-tabs-container stays 47.7-97.0% wide without clipping #connection-status-text), fixed #btn-open-enrollment white contrast, added global :disabled and :not(:disabled):hover rules, guarded video_jobs_ui.js and scrubber_library_bridge.js (exact 347L), added test_step3_session7_header_and_disabled_ux.py and single-session 9-viewport header_and_disabled_ux_cdp_probe, and added macOS avc1 fallback to spa_nine_tab_cdp_probe._write_synth_mp4.
+- **Files** (15):
+  - `dashboard/static/css/responsive.css`
+  - `dashboard/static/css/responsive_patterns.css`
+  - `dashboard/static/css/vms_grid.css`
+  - `dashboard/static/css/components.css`
+  - `dashboard/static/css/review.css`
+  - `dashboard/static/css/scrubber.css`
+  - `dashboard/static/css/camera_ai_config.css`
+  - `dashboard/static/css/layout.css`
+  - ... (+7 more)
+- **Verification**: header_and_disabled_ux_cdp_probe OK (9 viewports, 28.1s), spa_nine_tab_cdp_probe OK, surface --strict 0 mismatches, scan 0 defects, targeted tests 21/21 OK, sphinx -W OK
+
 ## [2026-12-08] feat: Session 6 Step 4: Active/Inactive zones & tripwires (OBS-162), Studio HUB drag-reposition & styling (OBS-140), SQLite video_metadata with sparse live_capture HUD timeline, #videos HUD overlay/search/reposition (OBS-148, OBS-150), and isolated video-scoped #studio editing via /api/video-scenarios/* (OBS-161)
 - **Type**: feat
 - **Files** (25):
@@ -133,17 +148,3 @@
   - `dashboard/static/js/auth_session.js`
   - ... (+7 more)
 - **Verification**: tests/test_step5_dvr_timeshift_and_rbac.py (8/8), sphinx -W, surface --verify --strict (0 mismatches)
-
-## [2026-12-02] feat: Step 4 M3: Journey Events Merger, UTC Filters/Pagination, Padded Video Cuts & Transcripts
-- **Type**: feat
-- **Summary**: Unified sightings + world_timeline_events journey assembly, UTC ISO timestamp filtering & pagination, ffmpeg/OpenCV padded source-video clip cuts with synced .vtt/.srt sidecars, GET /api/journey/export-transcript, and #journey controls/ExportDialog/deep-link (OBS-068, OBS-069, OBS-070, OBS-073).
-- **Files** (20):
-  - `dashboard/routers/topology.py`
-  - `dashboard/routers/videos.py`
-  - `dashboard/schemas_journey.py`
-  - `dashboard/services/journey_export_service.py`
-  - `dashboard/static/js/app_navigation.js`
-  - `dashboard/static/js/journey_controls.js`
-  - `dashboard/static/js/journey_search.js`
-  - `dashboard/static/partials/scripts_studio.html`
-  - ... (+12 more)

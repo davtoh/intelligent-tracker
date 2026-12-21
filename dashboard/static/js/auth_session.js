@@ -9,6 +9,7 @@
   'use strict';
 
   const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+  const PASSIVE_REFRESH_MIN_MS = 2000;
   const ADMIN_ONLY_SELECTORS = [
     '#btn-open-enrollment',
     '#btn-manage-cameras',
@@ -31,6 +32,8 @@
     csrfToken: '',
     loaded: false,
     fetchWrapped: false,
+    lastRefreshAt: 0,
+    listenersInstalled: false,
   };
 
   function readCookie(name) {
@@ -184,7 +187,36 @@
       applyPayload(data);
     } catch (_err) {
       applyRoleUI();
+    } finally {
+      state.lastRefreshAt = Date.now();
     }
+    return getStatus();
+  }
+
+  function refreshIfStale(minIntervalMs = PASSIVE_REFRESH_MIN_MS) {
+    if (Date.now() - state.lastRefreshAt < minIntervalMs) return Promise.resolve(getStatus());
+    return refresh();
+  }
+
+  function installLifecycleListeners() {
+    if (state.listenersInstalled) return;
+    state.listenersInstalled = true;
+    global.addEventListener?.('focus', () => { refreshIfStale(); });
+    global.addEventListener?.('online', () => { refreshIfStale(0); });
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshIfStale();
+      });
+    }
+  }
+
+  async function resumeSuperuser() {
+    const resp = await global.fetch('/api/auth/resume-superuser', { method: 'POST' });
+    const data = resp ? await resp.json().catch(() => ({})) : {};
+    if (!resp || !resp.ok) {
+      throw new Error(data.detail || `Resume failed (${resp ? resp.status : 'network'})`);
+    }
+    await refresh();
     return getStatus();
   }
 
@@ -228,6 +260,7 @@
 
   function init() {
     installFetchInterceptor();
+    installLifecycleListeners();
     applyRoleUI();
     return refresh();
   }
@@ -235,12 +268,14 @@
   const api = {
     init,
     refresh,
+    refreshIfStale,
     getStatus,
     getCsrfToken,
     getRoleLabel,
     isAdmin,
     login,
     logout,
+    resumeSuperuser,
     applyRoleUI,
   };
   if (typeof window !== 'undefined') window.AuthSession = api;

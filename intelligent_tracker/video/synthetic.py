@@ -18,6 +18,7 @@ class SyntheticFrameGenerator:
         self.fps = int(fps)
         self.frame_idx = 0
         self._opened = True
+        self._bg_cache: Optional[np.ndarray] = None
 
     def isOpened(self) -> bool:
         """Return True if synthetic capture source is active."""
@@ -29,17 +30,18 @@ class SyntheticFrameGenerator:
         return True
 
     def _render_background(self) -> np.ndarray:
-        """Render gradient retail floor simulation background with grid lines."""
-        frame = np.zeros((self.height, self.width, 3), dtype=np.uint8)
-        frame[:, :, 0] = (np.linspace(30, 70, self.height)[:, None]).astype(np.uint8)
-        frame[:, :, 1] = (np.linspace(35, 75, self.height)[:, None]).astype(np.uint8)
-        frame[:, :, 2] = (np.linspace(40, 80, self.height)[:, None]).astype(np.uint8)
-
-        for y in range(0, self.height, 40):
-            cv2.line(frame, (0, y), (self.width, y), (55, 60, 65), 1)
-        for x in range(0, self.width, 40):
-            cv2.line(frame, (x, 0), (x, self.height), (55, 60, 65), 1)
-        return frame
+        """Return a copy of the cached gradient retail floor grid background."""
+        if self._bg_cache is None or self._bg_cache.shape[:2] != (self.height, self.width):
+            frame = np.zeros((self.height, self.width, 3), dtype=np.uint8)
+            frame[:, :, 0] = (np.linspace(30, 70, self.height)[:, None]).astype(np.uint8)
+            frame[:, :, 1] = (np.linspace(35, 75, self.height)[:, None]).astype(np.uint8)
+            frame[:, :, 2] = (np.linspace(40, 80, self.height)[:, None]).astype(np.uint8)
+            for y in range(0, self.height, 40):
+                cv2.line(frame, (0, y), (self.width, y), (55, 60, 65), 1)
+            for x in range(0, self.width, 40):
+                cv2.line(frame, (x, 0), (x, self.height), (55, 60, 65), 1)
+            self._bg_cache = frame
+        return self._bg_cache.copy()
 
     def _render_targets(self, frame: np.ndarray, t: float) -> None:
         """Render simulated moving targets P1 (tripwire crosser) and P2 (zone dweller)."""

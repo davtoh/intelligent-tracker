@@ -15,6 +15,9 @@
     '#btn-studio-place-bev-hub',
     '#btn-studio-place-preview-hub',
     '#btn-studio-add-custom-hub',
+    '#btn-studio-custom-hub-save',
+    '#btn-studio-custom-hub-delete',
+    '.hub-pill-edit',
     '#btn-studio-clear',
     '#btn-save-world-pose',
     '#btn-add-transition-link',
@@ -22,8 +25,10 @@
     '#btn-modal-tripwire-save',
     '#btn-modal-homography-save',
     '#btn-modal-transition-save',
+    '[data-action="toggle-zone"]',
     '[data-action="rename-zone"]',
     '[data-action="delete-zone"]',
+    '[data-action="toggle-tripwire"]',
     '[data-action="flip-tripwire"]',
     '[data-action="rename-tripwire"]',
     '[data-action="delete-tripwire"]',
@@ -31,6 +36,8 @@
     // Camera, multiview tile & live HUD mutating controls
     '#toggle-heatmap-btn',
     '#btn-live-reposition-huds',
+    '#btn-video-reposition-huds',
+    '#btn-record-start',
     '#btn-quick-tag',
     '#btn-scan-devices',
     '#btn-release-cameras',
@@ -84,6 +91,19 @@
     '#pm-btn-hibernate-all',
     '.pm-dvr-stop-action',
     '.pm-evict-cam-action',
+    // Live HUD overlay, camera title, snapshot & admin video controls (AUD-26)
+    '.overlay-feature-pill[data-hub-id]',
+    '#btn-live-title-edit-camera',
+    '#live-overlay-control-bar input[type="checkbox"]',
+    '#btn-resume-processing-mode',
+    '#btn-snapshot-save',
+    '#btn-upload-video',
+    '#btn-video-add-camera',
+    '#btn-add-as-camera',
+    '.btn-del-video',
+    '#btn-delete-report-run',
+    '#btn-clear-report-runs',
+    '#btn-reeval-report-run',
   ];
 
   const LOCK_TITLE = 'Admin login required (VIEW mode)';
@@ -118,14 +138,51 @@
     if (node.classList) node.classList.add('rbac-readonly-locked');
   }
 
+  const LOCKED_SELECTOR = VIEW_LOCKED_SELECTORS.join(',');
+  const IGNORED_CONTAINER_IDS = new Set([
+    'zones-container', 'tripwires-container', 'live-alerts-feed',
+    'stream-telemetry-hud', 'toast-container',
+    'live-hud-reposition-layer', 'video-hud-reposition-layer',
+  ]);
+  const pendingRoots = new Set();
+  let forceFullReapply = false;
+
+  function isInsideIgnoredContainer(node) {
+    let cur = node;
+    while (cur) {
+      if (cur.id && IGNORED_CONTAINER_IDS.has(cur.id)) return true;
+      cur = cur.parentElement || cur.parentNode || null;
+    }
+    return false;
+  }
+
   function applyViewGuards(isAdmin) {
     lastIsAdmin = Boolean(isAdmin);
+    if (lastIsAdmin) {
+      pendingRoots.clear();
+      forceFullReapply = false;
+    }
     if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
-    const selector = VIEW_LOCKED_SELECTORS.join(',');
-    const nodes = document.querySelectorAll(selector);
+    const nodes = document.querySelectorAll(LOCKED_SELECTOR);
     for (let i = 0; i < nodes.length; i += 1) {
       setNodeLocked(nodes[i], lastIsAdmin);
     }
+  }
+
+  function applyPendingGuards() {
+    if (forceFullReapply || pendingRoots.size > 50) {
+      forceFullReapply = false;
+      pendingRoots.clear();
+      applyViewGuards(false);
+      return;
+    }
+    const roots = Array.from(pendingRoots);
+    pendingRoots.clear();
+    roots.forEach((root) => {
+      if (root.matches?.(LOCKED_SELECTOR)) setNodeLocked(root, false);
+      const matches = root.querySelectorAll?.(LOCKED_SELECTOR) || [];
+      for (let i = 0; i < matches.length; i += 1) setNodeLocked(matches[i], false);
+    });
   }
 
   function scheduleReapply() {
@@ -135,7 +192,7 @@
       : (fn) => setTimeout(fn, 16);
     pendingRaf = sched(() => {
       pendingRaf = null;
-      if (!lastIsAdmin) applyViewGuards(false);
+      if (!lastIsAdmin) applyPendingGuards();
     });
   }
 
@@ -143,8 +200,28 @@
     if (observer || typeof MutationObserver !== 'function' || typeof document === 'undefined' || !document.body) {
       return;
     }
-    observer = new MutationObserver(() => {
-      if (!lastIsAdmin) scheduleReapply();
+    observer = new MutationObserver((mutations) => {
+      if (lastIsAdmin) return;
+      if (!Array.isArray(mutations) || mutations.length === 0) {
+        forceFullReapply = true;
+        scheduleReapply();
+        return;
+      }
+      let sawAdded = false;
+      for (let i = 0; i < mutations.length; i += 1) {
+        const rec = mutations[i];
+        if (rec?.target && isInsideIgnoredContainer(rec.target)) continue;
+        const added = rec?.addedNodes;
+        if (!added || !added.length) continue;
+        for (let j = 0; j < added.length; j += 1) {
+          const node = added[j];
+          if (node && (node.nodeType === 1 || node.querySelectorAll)) {
+            pendingRoots.add(node);
+            sawAdded = true;
+          }
+        }
+      }
+      if (sawAdded) scheduleReapply();
     });
     observer.observe(document.body, { childList: true, subtree: true });
   }

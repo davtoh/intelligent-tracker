@@ -1,5 +1,6 @@
 """Bidirectional virtual tripwires and crossing detection events."""
 
+from collections import deque
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -63,7 +64,7 @@ class Tripwire:
         self.total_in = 0
         self.total_out = 0
         self.last_crossed_time: Optional[float] = None
-        self.event_history: List[TripwireEvent] = []
+        self.event_history: deque[TripwireEvent] = deque(maxlen=500)
 
         # Vector representation for direction determination
         self.dx = self.pt2[0] - self.pt1[0]

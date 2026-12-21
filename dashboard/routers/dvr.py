@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from dashboard.dependencies import get_camera_pool
 from dashboard.services.cached_replay_provider import reset_bundle_loop_state
+from dashboard.services.camera_pool_queries import snapshot_pool_streams
 from dashboard.services.dvr_service import DvrService, get_dvr_service
 from dashboard.services.recording_dvr_bridge import stop_or_finalize_dvr_session
 
@@ -28,24 +29,30 @@ def _resolve_dvr_service(request: Request) -> DvrService:
 
 
 def _resolve_camera_stream(camera_id: str, pool: Any) -> Any:
-    if pool is None:
+    if pool is None or not camera_id:
         return None
+    if camera_id in ("default", "primary"):
+        cfgs = getattr(pool, "camera_configs", None)
+        if not isinstance(cfgs, dict) or camera_id not in cfgs:
+            return None
+    streams = snapshot_pool_streams(pool)
+    if camera_id in streams:
+        return streams[camera_id]
     if hasattr(pool, "get_stream"):
         return pool.get_stream(camera_id)
-    streams = getattr(pool, "streams", None)
-    return streams.get(camera_id) if isinstance(streams, dict) else None
+    return None
 
 
 @router.get("/api/dvr/sessions")
 async def list_dvr_sessions(svc: DvrService = Depends(_resolve_dvr_service), active_only: bool = Query(False)):
     """List active and recent rolling CMAF/fMP4 DVR sessions."""
-    return {"sessions": svc.list_sessions(active_only=active_only)}
+    return {"sessions": await asyncio.to_thread(svc.list_sessions, active_only=active_only)}
 
 
 @router.get("/api/dvr/{dvr_id}/manifest")
 async def get_dvr_manifest(dvr_id: str, svc: DvrService = Depends(_resolve_dvr_service)):
     """Return live window metadata and CMAF playlist URL for a DVR session."""
-    manifest = svc.get_manifest(dvr_id)
+    manifest = await asyncio.to_thread(svc.get_manifest, dvr_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail=f"DVR session '{dvr_id}' not found")
     return manifest
@@ -55,7 +62,7 @@ async def get_dvr_manifest(dvr_id: str, svc: DvrService = Depends(_resolve_dvr_s
 async def serve_dvr_hls_asset(dvr_id: str, asset: str, svc: DvrService = Depends(_resolve_dvr_service)):
     """Serve CMAF/fMP4 HLS playlist, init segment, or media segment with strict path validation."""
     try:
-        resolved = svc.resolve_asset(dvr_id, asset)
+        resolved = await asyncio.to_thread(svc.resolve_asset, dvr_id, asset)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if resolved is None:
@@ -95,7 +102,7 @@ async def seek_camera_stream(camera_id: str, payload: CameraSeekRequest, pool=De
     if not vs.request_seek(payload.offset_sec):
         raise HTTPException(status_code=400, detail=f"Seek rejected for camera '{camera_id}'")
     bundle = getattr(sm, "_pipeline_bundle", None) or sm
-    reset_bundle_loop_state(bundle, time.time(), reset_tracker=True)
+    await asyncio.to_thread(reset_bundle_loop_state, bundle, time.time(), reset_tracker=True)
     dur = getattr(vs, "duration_s", None)
     clamped = min(payload.offset_sec, dur) if (dur is not None and dur > 0.0) else payload.offset_sec
     return {

@@ -47,6 +47,12 @@
     set('admin-stat-subject', s.subject || 'anonymous');
     set('admin-stat-mode', s.auth_mode || 'enforce');
     set('admin-stat-method', s.auth_method || 'anonymous');
+    const resumeBtn = el('btn-admin-resume-superuser');
+    if (resumeBtn) {
+      const canResume = String(s.auth_mode || '').toLowerCase() === 'superuser'
+        && String(s.auth_method || '').toLowerCase() === 'view_stepdown';
+      resumeBtn.hidden = !canResume;
+    }
   }
 
   function populateConfigForm(cfg) {
@@ -249,49 +255,51 @@
     if (modal) modal.style.display = 'none';
   }
 
+  function bindAuthActions() {
+    el('btn-admin-login')?.addEventListener('click', async () => {
+      const u = el('admin-login-username')?.value || 'admin';
+      const p = el('admin-login-password')?.value || '';
+      try {
+        await global.AuthSession.login(p, u);
+        if (el('admin-login-password')) el('admin-login-password').value = '';
+        await loadConfig();
+        showFeedback('Signed in as ADMIN.');
+      } catch (err) {
+        showFeedback(err.message || 'Invalid credentials', true);
+      }
+    });
+    el('btn-admin-logout')?.addEventListener('click', async () => {
+      const ok = await global.AuthSession.logout();
+      const status = global.AuthSession.getStatus();
+      renderAuthStatus(status);
+      if (status && status.is_admin) showFeedback('Session remains ADMIN (server auth status).', true);
+      else if (ok === false) showFeedback('Sign out request failed.', true);
+      else showFeedback('Signed out to VIEW role.');
+    });
+    el('btn-admin-resume-superuser')?.addEventListener('click', async () => {
+      try {
+        await global.AuthSession.resumeSuperuser();
+        await loadConfig();
+        showFeedback('Resumed Superuser (ADMIN) session.');
+      } catch (err) {
+        showFeedback(err.message || 'Unable to resume superuser session', true);
+      }
+    });
+  }
+
   function bindEvents() {
     const modal = el('modal-admin-config');
-    const openBtn = el('btn-admin-config');
-    const drawerBtn = el('drawer-btn-admin');
-    if (openBtn) openBtn.addEventListener('click', openModal);
-    if (drawerBtn) drawerBtn.addEventListener('click', openModal);
-    const closeBtn = el('btn-close-admin-modal');
-    const doneBtn = el('btn-admin-modal-done');
-    if (closeBtn) closeBtn.addEventListener('click', closeModal);
-    if (doneBtn) doneBtn.addEventListener('click', closeModal);
+    el('btn-admin-config')?.addEventListener('click', openModal);
+    el('drawer-btn-admin')?.addEventListener('click', openModal);
+    el('btn-close-admin-modal')?.addEventListener('click', closeModal);
+    el('btn-admin-modal-done')?.addEventListener('click', closeModal);
     if (modal) {
       modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
       modal.querySelectorAll('.admin-pane-tab').forEach((btn) => {
         btn.addEventListener('click', () => switchPane(btn.getAttribute('data-admin-pane')));
       });
     }
-    const loginBtn = el('btn-admin-login');
-    if (loginBtn) {
-      loginBtn.addEventListener('click', async () => {
-        const u = el('admin-login-username')?.value || 'admin';
-        const p = el('admin-login-password')?.value || '';
-        try {
-          await global.AuthSession.login(p, u);
-          if (el('admin-login-password')) el('admin-login-password').value = '';
-          await loadConfig();
-          showFeedback('Signed in as ADMIN.');
-        } catch (err) {
-          showFeedback(err.message || 'Invalid credentials', true);
-        }
-      });
-    }
-    const logoutBtn = el('btn-admin-logout');
-    if (logoutBtn) {
-      logoutBtn.addEventListener('click', async () => {
-        const status = await global.AuthSession.logout();
-        renderAuthStatus(status);
-        if (status && status.is_admin) {
-          showFeedback('Session remains ADMIN (server auth status).', true);
-        } else {
-          showFeedback('Signed out to VIEW role.');
-        }
-      });
-    }
+    bindAuthActions();
     el('btn-admin-save-config')?.addEventListener('click', () => saveConfig());
     el('btn-admin-save-dvr')?.addEventListener('click', () => saveConfig());
     el('btn-admin-apply-profile')?.addEventListener('click', () => applyProfile());

@@ -43,8 +43,11 @@ def compute_transcode_root(filename: str) -> str:
     base = safe_video_basename(filename)
     if base.lower().startswith("video:"):
         base = base[6:]
+    if base in ("", ".", ".."):
+        return ""
     stem = os.path.splitext(base)[0]
-    return _H264_SUFFIX_RE.sub("", stem).strip()
+    root = _H264_SUFFIX_RE.sub("", stem).strip()
+    return "" if root in ("", ".", "..") else root
 
 
 def canonical_video_base_name(filename: str) -> str:

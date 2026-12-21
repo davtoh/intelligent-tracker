@@ -17,7 +17,7 @@ from dashboard.services.cached_replay_provider import CachedReplayProvider
 from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.services.recording_transcode_helper import get_active_recording_provenance
 from dashboard.services.multiview.thumbnail_cache import maybe_update_manager_thumbnail
-from dashboard.services.stream_worker_io import AsyncThumbnailDispatcher, resolve_raw_frame_ref
+from dashboard.services.stream_worker_io import AsyncThumbnailDispatcher, bind_stage_profiler, record_worker_timings, resolve_raw_frame_ref
 from dashboard.services.stream_telemetry import (
     _build_tripwires_data, _build_zones_data, _extract_recent_alerts,
     _extract_track_telemetry, _resolve_detector_telemetry, build_stream_telemetry,
@@ -87,6 +87,7 @@ class StreamWorker:
         bundle.gallery_matcher = getattr(self.manager, "gallery_matcher", bundle.gallery_matcher)
         bundle.event_bus = getattr(self.manager, "event_bus", bundle.event_bus)
         bundle.world_bridge = getattr(self.manager, "world_bridge", bundle.world_bridge)
+        bind_stage_profiler(self.manager, self._processor)
         return self._processor
 
     def _should_run_vision_step(self, is_recording: bool) -> bool:
@@ -165,32 +166,27 @@ class StreamWorker:
             self.manager._latest_raw_frame = raw_ref
             raw_missing = getattr(self.manager, "_latest_raw_jpeg", None) is None
             ann_missing = getattr(self.manager, "_latest_jpeg", None) is None
-        if is_capture_only or has_raw or raw_missing:
-            self._encode_raw_frame(step_res.frame)
+        t_enc = time.perf_counter()
+        if is_capture_only or has_raw or raw_missing: self._encode_raw_frame(step_res.frame)
         rec_needs_ann = bool(is_rec and getattr(recorder, "needs_annotated_frames", True))
         annotated = None
         if is_capture_only or (not has_ann and not rec_needs_ann):
             with self.manager._lock:
-                if getattr(self.manager, "_latest_raw_jpeg", None) is not None:
-                    self.manager._latest_jpeg = self.manager._latest_raw_jpeg
+                if getattr(self.manager, "_latest_raw_jpeg", None) is not None: self.manager._latest_jpeg = self.manager._latest_raw_jpeg
         elif has_ann or rec_needs_ann or ann_missing:
             annotated = self._encode_annotated_frame(step_res.frame, step_res.tracks, step_res.fps)
+        enc_ms = (time.perf_counter() - t_enc) * 1000.0
         if is_rec and recorder is not None:
-            recorder.write_frame(
-                step_res.frame, annotated, step_res=step_res,
-                zones=_build_zones_data(self.manager.analytics), tripwires=_build_tripwires_data(self.manager.analytics),
-            )
-        thumb_src = annotated if annotated is not None else step_res.frame
-        self._thumb_dispatcher.submit(thumb_src, step_res.frame_count, step_res.timestamp, mono_s=time.monotonic())
+            recorder.write_frame(step_res.frame, annotated, step_res=step_res, zones=_build_zones_data(self.manager.analytics), tripwires=_build_tripwires_data(self.manager.analytics))
+        self._thumb_dispatcher.submit(annotated if annotated is not None else step_res.frame, step_res.frame_count, step_res.timestamp, mono_s=time.monotonic())
         vs = getattr(self.manager, "video_source", None)
         vs_fps = float(getattr(vs, "measured_fps", getattr(vs, "_measured_fps", 0.0)) or 0.0)
-        tel_fps = vs_fps if vs_fps > 0 else (step_res.fps or 0.0)
-        telemetry = self._build_telemetry(step_res.tracks, step_res.timestamp, tel_fps, step_res.frame.shape, step_res.frame_count, step_res=step_res)
-        with self.manager._lock:
-            self.manager._latest_telemetry = telemetry
+        t_tel = time.perf_counter()
+        telemetry = self._build_telemetry(step_res.tracks, step_res.timestamp, vs_fps if vs_fps > 0 else (step_res.fps or 0.0), step_res.frame.shape, step_res.frame_count, step_res=step_res)
+        with self.manager._lock: self.manager._latest_telemetry = telemetry
         self.manager._broadcast_telemetry(telemetry)
-        if callable(notify := getattr(self.manager, "notify_frame_ready", None)):
-            notify()
+        record_worker_timings(getattr(self.manager, "_stage_profiler", None), enc_ms, (time.perf_counter() - t_tel) * 1000.0)
+        if callable(notify := getattr(self.manager, "notify_frame_ready", None)): notify()
 
     def _handle_hibernation(self, vs: Any, frame_count: int) -> bool:
         """Pause video capture if zero viewers are connected or mode requires hibernation."""

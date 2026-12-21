@@ -165,6 +165,7 @@ async def _check_slow_client_skip(failures: list[str]) -> dict[str, Any]:
         _limits=SimpleNamespace(send_timeout_s=0.03),
         _slow_skips=0,
         _last_sent_seq={},
+        _active={"cam_01": (None, 640)},
     )
     await _send_frame_without_cancel(session, "cam_01", 1, b"frame1")
     if session._slow_skips != 1 or not cancelled or session._send_lock.locked():

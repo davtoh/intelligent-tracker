@@ -13,6 +13,7 @@
   const lastTelemetryByTile = new WeakMap();
   const lastSeqByTile = new WeakMap();
   const tileResizeObservers = new WeakMap();
+  const tileDimsCache = new WeakMap();
 
   function escapeHtml(str) {
     if (!str) return '';
@@ -69,8 +70,23 @@
     return tiles.find((t) => t.getAttribute?.('data-id') === camId) || null;
   }
 
+  function disconnectTileObserver(tile) {
+    const ro = tile && tileResizeObservers.get(tile);
+    if (ro) {
+      ro.disconnect?.();
+      tileResizeObservers.delete(tile);
+    }
+    tileDimsCache.delete(tile);
+  }
+
+  function disconnectAllObservers(gridContainer) {
+    const tiles = gridContainer?.querySelectorAll?.('.camera-grid-tile') || [];
+    for (let i = 0; i < tiles.length; i += 1) disconnectTileObserver(tiles[i]);
+  }
+
   function clearTileOverlay(tile) {
     lastTelemetryByTile.delete(tile);
+    tileDimsCache.delete(tile);
     const canvas = tile?.querySelector?.('canvas.tile-overlay-canvas');
     if (!canvas) return;
     if (canvas.style) { canvas.style.width = ''; canvas.style.height = ''; }
@@ -81,7 +97,10 @@
   function ensureTileResizeObserver(tile) {
     if (!tile || tileResizeObservers.has(tile) || typeof window.ResizeObserver !== 'function') return;
     const container = tile.querySelector?.('.tile-video-container') || tile;
-    const ro = new window.ResizeObserver(() => {
+    const ro = new window.ResizeObserver((entries) => {
+      const cr = entries?.[0]?.contentRect;
+      if (cr && cr.width > 0 && cr.height > 0) tileDimsCache.set(tile, { width: cr.width, height: cr.height });
+      else tileDimsCache.delete(tile);
       const prev = lastTelemetryByTile.get(tile);
       if (prev) renderTileTracks(tile, prev);
     });
@@ -95,9 +114,16 @@
     const ctx = canvas.getContext?.('2d');
     if (!ctx) return;
     const container = tile?.querySelector?.('.tile-video-container') || canvas.parentElement || canvas;
-    const rect = container.getBoundingClientRect?.() || canvas.getBoundingClientRect?.() || { left: 0, top: 0, width: container.clientWidth || 320, height: container.clientHeight || 180 };
-    const cssW = rect.width > 0 ? rect.width : (container.clientWidth || canvas.clientWidth || 320);
-    const cssH = rect.height > 0 ? rect.height : (container.clientHeight || canvas.clientHeight || 180);
+    let dims = tileDimsCache.get(tile);
+    if (!dims) {
+      const rect = container.getBoundingClientRect?.() || canvas.getBoundingClientRect?.() || { width: container.clientWidth || 320, height: container.clientHeight || 180 };
+      const w = rect.width > 0 ? rect.width : (container.clientWidth || canvas.clientWidth || 320);
+      const h = rect.height > 0 ? rect.height : (container.clientHeight || canvas.clientHeight || 180);
+      dims = { width: w, height: h };
+      if (rect.width > 0 && rect.height > 0) tileDimsCache.set(tile, dims);
+    }
+    const cssW = dims.width;
+    const cssH = dims.height;
     const res = Array.isArray(msg.source_resolution) && msg.source_resolution.length >= 2 ? msg.source_resolution : [640, 480];
     window.UnifiedCanvasOverlay.syncCanvasDpr(canvas, ctx, cssW, cssH, undefined, { responsive: true });
     ensureTileResizeObserver(tile);
@@ -116,15 +142,23 @@
     if (!btn) return;
     const isArmed = Boolean(armed);
     const isActive = (aiActive !== undefined && aiActive !== null) ? Boolean(aiActive) : isArmed;
+    const armedStr = isArmed ? 'true' : 'false';
+    const activeStr = isActive ? 'true' : 'false';
+    const tierStr = tier ? String(tier) : '';
+    const nextLabel = isActive ? '🛡 AI ON' : '🛡 AI OFF';
+    const isViewLocked = btn.dataset?.rbacViewLocked === '1' || window.AuthSession?.isAdmin?.() === false;
+    const nextTitle = `Background AI ${isArmed ? 'Armed' : 'Disarmed'} (${tierStr || 'P2'} • ${isActive ? 'active' : 'standby'})`;
+    if (btn.dataset && btn.dataset.armed === armedStr && btn.dataset.aiActive === activeStr && (btn.dataset.tier || '') === tierStr && btn.textContent === nextLabel && (isViewLocked || btn.title === nextTitle)) {
+      return;
+    }
     if (btn.dataset) {
-      btn.dataset.armed = isArmed ? 'true' : 'false';
-      btn.dataset.aiActive = isActive ? 'true' : 'false';
-      if (tier) btn.dataset.tier = String(tier);
+      btn.dataset.armed = armedStr;
+      btn.dataset.aiActive = activeStr;
+      if (tierStr) btn.dataset.tier = tierStr;
     }
     btn.classList?.toggle?.('active', isActive);
-    btn.textContent = isActive ? '🛡 AI ON' : '🛡 AI OFF';
-    const stateLabel = isActive ? 'active' : 'standby';
-    btn.title = `Background AI ${isArmed ? 'Armed' : 'Disarmed'} (${tier || 'P2'} • ${stateLabel})`;
+    if (btn.textContent !== nextLabel) btn.textContent = nextLabel;
+    if (!isViewLocked && btn.title !== nextTitle) btn.title = nextTitle;
   }
 
   function handleTelemetry(msg, gridContainer) {
@@ -136,7 +170,7 @@
       return;
     }
     const badge = tile.querySelector?.('.tile-status-badge');
-    if (badge) {
+    if (badge && badge.textContent !== 'ONLINE') {
       badge.className = 'tile-status-badge online';
       badge.textContent = 'ONLINE';
     }
@@ -145,10 +179,12 @@
     }
     if (msg.seq != null) lastSeqByTile.set(tile, msg.seq);
     const fpsEl = tile.querySelector?.('.tile-fps');
-    if (fpsEl) fpsEl.textContent = `${Number(msg.fps || 0).toFixed(1)} FPS`;
+    const fpsTxt = `${Number(msg.fps || 0).toFixed(1)} FPS`;
+    if (fpsEl && fpsEl.textContent !== fpsTxt) fpsEl.textContent = fpsTxt;
     const tracks = Array.isArray(msg.tracks) ? msg.tracks : [];
     const tracksEl = tile.querySelector?.('.tile-tracks');
-    if (tracksEl) tracksEl.textContent = `${tracks.length} tracks`;
+    const tracksTxt = `${tracks.length} tracks`;
+    if (tracksEl && tracksEl.textContent !== tracksTxt) tracksEl.textContent = tracksTxt;
     const armed = msg.armed ?? msg.is_armed ?? false;
     applyArmedButtonUi(tile.querySelector?.('.btn-tile-arm'), armed, msg.priority_tier, msg.ai_active);
     renderTileTracks(tile, msg);
@@ -177,7 +213,7 @@
   }
 
   async function refreshPoolAlerts() {
-    if (alertsPollInFlight) return;
+    if (alertsPollInFlight || (typeof document !== 'undefined' && document.hidden)) return;
     alertsPollInFlight = true;
     try {
       const res = await fetch('/events?limit=10');
@@ -228,6 +264,8 @@
     handleTelemetry,
     renderTileTracks,
     clearTileOverlay,
+    disconnectTileObserver,
+    disconnectAllObservers,
     applyArmedButtonUi,
     syncTileMeta,
     toggleCameraArmed,

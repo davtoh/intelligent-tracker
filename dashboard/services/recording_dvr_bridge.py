@@ -95,10 +95,11 @@ def is_stream_dvr_owner(stream: Any, dvr_id: str) -> bool:
     if isinstance(status, dict) and status.get("dvr_id"):
         return str(status.get("dvr_id")) == str(dvr_id)
     ctrl = getattr(stream, "_recording_controller", None)
-    meta = getattr(ctrl, "_recording_meta", None) if ctrl is not None else None
-    if isinstance(meta, dict) and meta.get("dvr_id"):
-        return str(meta.get("dvr_id")) == str(dvr_id)
-    return True
+    meta = getattr(ctrl, "_active_meta", None) if ctrl is not None else None
+    if isinstance(meta, dict):
+        meta_dvr_id = meta.get("dvr_id")
+        return bool(meta_dvr_id) and str(meta_dvr_id) == str(dvr_id)
+    return False
 
 
 def stop_or_finalize_dvr_session(dvr_id: str, dvr_svc: Any, pool: Any = None) -> dict[str, Any]:

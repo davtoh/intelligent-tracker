@@ -77,7 +77,7 @@
     activeBridgeFilename = filename || null;
     applyScrubberBaseEpoch(options.startedAt ?? options.recordedAt ?? (filename ? (recordedAtByFile.get(filename) ?? null) : null));
     updateLoadedTitle(filename);
-    if (context.btnAddAsCamera) context.btnAddAsCamera.disabled = false;
+    if (context.btnAddAsCamera && window.AuthSession?.isAdmin?.() !== false && context.btnAddAsCamera.dataset?.rbacViewLocked !== '1' && !options.isRecording && !window.DvrLibraryBridge?.isActiveRecordingFile?.(filename)) context.btnAddAsCamera.disabled = false;
     window.VideoJobClient?.setCurrentViewedFilename(filename);
     window.VideoBatch?.setCurrentBatchFilename(filename);
     if (isVideosTabActive()) {

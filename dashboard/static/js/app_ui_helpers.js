@@ -124,10 +124,9 @@
     const text = String(label || '');
     const store = el.dataset || el;
     const prevLabel = store.lastStatusLabel;
-    const prevTrunc = store.lastStatusTruncated;
+    if (prevLabel === text) return;
+    el.textContent = text;
     const isVisuallyClipped = () => Number(el.scrollWidth || 0) > Number(el.clientWidth || 0) + 1;
-    if (prevLabel === text && (prevTrunc === '1' || !isVisuallyClipped())) return;
-    if (prevLabel !== text) el.textContent = text;
     const shouldTruncate = Boolean(window.TextTruncationManager) && (text.length > maxLength || isVisuallyClipped());
     if (shouldTruncate) {
       window.TextTruncationManager.apply(el, {

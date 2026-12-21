@@ -140,7 +140,7 @@ async def cancel_video_job(job_id: str, request: Request):
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
     _require_job_access(job, auth, "cancel")
-    job_mgr.cancel_job(job_id, wait_timeout=2.0)
+    await asyncio.to_thread(job_mgr.cancel_job, job_id, wait_timeout=2.0)
     return {"status": "cancelling", "job_id": job_id}
 
 
@@ -191,8 +191,7 @@ async def analyze_video(
 async def get_video_reports(filename: str):
     """Retrieve historical stacked analytics reports for a recorded video file."""
     safe_name = os.path.basename(filename)
-    runs = list_report_runs(safe_name)
-    return runs
+    return await asyncio.to_thread(list_report_runs, safe_name)
 
 
 @router.delete("/api/videos/{filename}/reports/{run_id}")
@@ -200,7 +199,7 @@ async def delete_video_report_run(filename: str, run_id: str):
     """Delete a single historical report run and its detections stream across recording aliases."""
     safe_name = os.path.basename(filename)
     safe_run_id = os.path.basename(run_id)
-    if not delete_report_run(safe_name, safe_run_id):
+    if not await asyncio.to_thread(delete_report_run, safe_name, safe_run_id):
         raise HTTPException(status_code=404, detail=f"Report run '{safe_run_id}' not found for '{safe_name}'")
     return {"status": "success", "filename": safe_name, "deleted_run_id": safe_run_id}
 
@@ -209,7 +208,7 @@ async def delete_video_report_run(filename: str, run_id: str):
 async def clear_video_report_runs(filename: str):
     """Delete all historical report runs and detections streams across recording aliases."""
     safe_name = os.path.basename(filename)
-    cleared_count = clear_report_runs(safe_name)
+    cleared_count = await asyncio.to_thread(clear_report_runs, safe_name)
     return {"status": "success", "filename": safe_name, "cleared_count": cleared_count}
 
 
@@ -234,7 +233,7 @@ async def stream_video_job_detections(
 async def get_video_run_detections(filename: str, run_id: str):
     """Retrieve time-indexed frame detections stream for scrubber playback overlay."""
     safe_name = os.path.basename(filename)
-    stream = get_detection_stream(safe_name, run_id)
+    stream = await asyncio.to_thread(get_detection_stream, safe_name, run_id)
     if stream is None:
         raise HTTPException(status_code=404, detail=f"No detections found for '{safe_name}' run '{run_id}'")
     return stream
@@ -244,7 +243,7 @@ async def get_video_run_detections(filename: str, run_id: str):
 async def get_latest_video_detections(filename: str):
     """Retrieve latest time-indexed frame detections stream for scrubber playback overlay."""
     safe_name = os.path.basename(filename)
-    stream = get_detection_stream(safe_name, None)
+    stream = await asyncio.to_thread(get_detection_stream, safe_name, None)
     if stream is None:
         raise HTTPException(status_code=404, detail=f"No detections found for video '{safe_name}'")
     return stream
@@ -255,7 +254,7 @@ async def export_video_report_run(filename: str, run_id: str):
     """Export a portable JSON bundle (run envelope + frame detections) for download."""
     safe_name = os.path.basename(filename)
     safe_run_id = os.path.basename(run_id)
-    bundle = export_report_run_bundle(safe_name, safe_run_id)
+    bundle = await asyncio.to_thread(export_report_run_bundle, safe_name, safe_run_id)
     if bundle is None:
         raise HTTPException(
             status_code=404,

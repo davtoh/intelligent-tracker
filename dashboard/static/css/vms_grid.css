@@ -9,9 +9,20 @@
   color: var(--cyan);
 }
 
-.header-action-btn:hover {
+.header-action-btn:not(:disabled):hover {
   background: rgba(6, 182, 212, 0.15);
   border-color: var(--cyan);
+}
+
+.header-action-btn.btn-primary {
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.header-action-btn.btn-primary:not(:disabled):hover {
+  background: linear-gradient(135deg, #0891b2, #2563eb);
+  color: #ffffff;
+  border-color: transparent;
 }
 
 /* Camera Selector Dropdown */

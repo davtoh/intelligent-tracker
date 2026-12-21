@@ -12,6 +12,7 @@ from dashboard.services.video_hud_timeline import (
 
 _MAX_TRAIL_POINTS = 30
 _MAX_ALERTS = 500
+MAX_RECORDED_FRAMES = 3600
 
 
 def create_live_stats(
@@ -197,6 +198,7 @@ def capture_step_snapshot(
     step_res: Any, written_frame: np.ndarray, active_meta: dict[str, Any] | None,
     recorded_frames: list[dict[str, Any]], live_stats: dict[str, Any], *,
     zones: list[dict[str, Any]] | None = None, tripwires: list[dict[str, Any]] | None = None,
+    cfr_frames_written: int | None = None, max_recorded_frames: int = MAX_RECORDED_FRAMES,
 ) -> None:
     """Buffer CFR-aligned tracks, zones, tripwires, and occurrence tallies for Video Studio."""
     ts = float(getattr(step_res, "timestamp", 0.0) or 0.0)
@@ -204,7 +206,8 @@ def capture_step_snapshot(
         live_stats["start_ts"] = ts
     fps = float((active_meta or {}).get("fps") or 20.0)
     frame_idx = int(live_stats.get("frames_processed", 0))
-    rel_time = round(frame_idx / max(1.0, fps), 3)
+    cfr_idx = max(0, int(cfr_frames_written) - 1) if (cfr_frames_written is not None and int(cfr_frames_written) > 0) else frame_idx
+    rel_time = round(cfr_idx / max(1.0, fps), 3)
     out_h, out_w = written_frame.shape[:2]
     frame_obj = getattr(step_res, "frame", None)
     src_h, src_w = (frame_obj.shape[:2] if frame_obj is not None and hasattr(frame_obj, "shape") else (out_h, out_w))
@@ -223,12 +226,12 @@ def capture_step_snapshot(
     sample_hud_timeline_tick(live_stats.get("_hud_timeline_state"), rel_time)
     if active_tracks or live_stats.get("had_tracks"):
         live_stats["had_tracks"] = bool(active_tracks)
-        entry: dict[str, Any] = {"time": rel_time, "frame": frame_idx, "source_resolution": [int(out_w), int(out_h)], "tracks": active_tracks}
-        if zones:
-            entry["zones"] = [dict(z) for z in zones]
-        if tripwires:
-            entry["tripwires"] = [dict(tw) for tw in tripwires]
+        entry: dict[str, Any] = {"time": rel_time, "frame": cfr_idx, "source_resolution": [int(out_w), int(out_h)], "tracks": active_tracks}
+        if zones: entry["zones"] = [dict(z) for z in zones]
+        if tripwires: entry["tripwires"] = [dict(tw) for tw in tripwires]
         recorded_frames.append(entry)
+        cap = max(1, int(max_recorded_frames))
+        if len(recorded_frames) > cap: del recorded_frames[:-cap]
 
 
 def build_live_capture_report(

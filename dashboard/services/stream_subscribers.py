@@ -21,7 +21,9 @@ def _prune_expired_and_count(registry: "StreamSubscriberRegistry") -> int:
     expired = [sid for sid, last_seen in registry._subscribers.items() if (now - last_seen) > registry.lease_ttl]
     for sid in expired:
         registry._subscribers.pop(sid, None)
-        registry._subscriber_modes.pop(sid, None)
+        mode = registry._subscriber_modes.pop(sid, None)
+        if mode is not None and len(registry._expired_modes) < 256:
+            registry._expired_modes[sid] = mode
     return len(registry._subscribers) + len(registry._ws_subscribers)
 
 
@@ -38,7 +40,8 @@ class StreamSubscriberRegistry:
         lease_ttl: float = 3.0,
     ) -> None:
         self._subscribers: Dict[str, float] = {}
-        self._subscriber_modes: Dict[str, bool] = {}
+        self._subscriber_modes: Dict[str, Any] = {}
+        self._expired_modes: Dict[str, Any] = {}
         self._ws_subscribers: List[Any] = []
         self._lock = threading.Lock()
         self._is_hibernating: bool = False
@@ -57,13 +60,16 @@ class StreamSubscriberRegistry:
         with self._lock:
             self._is_hibernating = bool(val)
 
-    def add_subscriber(self, sub_id: Optional[str] = None, annotated: bool = True) -> str:
-        """Register an active client subscriber (MJPEG stream or WebSocket) with a leased token."""
+    def add_subscriber(
+        self, sub_id: Optional[str] = None, annotated: bool = True, *, thumbnail_only: bool = False,
+    ) -> str:
+        """Register an active client subscriber (MJPEG, WS, or thumbnail-only lease)."""
         token = str(sub_id) if sub_id else uuid.uuid4().hex
         now = time.time()
         with self._lock:
             self._subscribers[token] = now
-            self._subscriber_modes[token] = bool(annotated)
+            self._subscriber_modes[token] = "thumbnail" if thumbnail_only else bool(annotated)
+            self._expired_modes.pop(token, None)
 
         if self.resume_callback is not None:
             try:
@@ -73,10 +79,20 @@ class StreamSubscriberRegistry:
         return token
 
     def heartbeat_subscriber(self, sub_id: str) -> None:
-        """Update last-seen timestamp for an active leased subscriber."""
+        """Update last-seen timestamp, or re-register an expired active viewer lease."""
+        should_resume = False
         with self._lock:
             if sub_id in self._subscribers:
                 self._subscribers[sub_id] = time.time()
+            elif sub_id in self._expired_modes:
+                self._subscribers[sub_id] = time.time()
+                self._subscriber_modes[sub_id] = self._expired_modes.pop(sub_id)
+                should_resume = True
+        if should_resume and self.resume_callback is not None:
+            try:
+                self.resume_callback()
+            except Exception as e:
+                logger.debug("Heartbeat resume callback failed: %s", e)
 
     def remove_subscriber(self, sub_id: Optional[str] = None) -> int:
         """Unregister an active client subscriber by token or pop one."""
@@ -85,10 +101,12 @@ class StreamSubscriberRegistry:
                 key = str(sub_id)
                 self._subscribers.pop(key, None)
                 self._subscriber_modes.pop(key, None)
+                self._expired_modes.pop(key, None)
             elif self._subscribers:
                 key = next(iter(self._subscribers))
                 self._subscribers.pop(key, None)
                 self._subscriber_modes.pop(key, None)
+                self._expired_modes.pop(key, None)
             return _prune_expired_and_count(self)
 
     @property
@@ -102,14 +120,14 @@ class StreamSubscriberRegistry:
         """Return True when at least one non-expired raw MJPEG subscriber is active."""
         with self._lock:
             _prune_expired_and_count(self)
-            return any(not ann for ann in self._subscriber_modes.values())
+            return any(mode is False for mode in self._subscriber_modes.values())
 
     @property
     def has_annotated_subscribers(self) -> bool:
         """Return True when at least one non-expired annotated MJPEG subscriber is active."""
         with self._lock:
             _prune_expired_and_count(self)
-            return any(ann for ann in self._subscriber_modes.values())
+            return any(mode is True for mode in self._subscriber_modes.values())
 
     def register_ws_subscriber(self, sub: Any) -> None:
         """Register an active WebSocket subscriber queue."""
@@ -152,9 +170,13 @@ class StreamSubscriberRegistry:
 class StreamSubscriberMixin:
     """Mixin delegating subscriber lifecycle and telemetry distribution to _subscriber_registry."""
 
-    def add_subscriber(self, sub_id: Optional[str] = None, annotated: bool = True) -> str:
+    def add_subscriber(
+        self, sub_id: Optional[str] = None, annotated: bool = True, *, thumbnail_only: bool = False,
+    ) -> str:
         """Register an active client subscriber with a leased token."""
-        return self._subscriber_registry.add_subscriber(sub_id, annotated=annotated)
+        return self._subscriber_registry.add_subscriber(
+            sub_id, annotated=annotated, thumbnail_only=thumbnail_only,
+        )
 
     def heartbeat_subscriber(self, sub_id: str) -> None:
         """Update last-seen timestamp for an active leased subscriber."""

@@ -225,8 +225,9 @@
       return;
     }
     if (studioImg.dataset) studioImg.dataset.activeStreamSrc = cleanBase;
-    if (window.MediaEmptyState) window.MediaEmptyState.setSource(studioImg, `${cleanBase}?t=${Date.now()}`);
-    else studioImg.src = `${cleanBase}?t=${Date.now()}`;
+    const url = `${cleanBase}?annotated=false&t=${Date.now()}`;
+    if (window.MediaEmptyState) window.MediaEmptyState.setSource(studioImg, url);
+    else studioImg.src = url;
   }
 
   function attachHeatmapImage(heatmapImg) {

@@ -19,7 +19,7 @@
   let progressiveJobId = null;
   let progressiveNextIndex = 0;
   let isFetchingProgressive = false;
-  let eventsBound = false;
+  let eventsBound = false, stateRev = 0, viewportResizeObserver = null;
   const featureVisibility = {
     ...(window.UnifiedCanvasOverlay?.DEFAULT_VISIBILITY || {
       bboxes: true, track_ids: true, dwell_timers: true,
@@ -32,6 +32,7 @@
   function setFeatureVisibility(key, enabled) {
     if (!key || !(key in featureVisibility)) return;
     featureVisibility[key] = Boolean(enabled);
+    stateRev += 1;
     render();
   }
   function getFeatureVisibility() { return { ...featureVisibility }; }
@@ -102,7 +103,7 @@
       window.addEventListener('resize', () => render(true));
       window.addEventListener('video-job-event', handleVideoJobEvent);
       if (window.ResizeObserver && overlayCanvas?.parentElement) {
-        new ResizeObserver(() => render(true)).observe(overlayCanvas.parentElement);
+        (viewportResizeObserver = new ResizeObserver(() => render(true))).observe(overlayCanvas.parentElement);
       }
     }
   }
@@ -117,7 +118,7 @@
       sourceResolution: Array.isArray(layerState.sourceResolution) ? layerState.sourceResolution : null,
       isLive: Boolean(layerState.isLive),
     });
-    primaryRunId = key;
+    primaryRunId = key; stateRev += 1;
     render();
   }
 
@@ -127,7 +128,7 @@
       const keys = Array.from(activeLayers.keys());
       primaryRunId = keys.length > 0 ? keys[keys.length - 1] : null;
     }
-    render();
+    stateRev += 1; render();
   }
 
   function clearLayers(options = {}) {
@@ -138,7 +139,7 @@
     }
     const keys = Array.from(activeLayers.keys());
     primaryRunId = keys.length > 0 ? keys[keys.length - 1] : null;
-    render();
+    stateRev += 1; render();
   }
 
   function removeLiveLayers() {
@@ -209,7 +210,7 @@
       layer.frameDetections.push(...frameDetections);
       if (needsSort) layer.frameDetections.sort((a, b) => a.time - b.time);
     }
-    primaryRunId = liveKey;
+    primaryRunId = liveKey; stateRev += 1;
     render();
   }
 
@@ -250,8 +251,7 @@
     } else if (type === 'job-finished') {
       removeLayer(`live:${job.job_id}`);
       if (progressiveJobId === job.job_id) {
-        progressiveJobId = null;
-        progressiveNextIndex = 0;
+        progressiveJobId = null; progressiveNextIndex = 0;
       }
       if (job.status === 'completed' && !window.OverlayLayers && job.result?.run_id) {
         loadDetections(currentFilename, job.result.run_id);
@@ -278,7 +278,7 @@
     overlayCtx.scale(dpr, dpr);
   }
 
-  function render(force = false) {
+  function render(force = true) {
     const renderer = getRenderer();
     if (!renderer || !overlayCanvas || !overlayCtx || !videoPlayer) return;
     const viewport = overlayCanvas.parentElement;
@@ -287,14 +287,14 @@
     const vRect = videoPlayer.getBoundingClientRect();
     if (vpRect.width === 0 || vpRect.height === 0) return;
     const currentTime = videoPlayer.currentTime || 0;
-    const renderKey = `${activeLayers.size}|${currentTime}|${Math.round(vpRect.width)}x${Math.round(vpRect.height)}`;
-    if (!force && activeLayers.size === 0 && renderKey === lastRenderKey) return;
-    lastRenderKey = renderKey;
+    const renderKey = `${currentFilename || ''}|${activeLayers.size}|${stateRev}|${currentTime}|${videoPlayer.videoWidth || 0}x${videoPlayer.videoHeight || 0}|${Math.round(vpRect.width)}x${Math.round(vpRect.height)}`;
+    if (!force && renderKey === lastRenderKey) return;
     overlayCtx.save();
     syncViewportCanvas(vpRect);
     if (!videoPlayer.videoWidth || !videoPlayer.videoHeight || vRect.width === 0 || vRect.height === 0 || (activeLayers.size === 0 && !window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename))) {
       overlayCtx.restore(); return;
     }
+    lastRenderKey = renderKey;
     const { offsetX, offsetY, renderW, renderH } = renderer.computeVideoRenderBox(vRect, vpRect, videoPlayer.videoWidth, videoPlayer.videoHeight);
     const multiLayer = activeLayers.size > 1;
     for (const layer of activeLayers.values()) {
@@ -311,7 +311,7 @@
   function startLoop() {
     if (animFrameId) return;
     function loop() {
-      if (activeLayers.size > 0 || window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename) || lastRenderKey === '') render();
+      if (activeLayers.size > 0 || window.VideoHudOverlay?.hasRenderableScenario?.(currentFilename) || lastRenderKey === '') render(false);
       animFrameId = (videoPlayer && !videoPlayer.paused) ? requestAnimationFrame(loop) : null;
     }
     animFrameId = requestAnimationFrame(loop);

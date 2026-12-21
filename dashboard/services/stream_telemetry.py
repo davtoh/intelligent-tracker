@@ -191,6 +191,24 @@ def _build_media_and_dvr_telemetry(manager: Any) -> dict[str, Any]:
     }
 
 
+def _build_profiler_telemetry(manager: Any) -> dict[str, Any]:
+    """Extract optional StageProfiler fields without breaking legacy fps contracts."""
+    profiler = getattr(manager, "_stage_profiler", None)
+    if profiler is None:
+        worker = getattr(manager, "_worker", None)
+        proc = getattr(worker, "_processor", None) if worker is not None else None
+        profiler = getattr(proc, "profiler", None) if proc is not None else None
+    if profiler is None or not hasattr(profiler, "snapshot"):
+        return {}
+    snap = profiler.snapshot()
+    return {
+        "ai_fps": float(snap.get("ai_fps", 0.0) or 0.0),
+        "worker_fps": float(snap.get("worker_fps", 0.0) or 0.0),
+        "drop_rate_pct": float(snap.get("drop_rate_pct", 0.0) or 0.0),
+        "stage_ms": dict(snap.get("stage_ms") or {}),
+    }
+
+
 def build_stream_telemetry(
     manager: Any, tracks: dict[int, Any], curr_t: float,
     measured_fps: float, shape: tuple[int, ...], frame_count: int, *, step_res: Any = None,
@@ -224,4 +242,5 @@ def build_stream_telemetry(
         "replay_active": bool(getattr(step_res, "replay_active", False)),
         "armed": bool(getattr(manager, "is_armed", False)), "is_armed": bool(getattr(manager, "is_armed", False)),
         **_build_media_and_dvr_telemetry(manager),
+        **_build_profiler_telemetry(manager),
     }

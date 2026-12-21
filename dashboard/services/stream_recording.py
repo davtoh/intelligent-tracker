@@ -23,12 +23,9 @@ _VALID_EXTS = (".mp4", ".avi", ".mkv", ".mov")
 _STAT_CACHE_TTL_SEC = 0.5
 
 
-def _wall_now() -> float:
-    return time.time()
-
-
-def _stat_file_size(path: str) -> int | None:
-    return os.path.getsize(path) if os.path.exists(path) else None
+def _wall_now() -> float: return time.time()
+def _mono_now() -> float: return time.monotonic()
+def _stat_file_size(path: str) -> int | None: return os.path.getsize(path) if os.path.exists(path) else None
 
 
 def _resolve_default_videos_dir() -> str:
@@ -65,6 +62,17 @@ def _idle_status(camera_id: str) -> dict[str, Any]:
     }
 
 
+def _build_active_meta(camera_id: str, safe_name: str, out_path: str, dvr_id: str | None, fps: float, proc_mode: str | None, annotated: bool, record_layers: bool) -> dict[str, Any]:
+    return {
+        "recording_id": uuid.uuid4().hex[:12], "camera_id": camera_id,
+        "filename": safe_name, "output_path": out_path, "dvr_id": dvr_id,
+        "fps": float(fps), "annotated": False if proc_mode == "capture_only" else bool(annotated),
+        "record_layers": False if proc_mode == "capture_only" else bool(record_layers),
+        "status": "recording", "started_at": _wall_now(), "stopped_at": None,
+        "processing_mode": proc_mode, "deferred_job_id": None,
+    }
+
+
 def _enqueue_deferred_recording(svc: Any, meta: dict[str, Any], camera_id: str) -> str | None:
     """Enqueue deferred VideoIndexer job outside StreamRecordingController._lock."""
     if svc is None or not meta.get("filename") or not hasattr(svc, "enqueue_deferred_indexing"):
@@ -91,18 +99,16 @@ class StreamRecordingController:
     ) -> None:
         self.camera_id = camera_id
         self._explicit_output_dir = output_dir is not None
-        self.output_dir = output_dir or _resolve_default_videos_dir()
-        self._writer_factory = writer_factory or PipelineVideoWriter
+        self.output_dir, self._writer_factory = output_dir or _resolve_default_videos_dir(), writer_factory or PipelineVideoWriter
         self._db_getter, self._mode_service_getter = db_getter, mode_service_getter
         self._auto_transcode, self._job_mgr_getter = bool(auto_transcode), job_mgr_getter
-        self._lock = threading.RLock()
-        self._starting = False
+        self._lock, self._starting, self._stop_requested = threading.RLock(), False, False
         self._writer: PipelineVideoWriter | None = None
         self._active_meta: dict[str, Any] | None = None
         self._last_meta: dict[str, Any] | None = None
+        self._stat_cache: tuple[str, float, int | None] | None = None
         self._recorded_frames: list[dict[str, Any]] = []
         self._live_stats: dict[str, Any] = {}
-        self._stat_cache: tuple[str, float, int | None] | None = None
 
     def _current_processing_mode(self) -> tuple[Any, str | None]:
         """Return (ProcessingModeService | None, active mode string | None)."""
@@ -112,17 +118,16 @@ class StreamRecordingController:
 
     @property
     def is_recording(self) -> bool:
-        """Return True while a recording writer is active and open."""
-        with self._lock:
-            return self._writer is not None and self._writer.is_open
+        """Return True while a recording writer is active and open (proc.poll outside _lock)."""
+        with self._lock: writer = self._writer
+        return writer is not None and bool(writer.is_open)
 
     @property
     def needs_annotated_frames(self) -> bool:
         """Return True when active recording requires OpenCV-burned annotated frames."""
-        with self._lock:
-            if self._writer is None or not self._writer.is_open or self._active_meta is None:
-                return False
-            return self._active_meta.get("processing_mode") != "capture_only" and bool(self._active_meta.get("annotated", True))
+        with self._lock: writer, meta = self._writer, self._active_meta
+        if writer is None or meta is None or not writer.is_open: return False
+        return meta.get("processing_mode") != "capture_only" and bool(meta.get("annotated", True))
 
     def start(
         self, *, filename: str | None = None, fps: float = 20.0,
@@ -138,7 +143,7 @@ class StreamRecordingController:
             target_dir = output_dir if (output_dir and not self._explicit_output_dir) else self.output_dir
             safe_name = sanitize_recording_filename(self.camera_id, filename)
             out_path = os.path.join(target_dir, safe_name)
-            self._starting = True
+            self._starting, self._stop_requested = True, False
         try:
             os.makedirs(target_dir, exist_ok=True)
             writer, dvr_id = create_recording_writer(
@@ -147,23 +152,21 @@ class StreamRecordingController:
             )
         except Exception:
             with self._lock:
-                self._starting = False
+                self._starting, self._stop_requested = False, False
             raise
+        aborted = False
         with self._lock:
             self._starting = False
-            self._writer = writer
-            self._active_meta = {
-                "recording_id": uuid.uuid4().hex[:12], "camera_id": self.camera_id,
-                "filename": safe_name, "output_path": out_path, "dvr_id": dvr_id,
-                "fps": float(fps), "annotated": False if proc_mode == "capture_only" else bool(annotated),
-                "record_layers": False if proc_mode == "capture_only" else bool(record_layers),
-                "status": "recording", "started_at": _wall_now(), "stopped_at": None,
-                "processing_mode": proc_mode, "deferred_job_id": None,
-            }
-            self._recorded_frames = []
-            self._live_stats = create_live_stats(overlays_getter=getattr(self, "_overlays_getter", None))
-            self._stat_cache = None
-            return self.status()
+            if self._stop_requested:
+                self._stop_requested, aborted = False, True
+            else:
+                self._writer = writer
+                self._active_meta = _build_active_meta(self.camera_id, safe_name, out_path, dvr_id, fps, proc_mode, annotated, record_layers)
+                self._recorded_frames, self._live_stats, self._stat_cache = [], create_live_stats(overlays_getter=getattr(self, "_overlays_getter", None)), None
+        if not aborted: return self.status()
+        release_recording_writer(writer, {"dvr_id": dvr_id})
+        finalize_dvr_session({"dvr_id": dvr_id})
+        raise RuntimeError(f"Recording start aborted for camera '{self.camera_id}'")
 
     def write_frame(
         self, raw_frame: np.ndarray, annotated_frame: np.ndarray | None = None, step_res: Any = None,
@@ -183,7 +186,7 @@ class StreamRecordingController:
             if self._writer is not writer or self._active_meta is not active_meta:
                 return written
             if written and step_res is not None and not is_capture_only and active_meta.get("record_layers", True):
-                capture_step_snapshot(step_res, frame_to_write, active_meta, self._recorded_frames, self._live_stats, zones=zones, tripwires=tripwires)
+                capture_step_snapshot(step_res, frame_to_write, active_meta, self._recorded_frames, self._live_stats, zones=zones, tripwires=tripwires, cfr_frames_written=getattr(writer, "frames_written", None))
             should_finalize = (not writer.is_open) or bool(getattr(writer, "needs_finalize", False))
             finalized = self._finalize_locked(status="completed", curr_mode=curr_mode) if should_finalize else None
         if finalized is not None:
@@ -278,30 +281,30 @@ class StreamRecordingController:
         svc, curr_mode = self._current_processing_mode()
         with self._lock:
             if self._writer is None:
+                if self._starting: self._stop_requested = True
                 return None
             writer, meta, should_defer, recorded_frames, stats = self._finalize_locked(status="stopped", curr_mode=curr_mode)
         self._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=writer)
         return meta
 
     def status(self) -> dict[str, Any]:
-        """Return active, last completed, or idle recording status snapshot."""
-        now_m = time.monotonic()
+        """Return active, last completed, or idle recording status snapshot (I/O outside _lock)."""
+        now_m = _mono_now()
         with self._lock:
-            if self._writer is not None and self._active_meta is not None:
-                return {**self._active_meta, **self._writer.snapshot(), "is_recording": self._writer.is_open}
-            if self._last_meta is None:
-                return _idle_status(self.camera_id)
-            snap = dict(self._last_meta)
-            out_path = str(snap.get("output_path") or "")
-            cached = self._stat_cache
-            if out_path and cached is not None and cached[0] == out_path and (now_m - cached[1]) < _STAT_CACHE_TTL_SEC:
-                if cached[2] is not None: snap["size_bytes"] = cached[2]
-                return snap
+            writer, active_meta = self._writer, (dict(self._active_meta) if self._active_meta is not None else None)
+            last_meta, cached = (dict(self._last_meta) if self._last_meta is not None else None), self._stat_cache
+        if writer is not None and active_meta is not None:
+            return {**active_meta, **writer.snapshot(), "is_recording": writer.is_open}
+        if last_meta is None: return _idle_status(self.camera_id)
+        out_path = str(last_meta.get("output_path") or "")
+        if out_path and cached is not None and cached[0] == out_path and (now_m - cached[1]) < _STAT_CACHE_TTL_SEC:
+            if cached[2] is not None: last_meta["size_bytes"] = cached[2]
+            return last_meta
         if out_path:
             size_bytes = _stat_file_size(out_path)
             with self._lock: self._stat_cache = (out_path, now_m, size_bytes)
-            if size_bytes is not None: snap["size_bytes"] = size_bytes
-        return snap
+            if size_bytes is not None: last_meta["size_bytes"] = size_bytes
+        return last_meta
 
 
 class StreamRecordingMixin:
@@ -327,22 +330,16 @@ class StreamRecordingMixin:
     def start_recording(self, **kwargs: Any) -> dict[str, Any]:
         """Start MP4 recording and wake a hibernating video source if needed."""
         from intelligent_tracker.video._dvr_ffmpeg_helpers import resolve_recording_fps
-        cfg_fps = self.cfg.get("video", {}).get("framerate", 20.0)
-        if kwargs.get("fps") is None:
-            kwargs["fps"] = resolve_recording_fps(self.video_source, fallback_fps=float(cfg_fps))
+        if not isinstance(self.cfg, dict): cfg_fps = 20.0
+        else: cfg_fps = self.cfg.get("video", {}).get("framerate", 20.0)
+        if kwargs.get("fps") is None: kwargs["fps"] = resolve_recording_fps(self.video_source, fallback_fps=float(cfg_fps))
         kwargs.setdefault("resolution", (self.width, self.height))
         res = self._recording_controller.start(**kwargs)
         with self._lock:
             self._is_hibernating = False
-            if self._latest_telemetry and self._latest_telemetry.get("status") == "hibernating":
-                self._latest_telemetry["status"] = "online"
+            if self._latest_telemetry and self._latest_telemetry.get("status") == "hibernating": self._latest_telemetry["status"] = "online"
         self._resume_video_source()
         return res
 
-    def stop_recording(self) -> dict[str, Any]:
-        """Stop active MP4 recording and return finalized metadata."""
-        return self._recording_controller.stop()
-
-    def get_recording_status(self) -> dict[str, Any]:
-        """Return current or last completed recording telemetry."""
-        return self._recording_controller.status()
+    def stop_recording(self) -> dict[str, Any]: return self._recording_controller.stop()
+    def get_recording_status(self) -> dict[str, Any]: return self._recording_controller.status()

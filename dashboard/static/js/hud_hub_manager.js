@@ -323,7 +323,11 @@
       if (id) await deleteCustomHub(resolveStudioCamera(), id);
       closeCustomHubPopover();
     });
-    document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { if (e.target?.value && !window.Studio?.getState?.()?.isVideo) renderStudioHubPills(e.target.value); });
+    document.getElementById('studio-camera-select')?.addEventListener('change', (e) => {
+      const st = window.Studio?.getState?.();
+      const isVid = st ? Boolean(st.isVideo) : (e.target?.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos');
+      if (e.target?.value && !isVid) renderStudioHubPills(e.target.value);
+    });
     renderStudioHubPills(resolveStudioCamera());
   }
 

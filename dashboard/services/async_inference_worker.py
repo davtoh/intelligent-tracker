@@ -48,6 +48,7 @@ class AsyncInferenceWorker:
         self._pending: tuple[np.ndarray, float, float, int] | None = None
         self._latest_result: FrameStepResult | None = None
         self._step_seq: int = 0
+        self._dropped_frames: int = 0
         self._thread: threading.Thread | None = None
 
     @property
@@ -95,6 +96,8 @@ class AsyncInferenceWorker:
         mono_ts = float(mono_timestamp) if mono_timestamp is not None else time.monotonic()
         frame_copy = frame.copy()
         with self._lock:
+            if self._pending is not None:
+                self._dropped_frames += 1
             self._pending = (frame_copy, wall_ts, mono_ts, int(frame_seq))
         self._work_event.set()
 

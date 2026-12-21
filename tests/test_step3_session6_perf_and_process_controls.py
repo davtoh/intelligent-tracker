@@ -334,7 +334,7 @@ class TestStreamWorkerIoAndRecordingStatCache(unittest.TestCase):
         ctrl = StreamRecordingController("cam_rec", output_dir=tmp.name, auto_transcode=False)
         ctrl._last_meta = {"camera_id": "cam_rec", "is_recording": False, "output_path": mp4_path, "size_bytes": 0}
         with (
-            patch("dashboard.services.stream_recording.time.monotonic", side_effect=[10.0, 10.1, 10.2, 10.8]),
+            patch("dashboard.services.stream_recording._mono_now", side_effect=[10.0, 10.1, 10.2, 10.8]),
             patch("dashboard.services.stream_recording._stat_file_size", wraps=lambda p: os.path.getsize(p)) as stat_spy,
         ):
             for _ in range(3): self.assertEqual(ctrl.status()["size_bytes"], 128)

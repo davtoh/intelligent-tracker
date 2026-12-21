@@ -151,7 +151,8 @@
       canvas_hub: { id: 'canvas_hub', label: 'Canvas HUB', x: 0.02, y: 0.02, anchor: 'top-left', visible: true },
     };
     layer.innerHTML = '';
-    Object.values(hubs).forEach((hub) => {
+    const frag = typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : null;
+    const entries = Object.values(hubs).map((hub) => {
       const handle = document.createElement('div');
       handle.className = 'live-hud-drag-handle';
       if (hub.visible === false) handle.classList?.add?.('is-hidden-hub');
@@ -159,9 +160,11 @@
       if (handle.dataset) handle.dataset.hubId = hub.id;
       handle.textContent = `✥ ${hub.label || hub.id} (${Math.round(hub.x * 100)}%, ${Math.round(hub.y * 100)}%)`;
       attachHandleDrag(handle, hub, layer);
-      layer.appendChild(handle);
-      applyHandlePosition(handle, hub, layer);
+      (frag || layer).appendChild(handle);
+      return { handle, hub };
     });
+    if (frag) layer.appendChild(frag);
+    entries.forEach(({ handle, hub }) => applyHandlePosition(handle, hub, layer));
   }
 
   function refreshOverlayGeometry() {

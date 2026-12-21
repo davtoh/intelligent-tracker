@@ -21,6 +21,41 @@ def resolve_raw_frame_ref(step_frame: np.ndarray, *, needs_copy: bool) -> np.nda
     return step_frame.copy() if needs_copy else step_frame
 
 
+def bind_stage_profiler(manager: Any, processor: Any) -> Any:
+    """Share one StageProfiler between StreamManager and FrameProcessor."""
+    profiler = getattr(manager, "_stage_profiler", None)
+    if profiler is None:
+        profiler = getattr(processor, "profiler", None)
+        if profiler is not None:
+            manager._stage_profiler = profiler
+    elif getattr(processor, "profiler", None) is not profiler:
+        processor.profiler = profiler
+    return profiler
+
+
+def sync_profiler_sources(profiler: Any, vs: Any, async_worker: Any, replay: Any) -> None:
+    """Sync capture FPS, drop counters, and replay reload count into StageProfiler."""
+    if profiler is None or not hasattr(profiler, "update_source_stats"):
+        return
+    vs_fps = float(getattr(vs, "measured_fps", getattr(vs, "_measured_fps", 0.0)) or 0.0) if vs is not None else 0.0
+    vs_read = int(getattr(vs, "_frames_read", 0) or 0) if vs is not None else 0
+    vs_drop = int(getattr(vs, "_frames_dropped", 0) or 0) if vs is not None else 0
+    aw_drop = int(getattr(async_worker, "_dropped_frames", 0) or 0) if async_worker is not None else 0
+    inner_replay = getattr(replay, "replay", replay) if replay is not None else None
+    reloads = int(getattr(inner_replay, "_reload_count", 0) or 0) if inner_replay is not None else 0
+    profiler.update_source_stats(
+        capture_fps=vs_fps, frames_captured=vs_read, frames_dropped=vs_drop + aw_drop, replay_reloads=reloads,
+    )
+
+
+def record_worker_timings(profiler: Any, encode_ms: float, telemetry_ms: float) -> None:
+    """Record encode/telemetry stage timings and worker frame tick on StageProfiler."""
+    if profiler is None:
+        return
+    profiler.record_stages({"encode_ms": encode_ms, "telemetry_ms": telemetry_ms})
+    profiler.record_worker_frame()
+
+
 class AsyncThumbnailDispatcher:
     """Single-slot non-blocking background encoder for multiview thumbnail tiers.
 
@@ -90,7 +125,9 @@ class AsyncThumbnailDispatcher:
                 continue
             frame, seq, ts_s, mono_s = item
             try:
-                maybe_update_manager_thumbnail(self._manager, frame, seq, ts_s, mono_s=mono_s)
+                updated = maybe_update_manager_thumbnail(self._manager, frame, seq, ts_s, mono_s=mono_s)
+                if updated and callable(notify := getattr(self._manager, "notify_frame_ready", None)):
+                    notify()
             except Exception as exc:
                 logger.debug("AsyncThumbnailDispatcher encode skipped: %s", exc)
 

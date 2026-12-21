@@ -41,7 +41,9 @@
     const containerRect = media.parentElement?.getBoundingClientRect?.() || { left: 0, top: 0 };
     if (!elemRect.width || !elemRect.height) return null;
     const box = overlay.computeContainBox(elemRect, containerRect, mw, mh);
-    if (canvas.style) {
+    const prev = canvas._studioBoxCache;
+    if (canvas.style && (!prev || prev.l !== box.offsetX || prev.t !== box.offsetY || prev.w !== box.renderW || prev.h !== box.renderH)) {
+      canvas._studioBoxCache = { l: box.offsetX, t: box.offsetY, w: box.renderW, h: box.renderH };
       canvas.style.left = `${box.offsetX}px`;
       canvas.style.top = `${box.offsetY}px`;
       canvas.style.width = `${box.renderW}px`;
@@ -201,14 +203,14 @@
   }
 
   function setupCanvasEventListeners(canvas, handlers) {
-    if (!canvas) return;
+    if (!canvas || canvas.dataset?.studioListenersBound === '1') return;
+    if (canvas.dataset) canvas.dataset.studioListenersBound = '1';
     let dragging = false, activePointerId = null;
     canvas.addEventListener('click', (evt) => handlers.onClick?.(getCanvasCoords(evt, canvas)));
     const onDown = (evt) => {
       dragging = true;
       if (evt.pointerId !== undefined && typeof canvas.setPointerCapture === 'function') {
-        activePointerId = evt.pointerId;
-        try { canvas.setPointerCapture(evt.pointerId); } catch (err) { console.debug('StudioCanvas capture:', err); }
+        activePointerId = evt.pointerId; try { canvas.setPointerCapture(evt.pointerId); } catch (err) { console.debug('StudioCanvas capture:', err); }
       }
       const pt = getCanvasCoords(evt, canvas);
       if (window.StudioHubDrag?.onPointerDown?.(pt, canvas)) return;
@@ -223,17 +225,14 @@
       if (!dragging && evt.currentTarget !== canvas) return;
       dragging = false;
       if (activePointerId !== null && typeof canvas.releasePointerCapture === 'function') {
-        try { canvas.releasePointerCapture(activePointerId); } catch (err) { console.debug('StudioCanvas release:', err); }
-        activePointerId = null;
+        try { canvas.releasePointerCapture(activePointerId); } catch (err) { console.debug('StudioCanvas release:', err); } activePointerId = null;
       }
       const pt = getCanvasCoords(evt, canvas);
       if (window.StudioHubDrag?.isDragging?.() && window.StudioHubDrag.onPointerUp(pt, canvas)) return;
       handlers.onMouseUp?.(pt, evt);
     };
-    canvas.addEventListener('pointerdown', onDown);
-    canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerup', onUp);
-    window.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp); window.addEventListener('pointerup', onUp);
     canvas.addEventListener('dblclick', () => handlers.onDblClick?.());
   }
 

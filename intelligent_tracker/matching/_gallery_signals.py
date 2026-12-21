@@ -259,9 +259,11 @@ def apply_topology_priors(
 def _apply_identified_metadata(
     matcher: Any, track: Track, entity_id: int, name: str, category: str,
     best_score: float, source: str, now: float, zone_id: str,
+    *, avatar_lookup: dict[int, str] | None = None,
 ) -> None:
     """Propagate confirmed entity identity and avatar URL onto Track and WorldEntityBridge."""
-    avatar_url = (getattr(matcher, "entity_avatars", None) or {}).get(entity_id)
+    avatars = avatar_lookup if avatar_lookup is not None else (getattr(matcher, "entity_avatars", None) or {})
+    avatar_url = avatars.get(entity_id)
     if avatar_url:
         setattr(track, "avatar_url", avatar_url)
     elif hasattr(track, "avatar_url"):
@@ -280,28 +282,19 @@ def _apply_identified_metadata(
 
 
 def process_confirmed_identification(
-    matcher: Any,
-    track: Track,
-    best_idx: int,
-    best_score: float,
-    query_vec: np.ndarray,
-    source: str,
-    now: float,
-    zone_id: str,
-    *,
-    frame: Optional[np.ndarray] = None,
+    matcher: Any, track: Track, best_idx: int, best_score: float, query_vec: np.ndarray,
+    source: str, now: float, zone_id: str, *, frame: Optional[np.ndarray] = None, snap: Any = None,
 ) -> Optional[EntityIdentifiedEvent]:
     """Update track metadata, debounce sightings in DB, and execute continuous EMA adaptation."""
-    tid = track.track_id
-    entity_id = matcher.gallery_entity_ids[best_idx]
-    name = matcher.gallery_names[best_idx]
-    category = matcher.gallery_categories[best_idx]
-    _apply_identified_metadata(matcher, track, entity_id, name, category, best_score, source, now, zone_id)
-
+    tid, src = track.track_id, (snap if snap is not None else matcher)
+    entity_id, name, category = src.gallery_entity_ids[best_idx], src.gallery_names[best_idx], src.gallery_categories[best_idx]
+    _apply_identified_metadata(
+        matcher, track, entity_id, name, category, best_score, source, now, zone_id,
+        avatar_lookup=getattr(src, "entity_avatars", None),
+    )
     event = None
-    was_identified = tid in matcher._identified_tracks
-    prev_eid = matcher._identified_tracks[tid]["entity_id"] if was_identified else None
-    if not was_identified or prev_eid != entity_id:
+    prev_eid = matcher._identified_tracks[tid]["entity_id"] if tid in matcher._identified_tracks else None
+    if prev_eid is None or prev_eid != entity_id:
         matcher._feature_buffer.record_identification(
             tid, entity_id, name, category, best_score, avatar_url=getattr(track, "avatar_url", None)
         )
@@ -309,14 +302,10 @@ def process_confirmed_identification(
             entity_id=entity_id, name=name, category=category, track_id=tid,
             similarity=best_score, source=source, timestamp=now, zone_id=zone_id, bbox=track.bbox,
         )
-
     if matcher.auto_adaptive_memory and best_score >= matcher.ema_confidence_threshold:
-        matcher._apply_bounded_ema_update(
-            entity_id=entity_id, query_vec=query_vec, gallery_idx=best_idx, timestamp=now,
-        )
+        matcher._apply_bounded_ema_update(entity_id=entity_id, query_vec=query_vec, gallery_idx=best_idx, timestamp=now)
     emit_periodic_sighting(
         matcher, entity_id=entity_id, name=name, category=category,
-        track=track, confidence=best_score, source=source, zone_id=zone_id, timestamp=now,
-        frame=frame,
+        track=track, confidence=best_score, source=source, zone_id=zone_id, timestamp=now, frame=frame,
     )
     return event

@@ -142,8 +142,11 @@
       btnAnalyze.title = '';
     }
     if (btnAdd) {
-      btnAdd.disabled = recActive;
-      btnAdd.title = recActive ? RECORDING_LOCK_TOOLTIP : '';
+      const isViewLocked = window.AuthSession?.isAdmin?.() === false || btnAdd.dataset?.rbacViewLocked === '1';
+      if (!isViewLocked) {
+        btnAdd.disabled = recActive;
+        btnAdd.title = recActive ? RECORDING_LOCK_TOOLTIP : '';
+      }
     }
   }
 
@@ -155,10 +158,17 @@
     if (!filename) {
       if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
       if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
+      if (btnAnalyze) {
+        btnAnalyze.disabled = true;
+        btnAnalyze.textContent = '⚡ Run Batch Analytics';
+        btnAnalyze.title = '';
+      }
       return;
     }
 
     const activeJob = client.getActiveJob(filename);
+    const recActive = isRecordingFile(filename);
+    const analyzeLocked = Boolean(recActive || btnAnalyze?.dataset?.rbacViewLocked === '1');
     window.VideoBatch?.syncContainerVisibility?.(filename);
     if (activeJob) {
       if (banner) { renderProgressBar(client, banner, activeJob); banner.style.display = 'block'; }
@@ -168,7 +178,7 @@
         badge.style.display = 'inline-flex';
       }
       if (btnAnalyze) {
-        btnAnalyze.disabled = false;
+        btnAnalyze.disabled = analyzeLocked;
         btnAnalyze.textContent = activeJob.job_type === 'analytics'
           ? '⏳ Indexing Active (Click to Manage)' : '⚡ Run Batch Analytics (Transcode Active)';
       }
@@ -177,7 +187,7 @@
     }
     if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
     if (badge) { badge.style.display = 'none'; badge.textContent = ''; }
-    if (btnAnalyze) { btnAnalyze.disabled = false; btnAnalyze.textContent = '⚡ Run Batch Analytics'; }
+    if (btnAnalyze) { btnAnalyze.disabled = analyzeLocked; btnAnalyze.textContent = '⚡ Run Batch Analytics'; }
     syncRecordingActionGuards(filename, false);
   }
 
@@ -186,9 +196,12 @@
       const fn = card.getAttribute('data-file');
       const delBtn = card.querySelector('.btn-del-video');
       if (delBtn && fn) {
-        const recActive = isRecordingFile(fn);
-        delBtn.disabled = recActive;
-        if (recActive) delBtn.title = RECORDING_LOCK_TOOLTIP;
+        const isViewLocked = window.AuthSession?.isAdmin?.() === false || delBtn.dataset?.rbacViewLocked === '1';
+        if (!isViewLocked) {
+          const recActive = isRecordingFile(fn);
+          delBtn.disabled = recActive;
+          if (recActive) delBtn.title = RECORDING_LOCK_TOOLTIP;
+        }
       }
       const job = fn ? client.getActiveJob(fn) : null;
       let pill = card.querySelector('.video-file-card-job-pill');

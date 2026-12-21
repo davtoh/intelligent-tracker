@@ -144,7 +144,7 @@
     window.StudioCanvas?.setupListeners(studioState.canvas, {
       onClick: (pt) => handleCanvasClick(pt),
       onMouseDown: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseDown?.(pt, studioState.canvas), drawOverlay(pt)) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseDown?.(pt)),
-      onMouseMove: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseMove?.(pt, studioState.canvas), drawOverlay(pt)) : (studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseMove?.(pt)) || drawOverlay(pt)),
+      onMouseMove: (pt) => (studioState.mode === 'place_hud' ? (window.StudioHudTool?.onMouseMove?.(pt, studioState.canvas), drawOverlay(pt)) : studioState.mode === 'idle' ? (window.StudioShapeEditor?.onMouseMove?.(pt) && drawOverlay(pt)) : drawOverlay(pt)),
       onMouseUp: (pt) => (studioState.mode === 'place_hud' ? window.StudioHudTool?.onMouseUp?.(pt, studioState.canvas, studioState.activeCamera)?.then?.(() => setStudioMode('idle')) : studioState.mode === 'idle' && window.StudioShapeEditor?.onMouseUp?.(pt)),
       onDblClick: () => handleCanvasDblClick(),
     });
@@ -198,7 +198,7 @@
 
   function requireActiveCamera() {
     if (studioState.activeCamera && ((!studioState.isVideo && !isVideoId(studioState.activeCamera)) || window.VideoStudioBridge?.canEditVideo?.(studioState.activeCamera))) return true;
-    showToast(studioState.isVideo ? 'Video Channel Read-Only' : 'No Channel Selected', studioState.isVideo ? 'Select a camera profile to edit zones, tripwires, or calibration.' : 'Select a camera profile first.', 'warning');
+    showToast(studioState.isVideo ? 'Channel Not Editable' : 'No Channel Selected', studioState.isVideo ? 'Select a camera profile or an editable recorded video.' : 'Select a camera profile first.', 'warning');
     return false;
   }
 
@@ -301,7 +301,7 @@
       studioState.cameraName = e.target.selectedOptions?.[0]?.textContent || targetId;
       window.StudioShapeEditor?.cancelDrag?.(); setStudioMode('idle');
       window.ActiveSourceContext?.set?.(isVideo ? { kind: 'video', videoFilename: targetId } : { kind: 'camera', cameraId: targetId }, { skipLegacyCamera: true });
-      updateStudioStatus(isVideo ? `Previewing recorded video '${targetId}' (read-only).` : `Loaded scenario profile for '${targetId}'.`);
+      updateStudioStatus(isVideo ? `Loaded recorded video '${targetId}' (video-scoped zones & HUDs).` : `Loaded scenario profile for '${targetId}'.`);
       loadCameraScenario(targetId); applyStudioChannel(targetId, isVideo);
       if (!isVideo) window.StudioMedia?.syncStudioCameraTelemetry?.(targetId);
     });
@@ -314,18 +314,17 @@
       onCancel: () => setStudioMode('idle'),
     });
   }
-  let minimapTimer = null;
+  let minimapTimer = null, lastStudioTabActive = null;
   const isStudioTabActive = () => Boolean(document.getElementById('tab-studio')?.classList?.contains('active'));
   function startMinimapLoop() {
     if (minimapTimer !== null) return;
-    minimapTimer = setInterval(() => {
-      if (isStudioTabActive()) drawOverlay();
-      if (isStudioTabActive() || studioState.overlays.bev_minimap) renderBEVMinimap();
-    }, 180);
+    minimapTimer = setInterval(() => { if (!document?.hidden && (isStudioTabActive() || studioState.overlays.bev_minimap)) renderBEVMinimap(); }, 2000);
   }
   function stopMinimapLoop() { if (minimapTimer !== null) { clearInterval(minimapTimer); minimapTimer = null; } }
   function syncStudioTabState(isActive) {
     const active = typeof isActive === 'boolean' ? isActive : isStudioTabActive();
+    if (active === lastStudioTabActive) return;
+    lastStudioTabActive = active;
     if (active) {
       if (studioState.activeCamera) {
         const selIsVid = document.getElementById('studio-camera-select')?.selectedOptions?.[0]?.parentElement?.label === 'Recorded Videos';
@@ -338,7 +337,7 @@
   }
   window.addEventListener('tab-changed', (ev) => syncStudioTabState(ev?.detail?.activeTab ? ev.detail.activeTab === 'tab-studio' : isStudioTabActive()));
   window.Studio = {
-    init: initStudio, setMode: setStudioMode, setBevQuadMode, getBevQuadMode: () => studioState.bevQuadMode,
+    init: initStudio, getState: () => ({ ...studioState }), setMode: setStudioMode, setBevQuadMode, getBevQuadMode: () => studioState.bevQuadMode,
     drawOverlay, saveHomographyCalibration, deleteZone, deleteTripwire, deleteTopologyLink,
     loadStudioChannels, renderBEV: renderBEVMinimap, startMinimapLoop, stopMinimapLoop,
     syncStudioTabState, syncTabVisibility: syncStudioTabState,

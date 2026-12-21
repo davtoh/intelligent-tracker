@@ -32,27 +32,29 @@ def _draw_heatmap_layer(
 
 
 def _draw_zones_layer(annotated: np.ndarray, analytics: Any, overlays: Dict[str, bool]) -> None:
-    """Render analytics zone polygons, fills, and centroid occupancy tags."""
+    """Render analytics zone polygons, fills, and centroid occupancy tags in one blend pass."""
     if not (overlays.get("zones", True) and analytics):
         return
+    active = []
     for zone in list(analytics.zones.values()):
         if not getattr(zone, "active", True):
             continue
         pts = zone.polygon.reshape((-1, 1, 2)).astype(np.int32)
         z_col = (0, 0, 255) if getattr(zone, "_threshold_breached", False) else zone.color
-        overlay = annotated.copy()
+        active.append((zone, pts, z_col))
+    if not active:
+        return
+    overlay = annotated.copy()
+    for _, pts, z_col in active:
         cv2.fillPoly(overlay, [pts], z_col)
-        cv2.addWeighted(overlay, 0.25, annotated, 0.75, 0, annotated)
+    cv2.addWeighted(overlay, 0.25, annotated, 0.75, 0, annotated)
+    for zone, pts, z_col in active:
         cv2.polylines(annotated, [pts], True, z_col, 2)
         # Centroid computation via spatial moments: cx = M10/M00, cy = M01/M00
         M = cv2.moments(pts)
-        if M["m00"] != 0:
-            cx, cy = int(M["m10"] / M["m00"]), int(M["m01"] / M["m00"])
-        else:
-            cx, cy = int(pts[0][0][0]), int(pts[0][0][1])
+        cx, cy = (int(M["m10"] / M["m00"]), int(M["m01"] / M["m00"])) if M["m00"] != 0 else (int(pts[0][0][0]), int(pts[0][0][1]))
         cap_text = f"/{zone.capacity_limit}" if getattr(zone, "capacity_limit", None) else ""
-        tag = f"{zone.name} [{zone.occupancy}{cap_text}]"
-        cv2.putText(annotated, tag, (cx - 30, cy), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        cv2.putText(annotated, f"{zone.name} [{zone.occupancy}{cap_text}]", (cx - 30, cy), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
 
 
 def _draw_tripwires_layer(annotated: np.ndarray, analytics: Any, overlays: Dict[str, bool]) -> None:

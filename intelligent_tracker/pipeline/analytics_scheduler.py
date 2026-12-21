@@ -303,7 +303,8 @@ class AnalyticsScheduler:
         with self._lock:
             _, util, stage = self._budget_snapshot_locked(ts)
             too_soon = self._last_refinement_at is not None and (ts - self._last_refinement_at) < 1.0
-            if stage != LoadShedStage.NORMAL or util >= 0.40 or too_soon:
+            saturated = self._active_inferences >= self.max_concurrent_inferences
+            if stage != LoadShedStage.NORMAL or util >= 0.40 or saturated or too_soon:
                 return False
             self._last_refinement_at = ts
         self._idle_refinement_hook.run_idle_refinement(util, ts)

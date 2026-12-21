@@ -59,7 +59,11 @@
       console.warn('WebSocket init error:', e);
       return;
     }
-    activeWs.onopen = () => onStatusChange?.(true);
+    const wasReconnect = wsReconnectAttempt > 0;
+    activeWs.onopen = () => {
+      onStatusChange?.(true);
+      if (wasReconnect) window.AuthSession?.refresh?.();
+    };
     activeWs.onmessage = (event) => {
       wsReconnectAttempt = 0;
       try { onMessage?.(JSON.parse(event.data)); } catch (err) { console.error('WS parse error:', err); }
@@ -79,6 +83,7 @@
     _connectWebSocket(cameraId, onMessage, onStatusChange);
   }
 
+  let lastZonesHtml = '', lastTwHtml = '', lastAlertsHtml = '';
   function renderZones(zones) {
     const zonesContainer = document.getElementById('zones-container');
     const badge = document.getElementById('zone-count-badge');
@@ -87,12 +92,13 @@
 
     if (!activeZones.length) {
       if (badge) badge.textContent = '0 zones';
-      zonesContainer.innerHTML = '<div class="empty-state">No zones defined</div>';
+      const emptyHtml = '<div class="empty-state">No zones defined</div>';
+      if (emptyHtml !== lastZonesHtml) { lastZonesHtml = emptyHtml; zonesContainer.innerHTML = emptyHtml; }
       return;
     }
     if (badge) badge.textContent = `${activeZones.length} zone${activeZones.length > 1 ? 's' : ''}`;
 
-    zonesContainer.innerHTML = activeZones.map(z => {
+    const html = activeZones.map(z => {
       const cap = z.capacity_limit || 10;
       const pct = Math.min(100, Math.round((z.occupancy / cap) * 100));
       let statusClass = '';
@@ -115,6 +121,7 @@
         </div>
       `;
     }).join('');
+    if (html !== lastZonesHtml) { lastZonesHtml = html; zonesContainer.innerHTML = html; }
   }
 
   function renderTripwires(tripwires) {
@@ -123,10 +130,11 @@
     const activeTripwires = (Array.isArray(tripwires) ? tripwires : []).filter((tw) => tw && tw.active !== false);
 
     if (!activeTripwires.length) {
-      tripwiresContainer.innerHTML = '<div class="empty-state">No tripwires defined</div>';
+      const emptyHtml = '<div class="empty-state">No tripwires defined</div>';
+      if (emptyHtml !== lastTwHtml) { lastTwHtml = emptyHtml; tripwiresContainer.innerHTML = emptyHtml; }
       return;
     }
-    tripwiresContainer.innerHTML = activeTripwires.map(tw => `
+    const html = activeTripwires.map(tw => `
       <div class="tripwire-item">
         <span>${escapeHtml(tw.name)}</span>
         <div class="tw-counts">
@@ -135,6 +143,7 @@
         </div>
       </div>
     `).join('');
+    if (html !== lastTwHtml) { lastTwHtml = html; tripwiresContainer.innerHTML = html; }
   }
 
   function renderMiniAlerts(alerts) {
@@ -142,10 +151,11 @@
     if (!liveAlertsFeed) return;
 
     if (!alerts.length) {
-      liveAlertsFeed.innerHTML = '<div class="empty-state">No active security alerts</div>';
+      const emptyHtml = '<div class="empty-state">No active security alerts</div>';
+      if (emptyHtml !== lastAlertsHtml) { lastAlertsHtml = emptyHtml; liveAlertsFeed.innerHTML = emptyHtml; }
       return;
     }
-    liveAlertsFeed.innerHTML = alerts.slice(0, 5).map(a => {
+    const html = alerts.slice(0, 5).map(a => {
       const type = a.event_type || 'alert';
       const sev = String(a.severity || '').toUpperCase();
       const isDanger = sev === 'CRITICAL' || sev === 'HIGH' || type.includes('intrusion') || type.includes('restricted') || type.includes('breach');
@@ -161,6 +171,7 @@
         </div>
       `;
     }).join('');
+    if (html !== lastAlertsHtml) { lastAlertsHtml = html; liveAlertsFeed.innerHTML = html; }
   }
 
   function updateKpiDisplays(data, trackCount, totalCrossed, fallbackCamId) {
@@ -193,9 +204,9 @@
     }
     const text = String(label || '');
     const store = txt.dataset || txt;
+    if (store.lastStatusLabel === text) return;
+    txt.textContent = text;
     const isClipped = () => Number(txt.scrollWidth || 0) > Number(txt.clientWidth || 0) + 1;
-    if (store.lastStatusLabel === text && (store.lastStatusTruncated === '1' || !isClipped())) return;
-    if (store.lastStatusLabel !== text) txt.textContent = text;
     if (window.TextTruncationManager && (text.length > 24 || isClipped())) {
       window.TextTruncationManager.apply(txt, {
         fullText: text, mode: 'middle', maxLength: 24, preserveExt: false, label: 'Active Stream',

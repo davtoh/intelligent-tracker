@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """Central orchestration engine for retail, occupancy, and security telemetry."""
 
+from collections import deque
 import json
 import os
 import time
@@ -65,7 +66,8 @@ class AnalyticsEngine:
             if heatmap_enabled
             else None
         )
-        self.events: list[Any] = []
+        self.events: deque[Any] = deque(maxlen=500)
+        self._total_events_recorded: int = 0
         self._prev_centroids: dict[int, tuple[float, float]] = {}
         self._start_time = time.time()
         self.total_frames_analyzed = 0
@@ -107,6 +109,7 @@ class AnalyticsEngine:
                 self.zones, self.camera_id, self.event_bus, active_frame, now, self.events, media_meta=media_meta,
             )
         )
+        self._total_events_recorded += len(new_events)
         if self.heatmap is not None:
             self.heatmap.update(tracks)
         self._prev_centroids = {tid: track.centroid for tid, track in tracks.items()}
@@ -185,7 +188,7 @@ class AnalyticsEngine:
         summary: dict[str, Any] = {
             "uptime_seconds": round(uptime, 2),
             "total_frames_analyzed": self.total_frames_analyzed,
-            "total_events_recorded": len(self.events),
+            "total_events_recorded": max(self._total_events_recorded, len(self.events)),
             "zones": {},
             "tripwires": {},
         }
