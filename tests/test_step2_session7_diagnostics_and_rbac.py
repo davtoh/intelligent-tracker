@@ -17,7 +17,7 @@ from dashboard.routers import auth as auth_router_mod
 from dashboard.services import auth_service as auth_svc_mod
 from dashboard.services import diagnostic_bridge
 from dashboard.services.admin_config_service import AdminConfigService, set_admin_config_service
-from dashboard.services.auth_middleware import RbacAuthMiddleware
+from dashboard.services.auth_middleware import RbacAuthMiddleware, is_same_origin_request
 from dashboard.services.dvr_service import DvrService
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -153,6 +153,14 @@ class TestStep2Session7DiagnosticsAndRbacBackend(unittest.TestCase):
             status = client.get("/api/auth/status").json()
             self.assertEqual(status["role"], "ADMIN")
             self.assertEqual(status["auth_method"], "superuser")
+
+    def test_is_same_origin_rejects_origin_without_host(self) -> None:
+        self.assertFalse(is_same_origin_request({"Origin": "http://testserver"}))
+        self.assertFalse(is_same_origin_request({"Origin": "http://testserver", "Host": "   "}))
+        self.assertFalse(is_same_origin_request({"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"}))
+        self.assertFalse(is_same_origin_request({"Origin": "http://evil.example", "Host": "testserver"}))
+        self.assertTrue(is_same_origin_request({"Origin": "http://testserver", "Host": "testserver"}))
+        self.assertTrue(is_same_origin_request({"Sec-Fetch-Site": "same-origin"}))
 
 
 _JS_AUTH_LIFECYCLE = """

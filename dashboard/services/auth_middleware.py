@@ -134,7 +134,7 @@ def is_same_origin_request(headers: Mapping[str, str]) -> bool:
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return False
         host = lowered.get("host", "").strip().lower()
-        if host and parsed.netloc.lower() != host:
+        if not host or parsed.netloc.lower() != host:
             return False
     return bool(sec_fetch_site == "same-origin" or origin)
 

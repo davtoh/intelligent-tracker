@@ -56,7 +56,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P1 — Medium-Severity Edge Cases, RBAC UI Guards & Docs Parity
 
-- [ ] **dashboard/services/auth_middleware.py**: In `is_same_origin_request()` (`RA-04`), change `if host and parsed.netloc.lower() != host:` to `if not host or parsed.netloc.lower() != host:` so requests with an `Origin` header and missing/empty `Host` (and no `Sec-Fetch-Site`) are rejected for both `/api/diagnostics/*` and `POST /api/auth/resume-superuser`.
+- [x] **dashboard/services/auth_middleware.py**: In `is_same_origin_request()` (`RA-04`), change `if host and parsed.netloc.lower() != host:` to `if not host or parsed.netloc.lower() != host:` so requests with an `Origin` header and missing/empty `Host` (and no `Sec-Fetch-Site`) are rejected for both `/api/diagnostics/*` and `POST /api/auth/resume-superuser`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
