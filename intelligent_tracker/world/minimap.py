@@ -126,6 +126,8 @@ class WorldTacticalMinimap:
         zones: list[dict[str, Any]] = []
         centroids: dict[tuple[str, str], list[float]] = {}
         for zid, z_snap in sorted(snapshot.get("zones", {}).items()):
+            if z_snap.get("active") is False:
+                continue
             cid = z_snap.get("camera_id", "")
             global_poly = self._project_camera_polygon(cid, z_snap.get("points", []), raw_cameras.get(cid, {}))
             centroid = _polygon_centroid(global_poly)

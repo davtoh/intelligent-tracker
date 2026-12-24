@@ -25,6 +25,22 @@
     return window.App?.getActiveCameraId?.() || document.getElementById('active-camera-select')?.value || null;
   }
 
+  function isCameraOffline(camId) {
+    const cam = camId ? window.CameraManager?.getActiveCameras?.()?.find?.((c) => c.id === camId) : null;
+    if (cam && ['offline', 'error', 'disabled'].includes(String(cam.status || '').toLowerCase())) return true;
+    const img = document.getElementById('live-stream-img'), poster = window.LivePlayer?.OFFLINE_POSTER_SVG;
+    return Boolean(img && poster && img.src === poster);
+  }
+
+  function buildBevVisibility() {
+    const ov = _getState().overlays || {}, vis = {};
+    ['zones', 'tripwires', 'trails', 'bboxes', 'track_ids'].forEach((k) => {
+      const el = document.getElementById(`overlay-toggle-${k}`);
+      vis[k] = el ? Boolean(el.checked) : (ov[k] !== undefined ? Boolean(ov[k]) : k !== 'trails');
+    });
+    return vis;
+  }
+
   async function ensureLiveScenario(camId) {
     if (!camId || _liveScenario.cameraId === camId || _liveScenarioFetchId === camId) return;
     _liveScenarioFetchId = camId;
@@ -34,7 +50,9 @@
       const data = await res.json();
       _liveScenario = { cameraId: camId, homography: data.homography || null, zones: data.zones || [], tripwires: data.tripwires || [] };
       const pip = document.getElementById('live-bev-pip-canvas');
-      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId) window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true, tripwires: _liveScenario.tripwires });
+      if (pip && !pip.hidden && resolveLiveTargetCamera() === camId && !isCameraOffline(camId)) {
+        window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true, tripwires: _liveScenario.tripwires, visibility: buildBevVisibility() });
+      }
     } catch (err) {
       console.warn('Failed loading live BEV scenario:', err);
     } finally {
@@ -47,15 +65,16 @@
     if (!pip) return;
     const camId = resolveLiveTargetCamera();
     const want = enabled === undefined ? Boolean(_getState().overlays?.bev_minimap) : Boolean(enabled);
-    const show = want && !window.LivePlayer?.isBurnedAnnotationMode?.();
+    const show = want && !window.LivePlayer?.isBurnedAnnotationMode?.() && !isCameraOffline(camId);
     pip.hidden = !show;
     if (!show) return;
     window.HudHubManager?.syncDomHubs?.(camId);
-    if (!camId) { window.BEVMinimap?.render(pip, null, [], null, { skipBadge: true }); return; }
-    if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { skipBadge: true, tripwires: _liveScenario.tripwires }); return; }
+    const opts = { skipBadge: true, visibility: buildBevVisibility() };
+    if (!camId) { window.BEVMinimap?.render(pip, null, [], null, opts); return; }
+    if (_liveScenario.cameraId === camId) { window.BEVMinimap?.render(pip, _liveScenario.homography, _liveScenario.zones, camId, { ...opts, tripwires: _liveScenario.tripwires }); return; }
     const state = _getState();
-    if (state.activeCamera && state.activeCamera === camId) { window.BEVMinimap?.render(pip, state.homography, state.zones, camId, { skipBadge: true, tripwires: state.tripwires }); return; }
-    window.BEVMinimap?.render(pip, null, [], camId, { skipBadge: true });
+    if (state.activeCamera && state.activeCamera === camId) { window.BEVMinimap?.render(pip, state.homography, state.zones, camId, { ...opts, tripwires: state.tripwires }); return; }
+    window.BEVMinimap?.render(pip, null, [], camId, opts);
     ensureLiveScenario(camId);
   }
 
@@ -74,6 +93,9 @@
         if (data?.hud_position) window.CanvasHudOverlay?.setHudPosition?.(cameraId, data.hud_position);
         if (data?.hubs) window.HudHubManager?.setHubs?.(cameraId, data.hubs, { syncDom: isLive, refreshPills: opts.source === 'studio' || isLive });
         if (isLive) updateOverlayCheckboxes();
+      } else if (res.status === 404 && isLive) {
+        state.overlays = Object.assign(state.overlays || {}, { bev_minimap: false });
+        updateOverlayCheckboxes();
       }
     } catch (err) { console.warn('Failed loading overlays:', err); }
   }

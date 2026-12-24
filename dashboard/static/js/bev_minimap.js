@@ -107,10 +107,12 @@
     badge.classList?.toggle?.('badge-uncalibrated', !calibrated);
   }
 
-  function drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId) {
+  function drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId, opts = {}) {
     if (!zones) return;
+    const showInactive = opts?.showInactive === true;
     const { srcW, srcH } = resolveSourceDimensions(homography, activeCameraId);
     zones.forEach((z) => {
+      if (!showInactive && z?.active === false) return;
       if (!z.polygon || z.polygon.length < 3) return;
       ctx.beginPath();
       const gp0 = projectWithHomography(z.polygon[0][0], z.polygon[0][1], homography, gw, gh, srcW, srcH);
@@ -134,10 +136,12 @@
     });
   }
 
-  function drawProjectedTripwires(ctx, tripwires, homography, gw, gh, g2c, activeCameraId) {
+  function drawProjectedTripwires(ctx, tripwires, homography, gw, gh, g2c, activeCameraId, opts = {}) {
     if (!Array.isArray(tripwires) || tripwires.length === 0) return;
+    const showInactive = opts?.showInactive === true;
     const { srcW, srcH } = resolveSourceDimensions(homography, activeCameraId);
     tripwires.forEach((tw) => {
+      if (!showInactive && tw?.active === false) return;
       const seg = Array.isArray(tw?.line_segment) && tw.line_segment.length >= 2
         ? tw.line_segment
         : (Array.isArray(tw?.line) && tw.line.length >= 2 ? tw.line : (tw?.pt1 && tw?.pt2 ? [tw.pt1, tw.pt2] : null));
@@ -229,22 +233,30 @@
     });
     const camKey = String(activeCameraId || tel?.camera_id || '__default__');
     const nowMs = Number.isFinite(opts?.nowMs) ? opts.nowMs : Date.now();
+    const vis = opts?.visibility || {};
+    const showTrails = opts?.showTrails !== undefined ? opts.showTrails !== false : vis.trails !== false;
+    const showBboxes = vis.bboxes !== false;
+    const showTrackIds = vis.track_ids !== false;
     const camMap = updateAndPruneTrails(camKey, entries, nowMs);
-    if (opts?.showTrails !== false) drawGroundTrails(ctx, camMap, g2c);
+    if (showTrails) drawGroundTrails(ctx, camMap, g2c);
+    if (!showBboxes && !showTrackIds) return;
 
     entries.forEach(({ trk, gp, restricted }) => {
       const cp = g2c(gp.x, gp.y);
-      ctx.beginPath();
-      ctx.arc(cp.x, cp.y, 6, 0, Math.PI * 2);
-      ctx.fillStyle = restricted ? '#ef4444' : '#22c55e';
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 9px Inter, sans-serif';
-      ctx.fillText(trk.entity_name || `#${trk.id ?? trk.track_id ?? ''}`, cp.x + 8, cp.y + 3);
+      if (showBboxes) {
+        ctx.beginPath();
+        ctx.arc(cp.x, cp.y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = restricted ? '#ef4444' : '#22c55e';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      if (showTrackIds) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 9px Inter, sans-serif';
+        ctx.fillText(trk.entity_name || `#${trk.id ?? trk.track_id ?? ''}`, cp.x + 8, cp.y + 3);
+      }
     });
   }
 
@@ -284,8 +296,9 @@
     const modeTag = calibrated ? `${gw}m x ${gh}m` : 'Pixel Est.';
     ctx.fillText(`BEV: ${activeCameraId || 'N/A'} (${modeTag})`, margin, 20);
 
-    drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId);
-    drawProjectedTripwires(ctx, opts?.tripwires, homography, gw, gh, g2c, activeCameraId);
+    const vis = opts?.visibility || {};
+    if (vis.zones !== false) drawProjectedZones(ctx, zones, homography, gw, gh, g2c, activeCameraId, opts);
+    if (vis.tripwires !== false) drawProjectedTripwires(ctx, opts?.tripwires, homography, gw, gh, g2c, activeCameraId, opts);
     drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId, opts);
   }
 

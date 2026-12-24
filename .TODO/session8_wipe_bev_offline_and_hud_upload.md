@@ -67,15 +67,15 @@
 
 **Goal**: Filter inactive zones and tripwires consistently on BEV and World Map, mirror Live overlay toggles (`zones`, `tripwires`, `trails`, `bboxes`, `track_ids`) into `BEVMinimap`, and suppress custom HUB labels and `#live-bev-pip-canvas` when a camera is offline/unavailable.
 
-- [ ] **intelligent_tracker/world/_minimap_tripwires.py**: Filter inactive tripwires (`active is not False`) and include `"active"` flag in serialized telemetry.
-- [ ] **intelligent_tracker/world/minimap.py**: Filter inactive zones in `_build_zones_telemetry()` (keep file `< 230L`).
-- [ ] **intelligent_tracker/world/_minimap_render.py**: Skip inactive zones/tripwires in `draw_world_zones_and_transitions()`.
-- [ ] **intelligent_tracker/homography.py**: Skip inactive zones in `_draw_bev_zones()`.
-- [ ] **dashboard/static/js/bev_minimap.js**: Filter `active !== false` in `drawProjectedZones()` and `drawProjectedTripwires()` (unless `opts.showInactive === true`); respect `opts.visibility` (`zones`, `tripwires`, `trails`, `bboxes`, `track_ids`) mirrored from Live overlay toggles.
-- [ ] **dashboard/static/js/studio_overlays.js**: Hide `#live-bev-pip-canvas` when camera is offline/unavailable; reset stale `state.overlays.bev_minimap` on `404`; forward Live overlay visibility flags into `BEVMinimap.render()` and redraw BEV on toggle change.
-- [ ] **dashboard/static/js/unified_canvas_overlay.js**: Guard `renderScene()` against offline/unavailable poster state so `CanvasHudOverlay` and `HudHubManager` custom labels are cleared and suppressed while offline (keeping `interactive_canvas.js <= 239L` and `live_player.js <= 340L`).
-- [ ] **tests/test_session8_bev_and_offline_overlays.py**: Add backend + Node VM tests for inactive zone/tripwire suppression on BEV/World Map, Live overlay toggle mirroring to BEV, and offline poster suppression + recovery of custom HUB labels and BEV PiP.
+- [x] **intelligent_tracker/world/_minimap_tripwires.py**: Filter inactive tripwires (`active is not False`) and include `"active"` flag in serialized telemetry.
+- [x] **intelligent_tracker/world/minimap.py**: Filter inactive zones in `_build_zones_telemetry()` (keep file `< 230L`).
+- [x] **intelligent_tracker/world/_minimap_render.py**: Skip inactive zones/tripwires in `draw_world_zones_and_transitions()`.
+- [x] **intelligent_tracker/homography.py**: Skip inactive zones in `_draw_bev_zones()`.
+- [x] **dashboard/static/js/bev_minimap.js**: Filter `active !== false` in `drawProjectedZones()` and `drawProjectedTripwires()` (unless `opts.showInactive === true`); respect `opts.visibility` (`zones`, `tripwires`, `trails`, `bboxes`, `track_ids`) mirrored from Live overlay toggles.
+- [x] **dashboard/static/js/studio_overlays.js**: Hide `#live-bev-pip-canvas` when camera is offline/unavailable; reset stale `state.overlays.bev_minimap` on `404`; forward Live overlay visibility flags into `BEVMinimap.render()` and redraw BEV on toggle change.
+- [x] **dashboard/static/js/unified_canvas_overlay.js**: Guard `renderScene()` against offline/unavailable poster state so `CanvasHudOverlay` and `HudHubManager` custom labels are cleared and suppressed while offline (keeping `interactive_canvas.js <= 239L` and `live_player.js <= 340L`).
+- [x] **tests/test_session8_bev_and_offline_overlays.py**: Add backend + Node VM tests for inactive zone/tripwire suppression on BEV/World Map, Live overlay toggle mirroring to BEV, and offline poster suppression + recovery of custom HUB labels and BEV PiP.
 
 **Verifier (OS-agnostic)**:
-- POSIX: `.venv/bin/python -m unittest tests/test_session8_bev_and_offline_overlays.py tests/test_step4_session6_active_zones_and_tripwires.py tests/test_step2_overlays_bev_and_alignment.py tests/test_step1_frontend_bugs.py`
-- Windows: `.venv\Scripts\python.exe -m unittest tests/test_session8_bev_and_offline_overlays.py tests/test_step4_session6_active_zones_and_tripwires.py tests/test_step2_overlays_bev_and_alignment.py tests/test_step1_frontend_bugs.py`
+- [x] POSIX: `.venv/bin/python -m unittest tests/test_session8_bev_and_offline_overlays.py tests/test_step4_session6_active_zones_and_tripwires.py tests/test_step2_overlays_bev_and_alignment.py tests/test_step1_frontend_bugs.py`
+- [x] Windows: `.venv\Scripts\python.exe -m unittest tests/test_session8_bev_and_offline_overlays.py tests/test_step4_session6_active_zones_and_tripwires.py tests/test_step2_overlays_bev_and_alignment.py tests/test_step1_frontend_bugs.py`
