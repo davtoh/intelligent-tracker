@@ -199,51 +199,39 @@
   }
 
   function getSelectedWipeScopes() {
+    if (global.AdminWipeUI?.getSelectedWipeScopes) return global.AdminWipeUI.getSelectedWipeScopes();
     const box = el('admin-wipe-scopes');
     if (!box) return [];
     const scopes = [];
-    box.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
-      if (cb.checked && cb.value) scopes.push(cb.value);
-    });
+    box.querySelectorAll('input[type="checkbox"]').forEach((cb) => { if (cb.checked && cb.value) scopes.push(cb.value); });
     return scopes;
   }
 
   function updateWipeButtonState() {
+    if (global.AdminWipeUI?.updateWipeButtonState) return global.AdminWipeUI.updateWipeButtonState();
     const btn = el('btn-admin-execute-wipe');
-    const tokenEl = el('admin-wipe-confirm-token');
     if (!btn) return;
     if (global.AuthSession?.isAdmin?.() === false || btn.dataset?.rbacViewLocked === '1') {
       btn.disabled = true;
       return;
     }
-    const token = tokenEl ? String(tokenEl.value || '').trim() : '';
-    const scopes = getSelectedWipeScopes();
-    btn.disabled = !(token === 'WIPE' && scopes.length > 0);
+    const token = String(el('admin-wipe-confirm-token')?.value || '').trim();
+    btn.disabled = !(token === 'WIPE' && getSelectedWipeScopes().length > 0);
   }
 
   async function executeWipe() {
+    if (global.AdminWipeUI?.executeWipe) return global.AdminWipeUI.executeWipe({ clearFeedback: () => showFeedback('') });
     const scopes = getSelectedWipeScopes();
     const tokenEl = el('admin-wipe-confirm-token');
-    const confirmToken = tokenEl ? String(tokenEl.value || '').trim() : '';
-    const resBox = el('admin-wipe-result');
+    const confirmToken = String(tokenEl?.value || '').trim();
     const resp = await global.fetch('/api/admin/wipe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ scopes, confirm_token: confirmToken }),
     });
     const data = resp ? await resp.json().catch(() => ({})) : {};
-    if (!resp || !resp.ok) {
-      showFeedback(data.detail || 'Maintenance wipe failed', true);
-      return null;
-    }
+    if (!resp || !resp.ok) { showFeedback(data.detail || 'Maintenance wipe failed', true); return null; }
     if (tokenEl) tokenEl.value = '';
     updateWipeButtonState();
-    const summary = `Wipe ${data.status || 'ok'}: removed ${(data.removed || []).length} target(s).`;
-    if (resBox) {
-      resBox.hidden = false;
-      resBox.textContent = summary;
-    }
-    showFeedback(summary);
     return data;
   }
 

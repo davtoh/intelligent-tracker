@@ -1,0 +1,153 @@
+/* admin_wipe.css — Guarded Maintenance Wipe in-flight state & per-scope result rows */
+
+.admin-wipe-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.58);
+  color: #e2e8f0;
+  min-width: 0;
+}
+
+.admin-wipe-result[hidden] {
+  display: none;
+}
+
+.admin-wipe-result.is-running {
+  border-color: rgba(6, 182, 212, 0.45);
+  background: rgba(8, 51, 68, 0.34);
+  color: #a5f3fc;
+}
+
+.admin-wipe-result.is-ok {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(6, 78, 59, 0.28);
+  color: #a7f3d0;
+}
+
+.admin-wipe-result.is-partial {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(120, 53, 15, 0.28);
+  color: #fde68a;
+}
+
+.admin-wipe-result.is-error {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(127, 29, 29, 0.3);
+  color: #fecaca;
+}
+
+.admin-wipe-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.admin-wipe-summary-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-wipe-scope-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-wipe-scope-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  min-width: 0;
+}
+
+.admin-wipe-scope-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.admin-wipe-scope-name {
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-wipe-scope-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.admin-wipe-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-wipe-badge.is-running {
+  background: rgba(6, 182, 212, 0.22);
+  color: #67e8f9;
+  border: 1px solid rgba(6, 182, 212, 0.45);
+}
+
+.admin-wipe-badge.is-ok {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.admin-wipe-badge.is-partial {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.48);
+}
+
+.admin-wipe-badge.is-error {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.48);
+}
+
+.admin-wipe-badge.is-skipped {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.admin-wipe-scope-errors {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  font-size: 0.74rem;
+  color: #fca5a5;
+  font-family: 'JetBrains Mono', monospace;
+  overflow-wrap: anywhere;
+}
+
+#btn-admin-execute-wipe[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.78;
+}

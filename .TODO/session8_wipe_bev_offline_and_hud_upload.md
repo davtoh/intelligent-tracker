@@ -49,15 +49,15 @@
 
 **Goal**: Lock wipe controls while a wipe is in-flight, remove the duplicate top/bottom banner, display clear progress state, and render per-scope removed/skipped/error feedback.
 
-- [ ] **dashboard/static/js/admin_wipe_ui.js**: Extract wipe execution & UI state (keeping `admin_config_modal.js < 349L`); disable `#btn-admin-execute-wipe`, scope checkboxes, and `#admin-wipe-confirm-token` while in-flight; show active progress text/indicator; render per-scope status badges and error messages in `#admin-wipe-result` only (do not duplicate into `#admin-modal-feedback`); restore controls in `finally`.
-- [ ] **dashboard/static/js/admin_config_modal.js**: Delegate `executeWipe` and wipe state helpers to `window.AdminWipeUI`.
-- [ ] **dashboard/static/css/admin_wipe.css**: Add per-scope wipe status row/badge styles (keeping `admin_modal.css` at its 180L test cap) and wire stylesheet + script in `dashboard/static/partials/scripts_dvr_admin.html` and `dashboard/static/index.html`.
-- [ ] **dashboard/static/partials/modals/admin_modals.html**: Ensure `#admin-wipe-result` container supports structured per-scope status rows.
-- [ ] **tests/test_session8_wipe_ui.py**: Add Node VM tests for in-flight lock, single status banner, and per-scope success/partial/error rendering; verify `tests/test_step5_dvr_timeshift_and_rbac.py` line budgets pass.
+- [x] **dashboard/static/js/admin_wipe_ui.js**: Extract wipe execution & UI state (keeping `admin_config_modal.js < 349L`); disable `#btn-admin-execute-wipe`, scope checkboxes, and `#admin-wipe-confirm-token` while in-flight; show active progress text/indicator; render per-scope status badges and error messages in `#admin-wipe-result` only (do not duplicate into `#admin-modal-feedback`); restore controls in `finally`.
+- [x] **dashboard/static/js/admin_config_modal.js**: Delegate `executeWipe` and wipe state helpers to `window.AdminWipeUI`.
+- [x] **dashboard/static/css/admin_wipe.css**: Add per-scope wipe status row/badge styles (keeping `admin_modal.css` at its 180L test cap) and wire stylesheet + script in `dashboard/static/partials/scripts_dvr_admin.html` and `dashboard/static/index.html`.
+- [x] **dashboard/static/partials/modals/admin_modals.html**: Ensure `#admin-wipe-result` container supports structured per-scope status rows.
+- [x] **tests/test_session8_wipe_ui.py**: Add Node VM tests for in-flight lock, single status banner, and per-scope success/partial/error rendering; verify `tests/test_step5_dvr_timeshift_and_rbac.py` line budgets pass.
 
 **Verifier (OS-agnostic)**:
-- POSIX: `.venv/bin/python -m unittest tests/test_session8_wipe_ui.py tests/test_step5_dvr_timeshift_and_rbac.py`
-- Windows: `.venv\Scripts\python.exe -m unittest tests/test_session8_wipe_ui.py tests/test_step5_dvr_timeshift_and_rbac.py`
+- [x] POSIX: `.venv/bin/python -m unittest tests/test_session8_wipe_ui.py tests/test_step5_dvr_timeshift_and_rbac.py`
+- [x] Windows: `.venv\Scripts\python.exe -m unittest tests/test_session8_wipe_ui.py tests/test_step5_dvr_timeshift_and_rbac.py`
 
 ---
 
