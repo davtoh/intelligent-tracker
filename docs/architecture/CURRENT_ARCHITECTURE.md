@@ -1,11 +1,11 @@
 # Intelligent Tracker — Current Architecture & Alignment Audit
 
-> **Snapshot Basis**: Branch `feature/debug-session-6-perf-improvements` (`HEAD` `f655011`; post-Session 6 M1–M4 + perf follow-ups; Session 7 audit triaged across `ADR-27`).
+> **Snapshot Basis**: Branch `feature/debug-session-6-perf-improvements-regress-audit` (`HEAD` `e19650c`; post-Session 7 Steps 1–3 + regress-audit follow-ups M1–M9; `ADR-27`).
 > **Measured Static & Test Baseline**:
-> - `diagnose.py arch-map` = `528` files (`101,575` lines), `0` upward imports from `intelligent_tracker/` to `dashboard/` or `scripts/`; `1` legacy hard ceiling (`intelligent_tracker/high_objects.py` `523L`).
-> - `diagnose.py surface --verify` = `0` mismatches (`181` API routes, `22` HTML / `600` IDs, `108` JS / `1,307` globals, `34` CSS / `0` `!important`, `0` dead buttons/labels).
-> - `diagnose.py scan --path intelligent_tracker dashboard scripts` = `2` active architectural defects (`DEFECT-001` `matching/session_gallery.py:106`, `DEFECT-002` `matching/_gallery_snapshot.py:82`, `0` tactical; `130` resolved, `67` dismissed); `15/17` workspace probes pass under `.venv` (`multiview_churn_and_recording_probe` stale `_active` stub after `f073425`, `debug_session` historical errors); `6` triaged observations scheduled in Session 7.
-> - `diagnose.py traces` = `11` active cataloged traces (`TRC-032`/`TRC-034` RTSP/USB reconnect exhaustion live; `TRC-033` `write_playlist_atomic` fixed in `f073425`).
+> - `diagnose.py arch-map` = `532` files (`102,596` lines), `0` upward imports from `intelligent_tracker/` to `dashboard/` or `scripts/`; `1` legacy hard ceiling (`intelligent_tracker/high_objects.py` `523L`).
+> - `diagnose.py surface --verify` = `0` mismatches (`182` API routes, `22` HTML / `603` IDs, `110` JS / `1,328` globals, `34` CSS / `0` `!important`, `0` dead buttons/labels).
+> - `diagnose.py scan --path intelligent_tracker dashboard scripts` = `0` active defects (`0` tactical, `0` architectural; `135` resolved, `67` dismissed).
+> - Probes & traces: not re-run in this documentation sync (`RA-10`).
 > **Reference Target**: [Ideal World Architecture & Target Blueprint](IDEAL_WORLD_ARCHITECTURE.md) (`ADRs 01–27`, Layers 1–5).
 
 ### Pre-Run Verification One-Liners

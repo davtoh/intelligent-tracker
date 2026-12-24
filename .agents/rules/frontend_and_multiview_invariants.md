@@ -27,9 +27,9 @@ description: Apply when editing dashboard/static/ (HTML, CSS, JS), multiview (/w
   - `dashboard/static/js/processing_mode.js < 220` lines (reading `data.camera_states` with `data.cameras` fallback)
   - `dashboard/static/css/processing_mode.css < 140` lines
   - `dashboard/static/js/scheduler_hud.js < 180` lines
-  - `dashboard/static/interactive_canvas.js < 240` lines (centralize scale-factor resolution in `getActiveScales()` and keep `live-stream-img || video-stream` fallback)
-  - `dashboard/static/camera_ai_config.js < 280` lines
-  - `dashboard/static/js/studio.js <= 350` lines
+  - `dashboard/static/js/interactive_canvas.js < 240` lines (centralize scale-factor resolution in `getActiveScales()` and keep `live-stream-img || video-stream` fallback)
+  - `dashboard/static/js/camera_ai_config.js < 280` lines
+  - `dashboard/static/studio.js <= 350` lines
   - `dashboard/static/camera_manager.js <= 366` lines
   - `dashboard/static/app.js <= 340` lines (`test_step1_studio_multiview_playback_and_tag_queue.py`)
   - `dashboard/static/js/scrubber_overlay.js == 344` lines (`test_step3_session5_library_and_markers.py`, `<= 344` in `test_step2_session4_timestamps_frontend.py`)

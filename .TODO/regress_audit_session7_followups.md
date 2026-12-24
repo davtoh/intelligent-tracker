@@ -104,7 +104,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P1 — Medium-Severity Edge Cases, RBAC UI Guards & Docs Parity
 
-- [ ] **documentation/dashboard.rst**: Document missing Session 7 features and sync stale snapshots (`RA-10`): add `StageProfiler`, `ProcessMonitorPerf`, `GET /api/processes` / `POST /api/processes/jobs/{job_id}/cancel`, `LiveRenderScheduler`, and `X-Diagnostics-Client: hud` mutation gating; refresh `docs/architecture/CURRENT_ARCHITECTURE.md` top snapshot (`f655011` -> current HEAD) and fix stale paths/line counts in `AGENTS.md` and `.agents/rules/frontend_and_multiview_invariants.md` (keeping `studio_canvas.js <= 245L` aligned).
+- [x] **documentation/dashboard.rst**: Document missing Session 7 features and sync stale snapshots (`RA-10`): add `StageProfiler`, `ProcessMonitorPerf`, `GET /api/processes` / `POST /api/processes/jobs/{job_id}/cancel`, `LiveRenderScheduler`, and `X-Diagnostics-Client: hud` mutation gating; refresh `docs/architecture/CURRENT_ARCHITECTURE.md` top snapshot (`f655011` -> current HEAD) and fix stale paths/line counts in `AGENTS.md` and `.agents/rules/frontend_and_multiview_invariants.md` (keeping `studio_canvas.js <= 245L` aligned).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
