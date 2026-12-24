@@ -64,6 +64,34 @@ Key Capabilities
 7. **Real-time Security Alerts Log**:
    Instant toast notifications for critical events (`IntrusionAlert`, `RestrictedEntityAlert`, `OccupancyThresholdEvent`).
 
+Pipeline Profiler, Process Monitor & Live Render Coalescing
+-----------------------------------------------------------
+
+- **Per-Camera ``StageProfiler`` (``intelligent_tracker/pipeline/stage_profiler.py``)**:
+  Thread-safe, ring-buffered profiler (``window_size=60``, ``ewma_alpha=0.2``) operating strictly on
+  ``time.monotonic()``. Shared between ``StreamManager`` and ``FrameProcessor`` via
+  ``dashboard/services/stream_worker_io.py``, it tracks ``capture_fps``, ``worker_fps``, ``ai_fps``,
+  ``frames_dropped``, ``drop_rate_pct``, ``replay_reloads``, EWMA ``stage_ms``, and nearest-rank
+  ``stage_p95_ms`` across ``detect_ms``, ``track_ms``, ``reid_ms``, ``analytics_ms``, ``encode_ms``,
+  and ``telemetry_ms``. It emits a dominant ``bottleneck`` label (``replay_reload`` when
+  ``replay_reloads > 1``, ``frame_drops`` when ``drop_rate_pct >= 10.0``, top stage name when
+  ``>= 1.0 ms``, else ``none``). Optional profiler fields are attached to telemetry via
+  ``dashboard/services/stream_telemetry.py`` and exposed in ``ProcessMonitorService``.
+
+- **``ProcessMonitorPerf`` Panel (``dashboard/static/js/process_monitor_perf.js``)**:
+  Renders the per-camera Pipeline Profiler & Bottlenecks section inside ``#modal-process-monitor``
+  (``#pm-perf-list``) only while the modal is open. Each row shows ``Cap / Wkr / AI FPS``,
+  ``Drops %``, ``Lag ms``, ``Reloads``, color-coded EWMA/p95 stage chips, and severity badges
+  (``is-ok``, ``is-warn``, ``is-crit``).
+
+- **``LiveRenderScheduler`` (``dashboard/static/js/live_render_scheduler.js``)**:
+  Coalesces high-frequency WebSocket telemetry redraws into a single ``requestAnimationFrame``
+  callback (``schedule``, ``flush``, ``cancel``, ``isScheduled``, ``getStats``) and caches element
+  ``DOMRect`` objects in a ``WeakMap`` invalidated by ``ResizeObserver`` and passive ``resize`` /
+  ``scroll`` epoch bumps (``getRect``, ``observeRect``, ``invalidateRect``) to eliminate forced
+  layout reads on every frame tick. Used by ``dashboard/static/app.js`` and
+  ``dashboard/static/js/interactive_canvas.js``.
+
 REST & WebSocket API Reference
 ------------------------------
 
@@ -144,6 +172,8 @@ REST API Endpoints
 - ``GET /api/world/timeline``: BM25 full-text and structured search across indexed world timeline events.
 - ``GET /api/world/snapshot``: Return full live ``WorldGraph`` topology and entity snapshot.
 - ``GET /api/world/entities``: List active ``WorldEntity`` nodes with optional ``camera_id`` and ``min_confidence`` filters.
+- ``GET /api/processes``: Return a role-scoped snapshot of background video jobs, DVR rings, live AI scheduler/profiler telemetry, and host metrics via ``ProcessMonitorService`` (supports optional ``stall_threshold_s`` query param, ``1.0–3600.0``).
+- ``POST /api/processes/jobs/{job_id}/cancel``: Cancel a running or pending job when the caller is ``ADMIN`` or the job owner (self-scoped ``Role.VIEW`` cancellation permitted in ``auth_middleware.py`` with ownership enforced server-side; returns ``403`` for non-owners and ``404`` for unknown job IDs).
 
 Modernized Responsive UI & Ergonomics (Milestone 10)
 ----------------------------------------------------
@@ -310,8 +340,13 @@ For structured visual audits, the dashboard also implements the **Tier A (Adapte
 in ``dashboard/services/diagnostic_bridge.py`` and ``dashboard/app.py``:
 
 - **Activation & Security Gate**: Set ``FRONTIER_DEBUG_OBSERVATIONS=1`` in local development only. When unset, no
-  ``/api/diagnostics/*`` routes are mounted (all return ``404``) and no HUD script is injected. Requests from
-  non-loopback hosts return ``403``. Observations are stored locally in ``.diagnostics/`` (gitignored) and never
+  ``/api/diagnostics/*`` routes are mounted (all return ``404``) and no HUD script is injected. In
+  ``dashboard/services/auth_middleware.py``, ``/api/diagnostics/*`` is decoupled from standard RBAC auth and
+  strictly enforces unproxied loopback access: requests carrying forwarding headers (``x-forwarded-for``,
+  ``forwarded``, ``x-real-ip``, ``x-forwarded-host``) or originating from non-loopback hosts return ``403``.
+  Mutating methods (``POST``, ``PUT``, ``PATCH``, ``DELETE``) additionally require both a same-origin request
+  (``Sec-Fetch-Site: same-origin`` or ``Origin`` matching ``Host``) and the ``X-Diagnostics-Client: hud`` header
+  (returning ``403`` otherwise). Observations are stored locally in ``.diagnostics/`` (gitignored) and never
   leave the machine; ``value``, ``password``, ``authorization``, and ``cookie`` fields are redacted server-side.
 - **Endpoints**: ``GET /api/diagnostics/health``, ``POST /api/diagnostics/observation`` (supports ``?dry_run=1``),
   ``GET /api/diagnostics/observations``, ``GET /api/diagnostics/observations/{id_or_fingerprint}``, and

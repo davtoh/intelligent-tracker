@@ -51,9 +51,9 @@ class TestThumbnailCache(unittest.TestCase):
         cache = ThumbnailCache("cam_01")
         cache.acquire_lease("s1", 320, 2)
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
-        self.assertEqual(cache.update_frame(frame, seq=1, timestamp_s=10.0), [320])
-        self.assertEqual(cache.update_frame(frame, seq=2, timestamp_s=10.2), [])
-        self.assertEqual(cache.update_frame(frame, seq=3, timestamp_s=10.5), [320])
+        self.assertEqual(cache.update_frame(frame, seq=1, timestamp_s=10.0, mono_s=10.0), [320])
+        self.assertEqual(cache.update_frame(frame, seq=2, timestamp_s=10.2, mono_s=10.2), [])
+        self.assertEqual(cache.update_frame(frame, seq=3, timestamp_s=10.5, mono_s=10.5), [320])
         self.assertEqual(cache.get_latest(320).seq, 3)
 
         cache.release_lease("s1")

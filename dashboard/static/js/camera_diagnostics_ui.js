@@ -37,6 +37,10 @@
     }, 3000);
   }
 
+  function isViewLockedControl(btn) {
+    return window.AuthSession?.isAdmin?.() === false || btn?.dataset?.rbacViewLocked === '1';
+  }
+
   function bindDiagActionButton(btn, urlForCam, label, busyLabel, idleLabel, onSuccess) {
     if (!btn) return;
     btn.addEventListener('click', async () => {
@@ -55,7 +59,7 @@
       } catch (e) {
         showToast(`Network error: ${e.message}`, 'error');
       } finally {
-        btn.disabled = false;
+        btn.disabled = isViewLockedControl(btn);
         btn.textContent = idleLabel;
       }
     });
@@ -153,7 +157,7 @@
       return null;
     } finally {
       if (btn) {
-        btn.disabled = false;
+        btn.disabled = isViewLockedControl(btn);
         btn.textContent = origText || '🔄 Retry Connection';
       }
     }
@@ -230,7 +234,11 @@
           </button>
         </div>
       `;
-      banner.querySelector('#btn-banner-retry')?.addEventListener('click', (e) => retryCameraConnection(diag.camera_id, e.currentTarget));
+      const retryBtn = banner.querySelector('#btn-banner-retry');
+      if (retryBtn && window.AuthSession?.isAdmin?.() === false) {
+        window.AuthViewGuards?.applyViewGuards?.(false);
+      }
+      retryBtn?.addEventListener('click', (e) => retryCameraConnection(diag.camera_id, e.currentTarget));
       banner.querySelector('#btn-banner-diagnose')?.addEventListener('click', () => openDiagnosticModal(diag.camera_id));
       return;
     }

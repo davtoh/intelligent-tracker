@@ -21,6 +21,7 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
 DIAGNOSTICS_PREFIX = "/api/diagnostics"
 DIAGNOSTICS_CLIENT_HEADER = "x-diagnostics-client"
 DIAGNOSTICS_CLIENT_VALUE = "hud"
+DIAGNOSTICS_PROXY_HEADERS = frozenset({"x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host"})
 
 EXEMPT_EXACT_PATHS = frozenset({
     "/",
@@ -133,9 +134,14 @@ def is_same_origin_request(headers: Mapping[str, str]) -> bool:
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return False
         host = lowered.get("host", "").strip().lower()
-        if host and parsed.netloc.lower() != host:
+        if not host or parsed.netloc.lower() != host:
             return False
     return bool(sec_fetch_site == "same-origin" or origin)
+
+
+def _has_proxy_headers(headers: Mapping[str, str]) -> bool:
+    """Return True if the request carries any proxy forwarding header."""
+    return any(str(k).lower() in DIAGNOSTICS_PROXY_HEADERS for k in headers)
 
 
 def _evaluate_diagnostics_policy(
@@ -144,13 +150,22 @@ def _evaluate_diagnostics_policy(
     headers: dict[str, str],
     client_host: str,
 ) -> tuple[bool, tuple[int, dict[str, Any]] | None]:
-    """Gate /api/diagnostics/* with env flag, loopback host, same-origin, and HUD header."""
+    """Gate /api/diagnostics/* with env flag, unproxied loopback, same-origin, and HUD header.
+
+    Because dashboard/server.py enables Uvicorn proxy_headers=True with optional
+    FORWARDED_ALLOW_IPS, scope["client"] can be rewritten by trusted proxies (or any
+    peer if FORWARDED_ALLOW_IPS="*"). Reject forwarding headers outright so proxied
+    or spoofed requests cannot satisfy the loopback check. Configure FORWARDED_ALLOW_IPS
+    with explicit trusted proxy IPs only (never "*").
+    """
     if path != DIAGNOSTICS_PREFIX and not path.startswith(DIAGNOSTICS_PREFIX + "/"):
         return False, None
     from dashboard.services.diagnostic_bridge import observations_enabled
 
     if not observations_enabled():
         return True, (404, {"error": "not_found", "detail": "Diagnostics endpoint is disabled"})
+    if _has_proxy_headers(headers):
+        return True, (403, {"error": "forbidden", "detail": "Diagnostics endpoints reject proxied requests"})
     host = (client_host or "").strip().lower()
     if host not in LOOPBACK_HOSTS:
         return True, (403, {"error": "forbidden", "detail": "Diagnostics endpoints are restricted to loopback"})

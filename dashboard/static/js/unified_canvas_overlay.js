@@ -166,22 +166,16 @@
       if (!Array.isArray(pts) || pts.length < 3) return;
       const breached = isActive && Boolean(zone.is_breached);
       ctx.save();
-      if (!isActive) {
-        ctx.globalAlpha = 0.45;
-        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6, 4]);
-      }
+      if (!isActive) { ctx.globalAlpha = 0.45; ctx.setLineDash?.([6, 4]); }
       ctx.beginPath();
       pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(ox + pt[0] * sx, oy + pt[1] * sy) : ctx.lineTo(ox + pt[0] * sx, oy + pt[1] * sy)));
       ctx.closePath();
       ctx.fillStyle = !isActive ? 'rgba(148, 163, 184, 0.10)' : (breached ? 'rgba(244, 63, 94, 0.22)' : 'rgba(16, 185, 129, 0.14)');
       ctx.strokeStyle = !isActive ? '#94a3b8' : (breached ? '#f43f5e' : '#10b981');
-      ctx.lineWidth = 2;
-      ctx.fill(); ctx.stroke();
-      if (!isActive && typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
-      const occ = isActive && zone.occupancy != null ? ` (${zone.occupancy})` : '';
-      const label = `${zone.name || 'Zone'}${occ}${isActive ? '' : ' [Inactive]'}`;
-      const labelBg = !isActive ? 'rgba(71, 85, 105, 0.85)' : (breached ? 'rgba(190, 18, 60, 0.9)' : 'rgba(4, 120, 87, 0.9)');
-      drawLabelPill(ctx, label, ox + pts[0][0] * sx, oy + pts[0][1] * sy, { labelBg });
+      ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
+      if (!isActive) ctx.setLineDash?.([]);
+      const occ = isActive && zone.occupancy != null ? ` (${zone.occupancy})` : '', label = `${zone.name || 'Zone'}${occ}${isActive ? '' : ' [Inactive]'}`;
+      drawLabelPill(ctx, label, ox + pts[0][0] * sx, oy + pts[0][1] * sy, { labelBg: !isActive ? 'rgba(71, 85, 105, 0.85)' : (breached ? 'rgba(190, 18, 60, 0.9)' : 'rgba(4, 120, 87, 0.9)') });
       ctx.restore();
     });
   }
@@ -233,28 +227,33 @@
     if (!ctx || !heatmap) return;
     const grid = Array.isArray(heatmap) ? heatmap : heatmap.grid;
     if (!Array.isArray(grid) || grid.length === 0 || !Array.isArray(grid[0])) return;
-    const rows = grid.length, cols = grid[0].length;
-    const maxVal = Number(heatmap.max) > 0 ? Number(heatmap.max) : 1;
-    const cellW = (transform?.renderW || ctx.canvas?.width || cols) / cols;
-    const cellH = (transform?.renderH || ctx.canvas?.height || rows) / rows;
+    const rows = grid.length, cols = grid[0].length, maxVal = Number(heatmap.max) > 0 ? Number(heatmap.max) : 1;
+    const cellW = (transform?.renderW || ctx.canvas?.width || cols) / cols, cellH = (transform?.renderH || ctx.canvas?.height || rows) / rows;
     const { ox, oy } = unpackTransform(transform);
     ctx.save();
     for (let r = 0; r < rows; r += 1) {
       for (let c = 0; c < cols; c += 1) {
         const norm = Math.min(1, Math.max(0, Number(grid[r][c]) / maxVal));
-        if (norm <= 0.02) continue;
-        ctx.fillStyle = `rgba(239, 68, 68, ${(norm * 0.55).toFixed(3)})`;
-        ctx.fillRect(ox + c * cellW, oy + r * cellH, cellW + 0.5, cellH + 0.5);
+        if (norm > 0.02) { ctx.fillStyle = `rgba(239, 68, 68, ${(norm * 0.55).toFixed(3)})`; ctx.fillRect(ox + c * cellW, oy + r * cellH, cellW + 0.5, cellH + 0.5); }
       }
     }
     ctx.restore();
   }
 
+  function isOfflineScene(scene) {
+    if (scene.offline === true) return true;
+    if (!scene.cameraId) return false;
+    const cam = window.CameraManager?.getActiveCameras?.()?.find?.((c) => c.id === scene.cameraId);
+    if (cam && ['offline', 'error', 'disabled'].includes(String(cam.status || '').toLowerCase())) return true;
+    const img = typeof document !== 'undefined' ? document.getElementById('live-stream-img') : null, poster = window.LivePlayer?.OFFLINE_POSTER_SVG;
+    const activeCam = window.App?.getActiveCameraId?.() || (typeof document !== 'undefined' ? document.getElementById('active-camera-select')?.value : null);
+    return Boolean(img && poster && img.src === poster && (!activeCam || activeCam === scene.cameraId));
+  }
   function renderScene(ctx, scene = {}) {
     if (!ctx) return;
-    const vis = { ...DEFAULT_VISIBILITY, ...(scene.visibility || {}) };
-    const transform = scene.transform || { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 };
+    const offline = isOfflineScene(scene), vis = { ...DEFAULT_VISIBILITY, ...(scene.visibility || {}) }, transform = scene.transform || { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 };
     if (scene.clear !== false && scene.clearWidth && scene.clearHeight) ctx.clearRect(0, 0, scene.clearWidth, scene.clearHeight);
+    if (offline) return;
     if (vis.heatmap && scene.heatmap) drawHeatmapLayer(ctx, scene.heatmap, transform);
     if (vis.zones && scene.zones) drawZones(ctx, scene.zones, transform);
     if (vis.tripwires && scene.tripwires) drawTripwires(ctx, scene.tripwires, transform);

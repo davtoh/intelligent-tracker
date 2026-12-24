@@ -3,13 +3,12 @@
 from copy import deepcopy
 import os
 from pathlib import Path
-import shutil
 import tempfile
 import threading
 from typing import Any
 import yaml
 
-from dashboard.services.data_reset_service import build_reset_plan, execute_reset_items, resolve_reset_paths
+from dashboard.services.admin_wipe_service import WIPE_SCOPES as WIPE_SCOPES, wipe_custom_data as _run_wipe_custom_data
 from dashboard.services.dvr_service import get_dvr_service
 
 DEFAULT_SETTINGS_PATH = Path("configs/app_settings.yaml")
@@ -21,7 +20,6 @@ AVAILABLE_PROFILES: dict[str, str] = {
     "alert_demo": "configs/alert_demo.yaml",
 }
 
-WIPE_SCOPES = frozenset({"db", "crops", "reports", "videos", "dvr", "debug_session"})
 _FORBIDDEN_SECRET_KEYS = frozenset({
     "password", "admin_password", "password_hash", "secret",
     "shared_secret", "session_secret", "api_key", "token",
@@ -266,58 +264,24 @@ class AdminConfigService:
         result["active_profile_path"] = AVAILABLE_PROFILES[name]
         return result
 
-    def wipe_custom_data(self, scopes: list[str], confirm_token: str, *, base_dir: Path | None = None) -> dict[str, Any]:
+    def wipe_custom_data(
+        self,
+        scopes: list[str],
+        confirm_token: str,
+        *,
+        base_dir: Path | None = None,
+        db: Any = None,
+    ) -> dict[str, Any]:
         """Selectively wipe requested data scopes when guarded by confirm_token == 'WIPE'."""
-        if confirm_token != "WIPE":
-            raise ValueError("Confirmation token must be exact string 'WIPE'")
-        requested = [str(s).strip().lower() for s in (scopes or []) if str(s).strip()]
-        if not requested:
-            raise ValueError("At least one wipe scope must be specified")
-        invalid = [s for s in requested if s not in WIPE_SCOPES]
-        if invalid:
-            raise ValueError(f"Invalid wipe scopes: {invalid}. Allowed: {sorted(WIPE_SCOPES)}")
-        if "dvr" in requested or "videos" in requested:
-            _assert_wipe_scopes_idle(requested, self._dvr_service, self._camera_pool, self._video_job_manager)
-        paths = resolve_reset_paths(base_dir)
-        plan = {item.key: item for item in build_reset_plan(paths)}
-        selected_items = [plan[s] for s in requested if s != "dvr" and s in plan]
-        removed, errors = self._wipe_dvr_cache(paths) if "dvr" in requested else ([], [])
-        if selected_items:
-            summary = execute_reset_items(selected_items, repo_root=paths.repo_root)
-            removed.extend(str(i.get("key")) for i in summary.get("items", []) if i.get("files_removed", 0) > 0)
-            errors.extend(summary.get("errors", []))
-        return {"status": "ok" if not errors else "partial", "scopes": requested, "removed": removed, "errors": errors}
-
-    @staticmethod
-    def _wipe_dvr_cache(paths: Any) -> tuple[list[str], list[str]]:
-        dvr_dir = paths.videos_dir / ".dvr"
-        if not dvr_dir.exists():
-            return [], []
-        try:
-            shutil.rmtree(dvr_dir, ignore_errors=False)
-            return [str(dvr_dir)], []
-        except OSError as exc:
-            return [], [f"{dvr_dir}: {exc}"]
-
-
-def _assert_wipe_scopes_idle(requested: list[str], dvr_service: Any, pool: Any, job_mgr: Any) -> None:
-    """Reject wiping DVR/videos while active recordings or transcode jobs are running."""
-    svc = dvr_service if dvr_service is not None else get_dvr_service()
-    active_dvr = svc.list_sessions(active_only=True) if hasattr(svc, "list_sessions") else []
-    if active_dvr:
-        raise ValueError(f"Cannot wipe DVR/videos while {len(active_dvr)} active DVR session(s) are running")
-    if "videos" not in requested:
-        return
-    if pool is None:
-        import dashboard.dependencies as _deps
-        pool = getattr(_deps, "_camera_pool", None)
-    if pool is not None and any(getattr(m, "is_recording", False) for m in list(getattr(pool, "streams", {}).values())):
-        raise ValueError("Cannot wipe videos while active camera recording(s) are running")
-    if job_mgr is None:
-        from dashboard.services.video_jobs_service import get_video_job_manager
-        job_mgr = get_video_job_manager()
-    if job_mgr is not None and hasattr(job_mgr, "list_jobs") and any(getattr(j, "job_type", "") == "transcode" for j in job_mgr.list_jobs(active_only=True)):
-        raise ValueError("Cannot wipe videos while active transcode job(s) are running")
+        return _run_wipe_custom_data(
+            scopes,
+            confirm_token,
+            base_dir=base_dir,
+            dvr_service=self._dvr_service,
+            camera_pool=self._camera_pool,
+            video_job_manager=self._video_job_manager,
+            db=db,
+        )
 
 
 _service_lock = threading.Lock()
