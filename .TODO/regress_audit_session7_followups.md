@@ -96,7 +96,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P1 — Medium-Severity Edge Cases, RBAC UI Guards & Docs Parity
 
-- [ ] **documentation/deployment.rst**: Fix the cookie name (`view_stepdown` -> `it_view_stepdown` per `dashboard/services/auth_service.py`) and move `POST /api/auth/resume-superuser` documentation (`RA-09`) out of the `intelligent-tracker-ctl` bullet into the dashboard RBAC/auth section.
+- [x] **documentation/deployment.rst**: Fix the cookie name (`view_stepdown` -> `it_view_stepdown` per `dashboard/services/auth_service.py`) and move `POST /api/auth/resume-superuser` documentation (`RA-09`) out of the `intelligent-tracker-ctl` bullet into the dashboard RBAC/auth section.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
