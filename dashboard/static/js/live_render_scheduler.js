@@ -9,8 +9,9 @@
 
   const _rectCache = new WeakMap();
   const _observed = new WeakSet();
+  const _DEFAULT_SLOT = Symbol('default');
+  const _pendingFns = new Map();
   let _rafId = null;
-  let _pendingFn = null;
   let _epoch = 0;
   let _scheduledCount = 0;
   let _executedCount = 0;
@@ -23,7 +24,7 @@
     _windowListenersBound = true;
     const bump = () => { _epoch += 1; };
     root.addEventListener('resize', bump, { passive: true });
-    root.addEventListener('scroll', bump, { passive: true });
+    root.addEventListener('scroll', bump, { passive: true, capture: true });
   }
 
   function _ensureObserver() {
@@ -88,18 +89,21 @@
 
   function _runPending() {
     _rafId = null;
-    const fn = _pendingFn;
-    _pendingFn = null;
-    if (typeof fn === 'function') {
-      _executedCount += 1;
-      fn();
+    if (_pendingFns.size === 0) return;
+    const batch = Array.from(_pendingFns.values());
+    _pendingFns.clear();
+    for (const fn of batch) {
+      if (typeof fn === 'function') {
+        _executedCount += 1;
+        fn();
+      }
     }
   }
 
-  function schedule(fn) {
+  function schedule(fn, key) {
     if (typeof fn !== 'function') return false;
     _scheduledCount += 1;
-    _pendingFn = fn;
+    _pendingFns.set(key === undefined ? _DEFAULT_SLOT : key, fn);
     if (typeof root.requestAnimationFrame !== 'function') {
       _runPending();
       return true;
@@ -121,7 +125,7 @@
       root.cancelAnimationFrame(_rafId);
     }
     _rafId = null;
-    _pendingFn = null;
+    _pendingFns.clear();
   }
 
   root.LiveRenderScheduler = {

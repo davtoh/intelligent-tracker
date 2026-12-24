@@ -112,6 +112,6 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: Low-Severity Hygiene
 
-- [ ] **dashboard/static/js/live_render_scheduler.js**: Address minor hygiene items (`RA-11`): use `{ passive: true, capture: true }` for scroll invalidation and support multiple pending callbacks if needed; pass/require `mono_s` consistently in `dashboard/services/multiview/thumbnail_cache.py`; guard `rbacViewLocked` inside `setActionButtonsDisabled()` in `dashboard/static/js/video_batch_reports.js`.
+- [x] **dashboard/static/js/live_render_scheduler.js**: Address minor hygiene items (`RA-11`): use `{ passive: true, capture: true }` for scroll invalidation and support multiple pending callbacks if needed; pass/require `mono_s` consistently in `dashboard/services/multiview/thumbnail_cache.py`; guard `rbacViewLocked` inside `setActionButtonsDisabled()` in `dashboard/static/js/video_batch_reports.js`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
