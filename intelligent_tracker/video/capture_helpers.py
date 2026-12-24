@@ -121,6 +121,27 @@ def probe_capture_dimensions(
     return (w if w > 0 else None), (h if h > 0 else None), valid_fps
 
 
+def can_retry_reconnect(worker: Any, reconnect_attempts: int) -> bool:
+    """Return True when auto-reconnect is enabled and attempts remain below limit."""
+    return bool(
+        worker.auto_reconnect
+        and (worker.max_reconnect_attempts == 0 or reconnect_attempts < worker.max_reconnect_attempts)
+    )
+
+
+def mark_reconnect_exhausted(worker: Any, message: str = "Stream closed and reconnect exhausted.") -> None:
+    """Stop worker, mark EOF, and enqueue None sentinel when reconnect attempts are exhausted."""
+    logger.error("VideoSource '%s': %s", worker.source, message)
+    worker._running = False
+    worker._eof = True
+    q = getattr(worker, "_queue", None)
+    if q is not None:
+        try:
+            q.put_nowait(None)
+        except Exception:
+            pass
+
+
 def handle_file_eof(worker: Any) -> None:
     """Mark non-looping file source at EOF and push None sentinel."""
     worker._eof = True
@@ -187,11 +208,13 @@ def handle_read_failure_helper(
 
 
 __all__ = [
+    "can_retry_reconnect",
     "compute_aspect_bounds",
     "compute_capture_timing",
     "compute_reconnect_backoff",
     "handle_file_eof",
     "handle_read_failure_helper",
+    "mark_reconnect_exhausted",
     "probe_capture_dimensions",
     "requires_physical_camera",
     "resolve_physical_webcam_index",

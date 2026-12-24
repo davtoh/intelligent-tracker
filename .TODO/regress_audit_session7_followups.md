@@ -72,7 +72,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P1 — Medium-Severity Edge Cases, RBAC UI Guards & Docs Parity
 
-- [ ] **intelligent_tracker/video/capture_worker.py**: Enforce `self.max_reconnect_attempts` and set `self._running = False; self._eof = True` on exhaustion inside `_handle_empty_frame()` (`RA-06`) to match `_handle_reconnection()`, preventing unbounded reconnect loops on non-file streams that reopen cleanly and immediately return empty frames.
+- [x] **intelligent_tracker/video/capture_worker.py**: Enforce `self.max_reconnect_attempts` and set `self._running = False; self._eof = True` on exhaustion inside `_handle_empty_frame()` (`RA-06`) to match `_handle_reconnection()`, preventing unbounded reconnect loops on non-file streams that reopen cleanly and immediately return empty frames.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 

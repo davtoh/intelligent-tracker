@@ -10,9 +10,11 @@ import numpy as np
 
 from intelligent_tracker.camera_device import CameraDeviceHandler
 from intelligent_tracker.video.capture_helpers import (
+    can_retry_reconnect,
     compute_capture_timing,
     compute_reconnect_backoff,
     handle_file_eof,
+    mark_reconnect_exhausted,
     probe_capture_dimensions,
     requires_physical_camera,
     resolve_physical_webcam_index,
@@ -196,17 +198,8 @@ class CaptureWorkerMixin:
     def _handle_reconnection(self, reconnect_attempts: int) -> Tuple[bool, int]:
         """Attempt auto-reconnect backoff when stream connection is lost."""
         self._is_connected = False
-        can_retry = self.auto_reconnect and (
-            self.max_reconnect_attempts == 0 or reconnect_attempts < self.max_reconnect_attempts
-        )
-        if not can_retry:
-            logger.error("VideoSource '%s': Stream closed and reconnect exhausted.", self.source)
-            self._running = False
-            self._eof = True
-            try:
-                self._queue.put_nowait(None)
-            except Exception:
-                pass
+        if not can_retry_reconnect(self, reconnect_attempts):
+            mark_reconnect_exhausted(self)
             return False, reconnect_attempts
 
         reconnect_attempts += 1
@@ -244,22 +237,23 @@ class CaptureWorkerMixin:
                 return not should_exit, consecutive_empty, reconnect_attempts
 
         self._is_connected = False
-        if self.auto_reconnect and not self.is_file:
-            reconnect_attempts += 1
-            self._reconnections += 1
-            delay = compute_reconnect_backoff(
-                reconnect_attempts,
-                base_delay=self.reconnect_delay,
-                max_backoff=getattr(self, "max_reconnect_backoff", 30.0),
-            )
-            if self._stop_event.wait(timeout=delay):
-                return False, consecutive_empty, reconnect_attempts
-            if self._cap:
-                CameraDeviceHandler.safe_release(self._cap, settle_delay=0.25)
-                self._cap = None
-            self._open_capture()
-            return True, consecutive_empty, reconnect_attempts
-        return False, consecutive_empty, reconnect_attempts
+        if not can_retry_reconnect(self, reconnect_attempts):
+            mark_reconnect_exhausted(self, "Empty frames persisted and reconnect exhausted.")
+            return False, consecutive_empty, reconnect_attempts
+        reconnect_attempts += 1
+        self._reconnections += 1
+        delay = compute_reconnect_backoff(
+            reconnect_attempts,
+            base_delay=self.reconnect_delay,
+            max_backoff=getattr(self, "max_reconnect_backoff", 30.0),
+        )
+        if self._stop_event.wait(timeout=delay):
+            return False, consecutive_empty, reconnect_attempts
+        if self._cap:
+            CameraDeviceHandler.safe_release(self._cap, settle_delay=0.25)
+            self._cap = None
+        self._open_capture()
+        return True, consecutive_empty, reconnect_attempts
 
     def _record_fps_telemetry(self, now: float) -> None:
         """Update sliding window frame rate telemetry."""

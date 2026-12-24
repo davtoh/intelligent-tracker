@@ -146,6 +146,50 @@ class TestStep1Session7PerfAndRtsp(unittest.TestCase):
         self.assertIsNone(frame)
         start_spy.assert_not_called()
 
+    def test_empty_frame_exhaustion_sets_eof_and_bounds_clean_reopens(self) -> None:
+        """Non-file stream returning empty frames after clean reopen stops at max_reconnect_attempts."""
+        rtsp = VideoSource(
+            source="rtsp://example.invalid/empty",
+            auto_reconnect=True,
+            reconnect_delay=0.0,
+            max_reconnect_attempts=2,
+        )
+        rtsp._running = True
+        rtsp._cap = MagicMock()
+        rtsp._cap.isOpened.return_value = True
+        rtsp._read_guard = MagicMock(is_reconnecting=False, last_read_timed_out=False)
+        rtsp._read_guard.read.return_value = (False, None)
+        reopen_calls = 0
+
+        def fake_open() -> bool:
+            nonlocal reopen_calls
+            reopen_calls += 1
+            rtsp._cap = MagicMock()
+            rtsp._cap.isOpened.return_value = True
+            return True
+
+        with patch.object(rtsp, "_open_capture", side_effect=fake_open), \
+                patch("intelligent_tracker.video.capture_worker.CameraDeviceHandler.safe_release"):
+            rtsp._capture_worker()
+
+        self.assertEqual(reopen_calls, 2)
+        self.assertFalse(rtsp._running)
+        self.assertTrue(rtsp._eof)
+        self.assertIsNone(rtsp._queue.get_nowait())
+        with patch.object(rtsp, "start") as start_spy:
+            ret, frame = rtsp.read(timeout=0.05)
+        self.assertFalse(ret)
+        self.assertIsNone(frame)
+        start_spy.assert_not_called()
+
+        no_retry = VideoSource(source="rtsp://example.invalid/noretry", auto_reconnect=False, max_reconnect_attempts=5)
+        no_retry._running = True
+        keep, _, _ = no_retry._handle_empty_frame(0, 0)
+        self.assertFalse(keep)
+        self.assertFalse(no_retry._running)
+        self.assertTrue(no_retry._eof)
+        self.assertIsNone(no_retry._queue.get_nowait())
+
     def test_gallery_mismatch_warnings_and_counters(self) -> None:
         mgr = SessionGalleryManager()
         ent = SessionEntity(
