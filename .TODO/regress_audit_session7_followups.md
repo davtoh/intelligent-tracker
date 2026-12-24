@@ -40,7 +40,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P0 — High-Severity Security, Rule & Doc-Parity Findings
 
-- [ ] **.diagnostics/probes/pipeline_perf_and_replay_probe.py**: Update `_write_synthetic_mp4()` (`RA-02`) to iterate `("mp4v", "avc1")` and validate `writer.isOpened()` and `st_size > 0` per `.agents/rules/pipeline_and_db_invariants.md`, and bring the 4 older probes (`cold_boot_world_probe.py`, `multiview_grid_wake_probe.py`, `replay_pipeline_probe.py`, `video_studio_contract_probe.py`) into parity.
+- [x] **.diagnostics/probes/pipeline_perf_and_replay_probe.py**: Update `_write_synthetic_mp4()` (`RA-02`) to iterate `("mp4v", "avc1")` and validate `writer.isOpened()` and `st_size > 0` per `.agents/rules/pipeline_and_db_invariants.md`, and bring the 4 older probes (`cold_boot_world_probe.py`, `multiview_grid_wake_probe.py`, `replay_pipeline_probe.py`, `video_studio_contract_probe.py`) into parity.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
@@ -48,7 +48,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P0 — High-Severity Security, Rule & Doc-Parity Findings
 
-- [ ] **docs/architecture/CURRENT_ARCHITECTURE.md**: Sync header compaction breakpoint (`1025-1440px` -> `1025-1600px`) and CDP viewport count (`9` -> `13`) (`RA-03`) across `docs/architecture/CURRENT_ARCHITECTURE.md`, `docs/architecture/IDEAL_WORLD_ARCHITECTURE.md`, and `CHANGELOG.md` after `6cfe89a` (OBS-135).
+- [x] **docs/architecture/CURRENT_ARCHITECTURE.md**: Sync header compaction breakpoint (`1025-1440px` -> `1025-1600px`) and CDP viewport count (`9` -> `13`) (`RA-03`) across `docs/architecture/CURRENT_ARCHITECTURE.md`, `docs/architecture/IDEAL_WORLD_ARCHITECTURE.md`, and `CHANGELOG.md` after `6cfe89a` (OBS-135).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
