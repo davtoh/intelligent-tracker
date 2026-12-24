@@ -185,6 +185,44 @@ class TestStep1Session7PerfAndRtsp(unittest.TestCase):
         dep = sig.parameters["dvr_svc"].default
         self.assertIs(getattr(dep, "dependency", None), processes_router._resolve_dvr_service)
 
+    def test_replay_tolerance_resets_from_base_across_reloads_and_invalidate(self) -> None:
+        """Loading a sample_rate=1 run must not ratchet tolerance_s down for later runs."""
+        db = TrackerDB(self.db_path)
+        self.addCleanup(db.close)
+        dets = [{"frame": 0, "time": 0.0, "tracks": [{"id": 1, "bbox": [10, 10, 20, 40]}]}]
+        db.save_video_run(
+            "tol.mp4", {"total_frames": 2}, config={"sample_rate": 1},
+            frame_detections=dets, source_fps=30.0, source_resolution=[640, 480],
+            run_id="r1", timestamp=1700000001.0,
+        )
+        vs = type("VS", (), {"is_file": True, "source": "tol.mp4", "source_fps": 30.0})()
+        provider = FileDetectionReplayProvider(db, vs, tolerance_s=0.45, revision_ttl_s=0.0)
+        self.assertTrue(provider.ensure_loaded())
+        self.assertAlmostEqual(provider.tolerance_s, 0.08, places=4)
+
+        provider.invalidate()
+        self.assertAlmostEqual(provider.tolerance_s, 0.45, places=4)
+
+        # Reload with sample_rate=1 -> 0.08, then revision-bump to sample_rate=10 without invalidate()
+        self.assertTrue(provider.ensure_loaded())
+        self.assertAlmostEqual(provider.tolerance_s, 0.08, places=4)
+        db.save_video_run(
+            "tol.mp4", {"total_frames": 2}, config={"sample_rate": 10},
+            frame_detections=dets, source_fps=30.0, source_resolution=[640, 480],
+            run_id="r2", timestamp=1700000002.0,
+        )
+        self.assertTrue(provider.ensure_loaded())
+        self.assertAlmostEqual(provider.tolerance_s, (10 * 1.15) / 30.0, places=4)
+
+        # Revision-bump to a run without sample_rate restores base tolerance_s (0.45)
+        db.save_video_run(
+            "tol.mp4", {"total_frames": 2}, config={},
+            frame_detections=dets, source_fps=30.0, source_resolution=[640, 480],
+            run_id="r3", timestamp=1700000003.0,
+        )
+        self.assertTrue(provider.ensure_loaded())
+        self.assertAlmostEqual(provider.tolerance_s, 0.45, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

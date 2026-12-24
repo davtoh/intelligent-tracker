@@ -64,7 +64,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P1 — Medium-Severity Edge Cases, RBAC UI Guards & Docs Parity
 
-- [ ] **dashboard/services/file_detection_replay.py**: Store `self._base_tolerance_s` separately from the per-stream computed `self.tolerance_s` (`RA-05`) and reset it in `invalidate()` so loading a `sample_rate=1` run does not permanently ratchet `tolerance_s` down to `0.08s` for subsequent strided runs (e.g. `sample_rate=10`).
+- [x] **dashboard/services/file_detection_replay.py**: Store `self._base_tolerance_s` separately from the per-stream computed `self.tolerance_s` (`RA-05`) and reset it in `invalidate()` so loading a `sample_rate=1` run does not permanently ratchet `tolerance_s` down to `0.08s` for subsequent strided runs (e.g. `sample_rate=10`).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
