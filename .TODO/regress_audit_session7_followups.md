@@ -88,7 +88,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P1 — Medium-Severity Edge Cases, RBAC UI Guards & Docs Parity
 
-- [ ] **dashboard/static/css/responsive.css**: Align `.header-right` flex rule (`RA-08`) with `.agents/rules/frontend_and_multiview_invariants.md` (`@media (max-width: 1080px)` currently overrides `flex: 0 0 auto;` with `flex: 0 1 auto;` in column-wrap mode — either clarify the rule for `1081-1600px` or align the CSS rule).
+- [x] **dashboard/static/css/responsive.css**: Align `.header-right` flex rule (`RA-08`) with `.agents/rules/frontend_and_multiview_invariants.md` (`@media (max-width: 1080px)` currently overrides `flex: 0 0 auto;` with `flex: 0 1 auto;` in column-wrap mode — either clarify the rule for `1081-1600px` or align the CSS rule).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
