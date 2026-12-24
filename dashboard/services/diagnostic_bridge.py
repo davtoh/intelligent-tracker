@@ -100,8 +100,24 @@ except ImportError:
 
 DIAGNOSTICS_BASE_PATH = "/api/diagnostics"
 MAX_BODY_READ = 65537  # contract cap (64 KB) + 1 so oversize bodies still answer 413
+MAX_SCREENSHOT_BODY_READ = 8 * 1024 * 1024 + 1  # screenshot cap (8 MiB) + 1 for 413
+MAX_BUNDLE_BODY_READ = 8 * 1024 * 1024 + 1  # import bundle cap (8 MiB) + 1 for 413
 RECORDING_ID_HEADER = "X-Debug-Recording-Id"
 _MAX_RECORDING_ID = 64
+
+
+def _max_body_read(method: str, rel_path: str) -> int:
+    """Allow 8 MiB (+1) for screenshot uploads and imports; keep all other routes capped at 64 KB (+1)."""
+    path = "/" + str(rel_path or "").strip("/")
+    if str(method or "").upper() == "POST" and path == "/observations/import":
+        return MAX_BUNDLE_BODY_READ
+    if str(method or "").upper() == "POST" and path.startswith("/observations/"):
+        rest = path[len("/observations/"):]
+        if rest.endswith("/screenshot"):
+            obs_id = rest[:-len("/screenshot")]
+            if obs_id and "/" not in obs_id:
+                return MAX_SCREENSHOT_BODY_READ
+    return MAX_BODY_READ
 
 
 def _clean_recording_id(value: Any) -> Optional[str]:
@@ -298,14 +314,19 @@ def register_observation_routes(app: Any, workspace_root: Optional[Path] = None)
     @app.api_route(DIAGNOSTICS_BASE_PATH + "/{rest:path}", methods=["GET", "POST", "PATCH", "DELETE"], include_in_schema=False)
     async def _frontier_diagnostics(rest: str, request: Request) -> Response:
         host = request.client.host if request.client else ""
+        rel = "/" + rest
         body = b""
         if _readable(host):  # never buffer bodies for remote callers; cap the read for local ones
+            limit = _max_body_read(request.method, rel)
+            buf = bytearray()
             async for chunk in request.stream():
-                body += chunk
-                if len(body) >= MAX_BODY_READ:
+                buf.extend(chunk)
+                if len(buf) >= limit:
+                    del buf[limit:]
                     break
+            body = bytes(buf)
         status, headers, payload = handle_diagnostics_request(
-            request.method, "/" + rest, request.url.query, dict(request.headers), host, body, workspace_root
+            request.method, rel, request.url.query, dict(request.headers), host, body, workspace_root
         )
         return Response(content=payload, status_code=status, headers=headers)
 

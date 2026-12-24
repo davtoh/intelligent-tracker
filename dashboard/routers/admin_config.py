@@ -1,8 +1,9 @@
 """Admin-Only Centralized YAML Configuration, Profile Switching & Guarded Wipe Router (ADR-24)."""
 
+import asyncio
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from dashboard.services.admin_config_service import get_admin_config_service
@@ -52,9 +53,15 @@ async def switch_admin_profile(payload: ProfileSwitchRequest) -> dict[str, Any]:
 
 
 @router.post("/wipe")
-async def wipe_admin_data(payload: SelectiveWipeRequest) -> dict[str, Any]:
+async def wipe_admin_data(payload: SelectiveWipeRequest, request: Request) -> dict[str, Any]:
     """Guarded selective wipe of custom data scopes (requires confirm_token='WIPE')."""
+    db = getattr(request.app.state, "db", None)
     try:
-        return get_admin_config_service().wipe_custom_data(payload.scopes, payload.confirm_token)
+        return await asyncio.to_thread(
+            get_admin_config_service().wipe_custom_data,
+            payload.scopes,
+            payload.confirm_token,
+            db=db,
+        )
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err)) from err

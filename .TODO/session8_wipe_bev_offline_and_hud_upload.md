@@ -31,15 +31,15 @@
 
 **Goal**: Stop truncating full-page HUD screenshot/import bodies at 64 KB, offload maintenance wipe off the asyncio event loop, clear the SQLite `db` scope in-place without Windows file-lock errors, eliminate double recursive `rglob`, and return structured per-scope results.
 
-- [ ] **dashboard/services/diagnostic_bridge.py**: Add `MAX_SCREENSHOT_BODY_READ = 8 * 1024 * 1024 + 1`, `MAX_BUNDLE_BODY_READ = 8 * 1024 * 1024 + 1`, and `_max_body_read(method, rel_path)` matching `connector_templates_obs.py`; apply `limit = _max_body_read(request.method, rel)` and `body = body[:limit]` inside `_frontier_diagnostics`.
-- [ ] **dashboard/services/admin_wipe_service.py**: Extract selective wipe orchestration (keeping `admin_config_service.py <= 340L`); skip `rglob` pre-measurement on unselected scopes and avoid double `rglob` on selected scopes; clear SQLite `db` scope in-place via open `TrackerDB` connection (delete domain tables inside a transaction with `rollback()` on error + WAL checkpoint/vacuum, avoiding Windows `WinError 32`); use resilient per-file `onexc` handler for directory scopes; return structured `results[]` per scope alongside `status`, `scopes`, `removed`, and `errors`.
-- [ ] **dashboard/services/admin_config_service.py**: Delegate `wipe_custom_data()` to `admin_wipe_service.py` (net line reduction).
-- [ ] **dashboard/routers/admin_config.py**: Offload `wipe_custom_data()` via `await asyncio.to_thread(...)` so concurrent HTTP requests never stall on the event loop.
-- [ ] **tests/test_session8_wipe_and_diagnostics_backend.py**: Add isolated `TestClient` + temp-dir unit/integration tests covering `> 64 KB` screenshot upload returning `201`, `> 8 MiB` returning `413`, concurrent request responsiveness during wipe, in-place SQLite table wipe without `WinError 32`, and structured per-scope wipe results (including partial locked-file reporting).
+- [x] **dashboard/services/diagnostic_bridge.py**: Add `MAX_SCREENSHOT_BODY_READ = 8 * 1024 * 1024 + 1`, `MAX_BUNDLE_BODY_READ = 8 * 1024 * 1024 + 1`, and `_max_body_read(method, rel_path)` matching `connector_templates_obs.py`; apply `limit = _max_body_read(request.method, rel)` and `body = body[:limit]` inside `_frontier_diagnostics`.
+- [x] **dashboard/services/admin_wipe_service.py**: Extract selective wipe orchestration (keeping `admin_config_service.py <= 340L`); skip `rglob` pre-measurement on unselected scopes and avoid double `rglob` on selected scopes; clear SQLite `db` scope in-place via open `TrackerDB` connection (delete domain tables inside a transaction with `rollback()` on error + WAL checkpoint/vacuum, avoiding Windows `WinError 32`); use resilient per-file `onexc` handler for directory scopes; return structured `results[]` per scope alongside `status`, `scopes`, `removed`, and `errors`.
+- [x] **dashboard/services/admin_config_service.py**: Delegate `wipe_custom_data()` to `admin_wipe_service.py` (net line reduction).
+- [x] **dashboard/routers/admin_config.py**: Offload `wipe_custom_data()` via `await asyncio.to_thread(...)` so concurrent HTTP requests never stall on the event loop.
+- [x] **tests/test_session8_wipe_and_diagnostics_backend.py**: Add isolated `TestClient` + temp-dir unit/integration tests covering `> 64 KB` screenshot upload returning `201`, `> 8 MiB` returning `413`, concurrent request responsiveness during wipe, in-place SQLite table wipe without `WinError 32`, and structured per-scope wipe results (including partial locked-file reporting).
 
 **Verifier (OS-agnostic)**:
-- POSIX: `.venv/bin/python -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_diagnostics_contract.py tests/test_step5_admin_rbac_and_config.py`
-- Windows: `.venv\Scripts\python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_diagnostics_contract.py tests/test_step5_admin_rbac_and_config.py`
+- [x] POSIX: `.venv/bin/python -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_diagnostics_contract.py tests/test_step5_admin_rbac_and_config.py`
+- [x] Windows: `.venv\Scripts\python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_diagnostics_contract.py tests/test_step5_admin_rbac_and_config.py`
 
 ---
 
