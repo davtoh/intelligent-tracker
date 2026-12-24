@@ -32,7 +32,7 @@ MPLBACKEND=Agg python -m unittest tests/test_step1_session7_perf_and_rtsp.py tes
 
 Section: P0 — High-Severity Security, Rule & Doc-Parity Findings
 
-- [ ] **dashboard/services/auth_middleware.py**: Harden `/api/diagnostics/*` loopback gating (`RA-01`) against proxy-header spoofing (`dashboard/server.py` sets `proxy_headers=True` with optional `FORWARDED_ALLOW_IPS`): require `X-Diagnostics-Client: hud` / same-origin checks or explicit unproxied loopback validation where appropriate, and document the trusted-proxy constraint when `FORWARDED_ALLOW_IPS` is configured.
+- [x] **dashboard/services/auth_middleware.py**: Harden `/api/diagnostics/*` loopback gating (`RA-01`) against proxy-header spoofing (`dashboard/server.py` sets `proxy_headers=True` with optional `FORWARDED_ALLOW_IPS`): require `X-Diagnostics-Client: hud` / same-origin checks or explicit unproxied loopback validation where appropriate, and document the trusted-proxy constraint when `FORWARDED_ALLOW_IPS` is configured.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 
