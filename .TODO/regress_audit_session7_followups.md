@@ -80,7 +80,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_a
 
 Section: P1 — Medium-Severity Edge Cases, RBAC UI Guards & Docs Parity
 
-- [ ] **dashboard/static/js/auth_view_guards.js**: Close `VIEW`-mode unlock leaks (`RA-07`): preserve `rbacViewLocked` / `AuthSession.isAdmin()` inside `updateWipeButtonState()` (`dashboard/static/js/admin_config_modal.js`) and `retryCameraConnection()` `finally` (`dashboard/static/js/camera_diagnostics_ui.js`); add `#btn-banner-retry` and mutating Security Alerts controls (`dashboard/static/partials/tabs/alerts.html`, `alerts_admin.js`, `alert_rules.js`) to `VIEW_LOCKED_SELECTORS`.
+- [x] **dashboard/static/js/auth_view_guards.js**: Close `VIEW`-mode unlock leaks (`RA-07`): preserve `rbacViewLocked` / `AuthSession.isAdmin()` inside `updateWipeButtonState()` (`dashboard/static/js/admin_config_modal.js`) and `retryCameraConnection()` `finally` (`dashboard/static/js/camera_diagnostics_ui.js`); add `#btn-banner-retry` and mutating Security Alerts controls (`dashboard/static/partials/tabs/alerts.html`, `alerts_admin.js`, `alert_rules.js`) to `VIEW_LOCKED_SELECTORS`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_step1_session7_perf_and_rtsp.py tests/test_step2_session7_diagnostics_and_rbac.py tests/test_step3_session7_header_and_disabled_ux.py tests/test_session6_regress_followups_ui.py tests/test_modernization.py`
 

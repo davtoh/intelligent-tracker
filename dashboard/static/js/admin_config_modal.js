@@ -212,6 +212,10 @@
     const btn = el('btn-admin-execute-wipe');
     const tokenEl = el('admin-wipe-confirm-token');
     if (!btn) return;
+    if (global.AuthSession?.isAdmin?.() === false || btn.dataset?.rbacViewLocked === '1') {
+      btn.disabled = true;
+      return;
+    }
     const token = tokenEl ? String(tokenEl.value || '').trim() : '';
     const scopes = getSelectedWipeScopes();
     btn.disabled = !(token === 'WIPE' && scopes.length > 0);
@@ -306,7 +310,7 @@
     el('admin-wipe-confirm-token')?.addEventListener('input', updateWipeButtonState);
     el('admin-wipe-scopes')?.addEventListener('change', updateWipeButtonState);
     el('btn-admin-execute-wipe')?.addEventListener('click', () => executeWipe());
-    global.addEventListener?.('auth-session-changed', (e) => renderAuthStatus(e.detail));
+    global.addEventListener?.('auth-session-changed', (e) => { renderAuthStatus(e.detail); updateWipeButtonState(); });
   }
 
   function init() {

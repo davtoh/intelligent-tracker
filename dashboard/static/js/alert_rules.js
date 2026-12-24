@@ -48,8 +48,8 @@
           <span class="text-subtle" style="margin-left:8px;font-size:12px;">${escapeHtml(conds)}</span>
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
-          <button type="button" class="btn btn-xs ${r.enabled ? 'btn-primary' : 'btn-outline'}" onclick="window.AlertRules?.toggleRule?.(${id}, ${!r.enabled})">${r.enabled ? 'Enabled' : 'Disabled'}</button>
-          <button type="button" class="btn btn-xs btn-outline" onclick="window.AlertRules?.deleteRule?.(${id})">🗑</button>
+          <button type="button" class="btn btn-xs ${r.enabled ? 'btn-primary' : 'btn-outline'} btn-alert-rule-toggle" onclick="window.AlertRules?.toggleRule?.(${id}, ${!r.enabled})">${r.enabled ? 'Enabled' : 'Disabled'}</button>
+          <button type="button" class="btn btn-xs btn-outline btn-alert-rule-delete" onclick="window.AlertRules?.deleteRule?.(${id})">🗑</button>
         </div>
       </div>`;
     }).join('');
