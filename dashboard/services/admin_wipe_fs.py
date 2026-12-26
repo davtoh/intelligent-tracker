@@ -56,6 +56,34 @@ def _mark_ancestor_dirs(path: Path, stop_at: Path, failed_dirs: set[Path]) -> No
         cur = cur.parent
 
 
+def _format_error_label(path: Path, scope_root: Path | None, scope: str) -> str:
+    if scope_root is not None:
+        if path == scope_root:
+            return scope or path.name or "target"
+        try:
+            rel = path.relative_to(scope_root).as_posix()
+            if rel and rel != ".":
+                return rel
+        except ValueError:
+            pass
+    return path.name or scope or "target"
+
+
+def _format_os_error(exc: OSError, path: Path, scope_root: Path | None, label: str) -> str:
+    if exc.strerror:
+        return exc.strerror
+    msg = str(exc)
+    for raw in (str(path), str(scope_root) if scope_root is not None else ""):
+        if raw:
+            msg = msg.replace(raw, label)
+    return msg or type(exc).__name__
+
+
+def _format_error_entry(path: Path, exc: OSError, *, scope_root: Path | None = None, scope: str = "") -> str:
+    label = _format_error_label(path, scope_root, scope)
+    return f"{label}: {_format_os_error(exc, path, scope_root, label)}"
+
+
 def _record_scope_error(
     path: Path,
     exc: OSError,
@@ -63,11 +91,12 @@ def _record_scope_error(
     errors: list[str],
     stop_at: Path | None = None,
     failed_dirs: set[Path] | None = None,
+    scope: str = "",
 ) -> None:
     key = str(path)
     if key not in failed_paths:
         failed_paths.add(key)
-        errors.append(f"{path}: {exc}")
+        errors.append(_format_error_entry(path, exc, scope_root=stop_at, scope=scope))
     if stop_at is not None and failed_dirs is not None:
         _mark_ancestor_dirs(path, stop_at, failed_dirs)
 
@@ -77,19 +106,22 @@ def _wipe_symlink_root(scope: str, target: Path, *, recreate: bool) -> dict[str,
     try:
         _remove_dir_entry(target)
     except OSError as exc:
-        return {"scope": scope, "status": "error", "removed_count": 0, "errors": [f"{target}: {exc}"], "deleted_root": False}
+        err = _format_error_entry(target, exc, scope_root=target, scope=scope)
+        return {"scope": scope, "status": "error", "removed_count": 0, "errors": [err], "deleted_root": False}
     if not recreate:
         return {"scope": scope, "status": "ok", "removed_count": 1, "errors": [], "deleted_root": True}
     try:
         target.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        return {"scope": scope, "status": "partial", "removed_count": 1, "errors": [f"{target}: {exc}"], "deleted_root": False}
+        err = _format_error_entry(target, exc, scope_root=target, scope=scope)
+        return {"scope": scope, "status": "partial", "removed_count": 1, "errors": [err], "deleted_root": False}
     return {"scope": scope, "status": "ok", "removed_count": 1, "errors": [], "deleted_root": False}
 
 
 def _finalize_scope_root(
     target: Path,
     *,
+    scope: str,
     recreate: bool,
     failed_dirs: set[Path],
     failed_paths: set[str],
@@ -99,7 +131,7 @@ def _finalize_scope_root(
         try:
             target.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            _record_scope_error(target, exc, failed_paths, errors)
+            _record_scope_error(target, exc, failed_paths, errors, stop_at=target, scope=scope)
         return False
     if target in failed_dirs or (not target.exists() and not _is_link_or_junction(target)):
         return False
@@ -107,7 +139,7 @@ def _finalize_scope_root(
         _remove_dir_entry(target)
         return not target.exists() and not _is_link_or_junction(target)
     except OSError as exc:
-        _record_scope_error(target, exc, failed_paths, errors)
+        _record_scope_error(target, exc, failed_paths, errors, stop_at=target, scope=scope)
         return False
 
 
@@ -129,7 +161,7 @@ def wipe_directory_scope(scope: str, target: Path, *, recreate: bool) -> dict[st
                 _unlink_with_readonly_retry(fpath)
                 removed_count += 1
             except OSError as exc:
-                _record_scope_error(fpath, exc, failed_paths, errors, target, failed_dirs)
+                _record_scope_error(fpath, exc, failed_paths, errors, target, failed_dirs, scope=scope)
         for dname in dirs:
             dpath = root_path / dname
             if dpath in failed_dirs:
@@ -137,9 +169,10 @@ def wipe_directory_scope(scope: str, target: Path, *, recreate: bool) -> dict[st
             try:
                 removed_count += int(_remove_dir_entry(dpath))
             except OSError as exc:
-                _record_scope_error(dpath, exc, failed_paths, errors, target, failed_dirs)
+                _record_scope_error(dpath, exc, failed_paths, errors, target, failed_dirs, scope=scope)
     deleted_root = _finalize_scope_root(
         target,
+        scope=scope,
         recreate=recreate,
         failed_dirs=failed_dirs,
         failed_paths=failed_paths,

@@ -97,7 +97,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: Low-Severity Hygiene
 
-- [ ] **dashboard/services/admin_wipe_service.py**: Avoid returning raw host filesystem paths in per-scope wipe `errors` JSON (return basename/relative scope path instead) and clear stale `#admin-wipe-result` on modal reopen / `VIEW` step-down plus reject empty scopes / missing `'WIPE'` token in programmatic `executeWipe()` in `dashboard/static/js/admin_wipe_ui.js` (`RA-LOW-01`).
+- [x] **dashboard/services/admin_wipe_service.py**: Avoid returning raw host filesystem paths in per-scope wipe `errors` JSON (return basename/relative scope path instead) and clear stale `#admin-wipe-result` on modal reopen / `VIEW` step-down plus reject empty scopes / missing `'WIPE'` token in programmatic `executeWipe()` in `dashboard/static/js/admin_wipe_ui.js` (`RA-LOW-01`).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 

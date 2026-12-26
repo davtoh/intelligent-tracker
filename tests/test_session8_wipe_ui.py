@@ -37,7 +37,7 @@ function makeNode(tag) {
   return {
     tagName: String(tag || 'div').toUpperCase(),
     className: '', textContent: '', innerHTML: '', hidden: false, disabled: false,
-    value: '', checked: false, dataset: {}, attrs: {}, children: [],
+    value: '', checked: false, dataset: {}, attrs: {}, style: {}, children: [],
     setAttribute(k, v) { this.attrs[k] = String(v); },
     removeAttribute(k) { delete this.attrs[k]; },
     addEventListener() {},
@@ -74,9 +74,10 @@ function createEnv(fetchImpl) {
     'admin-wipe-result': resBox,
     'admin-modal-feedback': fbBox,
   };
+  const listeners = {};
   const ctx = {
-    console, setTimeout, clearTimeout,
-    AuthSession: { isAdmin: () => admin, getStatus: () => ({ is_admin: admin, role: admin ? 'ADMIN' : 'VIEW' }) },
+    console, setTimeout, clearTimeout, listeners, addEventListener: (ev, fn) => { listeners[ev] = fn; },
+    AuthSession: { isAdmin: () => admin, refresh: async () => ({ is_admin: admin, role: admin ? 'ADMIN' : 'VIEW' }), getStatus: () => ({ is_admin: admin, role: admin ? 'ADMIN' : 'VIEW' }) },
     document: {
       readyState: 'complete', addEventListener() {}, createElement: makeNode,
       getElementById: (id) => els[id] || null, querySelectorAll: () => [],
@@ -208,6 +209,26 @@ _VM_PARTIAL_AND_ERRORS = _VM_HARNESS + r"""
 """
 
 
+_VM_GUARDS_AND_CLEAR = _VM_HARNESS + r"""
+(async () => {
+  let fetchCalls = 0;
+  const ctx = createEnv(async () => { fetchCalls += 1; return { ok: true, status: 200, json: async () => ({}) }; });
+  const res = ctx.els['admin-wipe-result'], tok = ctx.els['admin-wipe-confirm-token'];
+  ctx.cbDvr.checked = false; ctx.cbDb.checked = false;
+  const noScope = { ret: await ctx.AdminWipeUI.executeWipe(), fetchCalls, hidden: res.hidden, texts: collectText(res) };
+  ctx.cbDvr.checked = true; tok.value = '';
+  const noTok = { ret: await ctx.AdminWipeUI.executeWipe(), fetchCalls, hidden: res.hidden, texts: collectText(res) };
+  ctx.AdminConfigModal.openModal();
+  const afterOpen = { hidden: res.hidden, text: res.textContent, kids: res.children.length };
+  ctx.AdminWipeUI.renderError('stale view err');
+  ctx.setAdmin(false);
+  ctx.listeners['auth-session-changed']({ detail: { is_admin: false } });
+  const afterStepDown = { hidden: res.hidden, text: res.textContent, kids: res.children.length };
+  console.log(JSON.stringify({ noScope, noTok, afterOpen, afterStepDown }));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
 def _inject_sources(template: str) -> str:
     return (
         template
@@ -276,6 +297,18 @@ class TestSession8WipeUiContracts(unittest.TestCase):
         self.assertIn("socket hang up", n["texts"])
         self.assertFalse(n["tokDisabled"])
         self.assertTrue(out["rbacAfter"]["btnDisabled"])
+
+    def test_programmatic_guards_and_stale_result_clear(self) -> None:
+        out = _run_node(_inject_sources(_VM_GUARDS_AND_CLEAR))
+        for key, needle in (("noScope", "at least one wipe scope"), ("noTok", "WIPE")):
+            self.assertIsNone(out[key]["ret"])
+            self.assertEqual(out[key]["fetchCalls"], 0)
+            self.assertFalse(out[key]["hidden"])
+            self.assertTrue(any(needle in t for t in out[key]["texts"]))
+        for key in ("afterOpen", "afterStepDown"):
+            self.assertTrue(out[key]["hidden"])
+            self.assertEqual(out[key]["text"], "")
+            self.assertEqual(out[key]["kids"], 0)
 
 
 class TestSession8WipeUiAssetsAndBudgets(unittest.TestCase):

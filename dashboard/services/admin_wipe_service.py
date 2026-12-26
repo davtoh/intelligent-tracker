@@ -183,7 +183,11 @@ def _wipe_db_scope(target_path: Path, explicit_db: Any = None) -> dict[str, Any]
                 conn.commit()
             except Exception as exc:
                 conn.rollback()
-                errors.append(f"db: {exc}")
+                detail = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+                detail = detail.replace(str(target_path), target_path.name)
+                if str(target_path.parent):
+                    detail = detail.replace(str(target_path.parent), "")
+                errors.append(f"db: {detail or type(exc).__name__}")
                 return {"scope": "db", "status": "error", "removed_count": 0, "errors": errors}
             finally:
                 cur.close()

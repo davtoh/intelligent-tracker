@@ -49,6 +49,8 @@ class TestAdminWipeFilesystemSafety(unittest.TestCase):
         self.assertEqual(res["results"][0]["status"], "partial")
         self.assertEqual(res["results"][0]["removed_count"], 1)
         self.assertEqual(len(res["errors"]), 1)
+        self.assertEqual(res["errors"], ["reports: denied"])
+        self.assertNotIn(str(self.tmp_path), res["errors"][0])
 
     def test_wipe_directory_symlink_unlinked_without_touching_target(self) -> None:
         reports_dir = self.tmp_path / "data" / "reports"
@@ -104,8 +106,46 @@ class TestAdminWipeFilesystemSafety(unittest.TestCase):
         self.assertEqual(res["status"], "partial")
         self.assertEqual(res["results"][0]["removed_count"], 1)
         self.assertEqual(len(res["errors"]), 1)
+        self.assertEqual(res["errors"], ["reports: denied"])
+        self.assertNotIn(str(self.tmp_path), res["errors"][0])
         self.assertFalse(reports_link.is_symlink())
         self.assertTrue(external_dir.is_dir())
+        self.assertEqual(res["errors"], ["reports: denied"])
+
+    def test_wipe_errors_omit_host_paths_and_use_relative_label(self) -> None:
+        sub_dir = self.tmp_path / "data" / "reports" / "sub"
+        sub_dir.mkdir(parents=True)
+        locked = sub_dir / "locked.json"
+        locked.write_text("{}", encoding="utf-8")
+        orig_unlink = Path.unlink
+
+        def _fail_locked(self: Path, missing_ok: bool = False) -> None:
+            if self == locked:
+                raise PermissionError(13, "locked by test", str(self))
+            orig_unlink(self, missing_ok=missing_ok)
+
+        with patch.object(Path, "unlink", _fail_locked):
+            res = wipe_custom_data(["reports"], "WIPE", base_dir=self.tmp_path)
+        self.assertEqual(res["errors"], ["sub/locked.json: locked by test"])
+        self.assertEqual(res["results"][0]["errors"], ["sub/locked.json: locked by test"])
+        self.assertNotIn(str(self.tmp_path), res["errors"][0])
+
+    def test_wipe_error_fallback_strips_host_path_when_strerror_empty(self) -> None:
+        reports_dir = self.tmp_path / "data" / "reports"
+        reports_dir.mkdir(parents=True)
+        locked = reports_dir / "bare.json"
+        locked.write_text("{}", encoding="utf-8")
+        orig_unlink = Path.unlink
+
+        def _fail_bare(self: Path, missing_ok: bool = False) -> None:
+            if self == locked:
+                raise OSError(f"cannot remove {self}")
+            orig_unlink(self, missing_ok=missing_ok)
+
+        with patch.object(Path, "unlink", _fail_bare):
+            res = wipe_custom_data(["reports"], "WIPE", base_dir=self.tmp_path)
+        self.assertEqual(res["errors"], ["bare.json: cannot remove bare.json"])
+        self.assertNotIn(str(self.tmp_path), res["errors"][0])
 
 
 if __name__ == "__main__":

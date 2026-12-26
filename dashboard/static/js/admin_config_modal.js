@@ -235,9 +235,19 @@
     return data;
   }
 
+  function clearWipeResult() {
+    if (global.AdminWipeUI?.clearResult) {
+      global.AdminWipeUI.clearResult();
+      return;
+    }
+    const box = el('admin-wipe-result');
+    if (box) { box.hidden = true; box.textContent = ''; }
+  }
+
   function openModal() {
     const modal = el('modal-admin-config');
     if (!modal) return;
+    clearWipeResult();
     modal.style.display = 'flex';
     loadConfig();
   }
@@ -264,6 +274,7 @@
       const ok = await global.AuthSession.logout();
       const status = global.AuthSession.getStatus();
       renderAuthStatus(status);
+      if (status && !status.is_admin) clearWipeResult();
       if (status && status.is_admin) showFeedback('Session remains ADMIN (server auth status).', true);
       else if (ok === false) showFeedback('Sign out request failed.', true);
       else showFeedback('Signed out to VIEW role.');
@@ -298,7 +309,11 @@
     el('admin-wipe-confirm-token')?.addEventListener('input', updateWipeButtonState);
     el('admin-wipe-scopes')?.addEventListener('change', updateWipeButtonState);
     el('btn-admin-execute-wipe')?.addEventListener('click', () => executeWipe());
-    global.addEventListener?.('auth-session-changed', (e) => { renderAuthStatus(e.detail); updateWipeButtonState(); });
+    global.addEventListener?.('auth-session-changed', (e) => {
+      renderAuthStatus(e.detail);
+      if (e.detail?.is_admin === false || global.AuthSession?.isAdmin?.() === false) clearWipeResult();
+      updateWipeButtonState();
+    });
   }
 
   function init() {

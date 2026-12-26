@@ -188,6 +188,16 @@
     }
   }
 
+  function clearResult() {
+    if (inFlight) return;
+    const box = el('admin-wipe-result');
+    if (!box) return;
+    clearBox(box);
+    box.hidden = true;
+    box.className = 'admin-wipe-result';
+    box.textContent = '';
+  }
+
   function renderError(message) {
     const box = el('admin-wipe-result');
     if (!box) return;
@@ -211,6 +221,14 @@
     const tokenEl = el('admin-wipe-confirm-token');
     const confirmToken = String(tokenEl?.value || '').trim();
     clearTopFeedback(opts);
+    if (scopes.length === 0) {
+      renderError('Select at least one wipe scope before executing.');
+      return null;
+    }
+    if (confirmToken !== 'WIPE') {
+      renderError("Type exact confirmation token 'WIPE' before executing.");
+      return null;
+    }
     inFlight = true;
     setControlsLocked(true, scopes);
     renderProgress(scopes);
@@ -243,6 +261,7 @@
     getSelectedWipeScopes,
     updateWipeButtonState,
     executeWipe,
+    clearResult,
     renderProgress,
     renderResult,
     renderError,
