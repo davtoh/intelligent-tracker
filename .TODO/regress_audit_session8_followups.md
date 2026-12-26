@@ -129,7 +129,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: Low-Severity Hygiene
 
-- [ ] **tests/test_step3_recording_provenance_and_studio_bev.py**: Split oversized test module (`450L`, over `350L` soft cap) into focused sibling test files (`RA-LOW-01`).
+- [x] **tests/test_step3_recording_provenance_and_studio_bev.py**: Split oversized test module (`450L`, over `350L` soft cap) into focused sibling test files (`RA-LOW-01`).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 
