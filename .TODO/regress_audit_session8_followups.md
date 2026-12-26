@@ -113,7 +113,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: Low-Severity Hygiene
 
-- [ ] **dashboard/static/js/bev_minimap.js**: Guard `typeof window !== 'undefined'` before reading `window.latestTelemetry` and align default `trails` visibility with `OverlayControlBar.LIVE_TOGGLES` (`false`) (`RA-LOW-01`).
+- [x] **dashboard/static/js/bev_minimap.js**: Guard `typeof window !== 'undefined'` before reading `window.latestTelemetry` and align default `trails` visibility with `OverlayControlBar.LIVE_TOGGLES` (`false`) (`RA-LOW-01`).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 

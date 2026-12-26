@@ -218,7 +218,7 @@
   }
 
   function drawActiveEntities(ctx, homography, gw, gh, g2c, activeCameraId, opts = {}) {
-    const tel = window.latestTelemetry;
+    const tel = typeof window !== 'undefined' ? window.latestTelemetry : null;
     const activeTracks = tel?.active_tracks;
     if (!activeTracks) return;
     if (tel?.camera_id && activeCameraId && tel.camera_id !== activeCameraId) return;
@@ -234,7 +234,7 @@
     const camKey = String(activeCameraId || tel?.camera_id || '__default__');
     const nowMs = Number.isFinite(opts?.nowMs) ? opts.nowMs : Date.now();
     const vis = opts?.visibility || {};
-    const showTrails = opts?.showTrails !== undefined ? opts.showTrails !== false : vis.trails !== false;
+    const showTrails = opts?.showTrails !== undefined ? opts.showTrails !== false : vis.trails === true;
     const showBboxes = vis.bboxes !== false;
     const showTrackIds = vis.track_ids !== false;
     const camMap = updateAndPruneTrails(camKey, entries, nowMs);

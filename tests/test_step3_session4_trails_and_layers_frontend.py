@@ -108,11 +108,16 @@ class TestStep3Session4TrailsAndLayersFrontend(unittest.TestCase):
         const hom = { is_calibrated: true, metric_width: 10, metric_height: 10, homography_matrix: [[1,0,0],[0,1,0],[0,0,1]] };
         for (let i = 0; i < 65; i += 1) {
           sandbox.latestTelemetry = { camera_id: 'cam_01', active_tracks: [{ id: 7, ground_pos: [i * 0.1, i * 0.1] }] };
-          sandbox.BEVMinimap.render(canvas, hom, [], 'cam_01', { nowMs: 1000 + i * 100 });
+          ctxCalls.length = 0;
+          sandbox.BEVMinimap.render(canvas, hom, [], 'cam_01', { nowMs: 1000 + i * 100, visibility: { trails: true } });
         }
         const cappedLen = (sandbox.BEVMinimap.getTrailHistory('cam_01')['7'] || []).length;
         const firstArcIdx = ctxCalls.findIndex((c) => c[0] === 'arc');
-        const hasTrailLineBeforeArc = ctxCalls.slice(0, firstArcIdx).some((c) => c[0] === 'lineTo');
+        const linesWithTrails = ctxCalls.slice(0, firstArcIdx).filter((c) => c[0] === 'lineTo').length;
+        ctxCalls.length = 0;
+        sandbox.BEVMinimap.render(canvas, hom, [], 'cam_01', { nowMs: 1000 + 65 * 100 });
+        const defaultArcIdx = ctxCalls.findIndex((c) => c[0] === 'arc');
+        const linesDefault = ctxCalls.slice(0, defaultArcIdx).filter((c) => c[0] === 'lineTo').length;
         // Advance past 15s TTL -> old points pruned, only fresh point remains
         sandbox.latestTelemetry = { camera_id: 'cam_01', active_tracks: [{ id: 7, ground_pos: [9.0, 9.0] }] };
         sandbox.BEVMinimap.render(canvas, hom, [], 'cam_01', { nowMs: 50000 });
@@ -123,11 +128,12 @@ class TestStep3Session4TrailsAndLayersFrontend(unittest.TestCase):
         const cam1AfterSwitch = Object.keys(sandbox.BEVMinimap.getTrailHistory('cam_01')).length;
         sandbox.BEVMinimap.clearTrails('cam_02');
         const cam2AfterClear = Object.keys(sandbox.BEVMinimap.getTrailHistory('cam_02')).length;
-        console.log(JSON.stringify({ cappedLen, hasTrailLineBeforeArc, afterTtlLen, cam1AfterSwitch, cam2AfterClear }));
+        console.log(JSON.stringify({ cappedLen, linesWithTrails, linesDefault, afterTtlLen, cam1AfterSwitch, cam2AfterClear }));
         """
         out = _run_vm([STATIC_DIR / "js" / "bev_minimap.js"], script)
         self.assertEqual(out["cappedLen"], 60)
-        self.assertTrue(out["hasTrailLineBeforeArc"])
+        self.assertGreater(out["linesWithTrails"], out["linesDefault"])
+        self.assertEqual(out["linesDefault"], 8)
         self.assertEqual(out["afterTtlLen"], 1)
         self.assertEqual(out["cam1AfterSwitch"], 0)
         self.assertEqual(out["cam2AfterClear"], 0)
