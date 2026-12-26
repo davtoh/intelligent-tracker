@@ -196,7 +196,7 @@
   }
 
   function restoreTranscodeButtonLabel(btn) {
-    btn.disabled = false;
+    btn.disabled = btn.dataset?.rbacViewLocked === '1';
     if (btn.classList.contains('btn-reconvert-video')) {
       btn.textContent = '↺ Re-convert';
     } else if (btn.classList.contains('btn-notice-convert')) {
@@ -231,7 +231,7 @@
     const safeSel = CSS.escape(filename);
     document.querySelectorAll(
       `.btn-switch-h264[data-filename="${safeSel}"], .btn-action-menu-toggle[data-filename="${safeSel}"]`
-    ).forEach(el => { el.disabled = false; });
+    ).forEach(el => { el.disabled = el.dataset?.rbacViewLocked === '1'; });
 
     const paired = getPairedH264(filename);
     const notice = document.getElementById('scrubber-codec-notice');

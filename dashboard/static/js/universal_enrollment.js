@@ -281,7 +281,7 @@
     } catch (err) {
       showToast('Enrollment Failed', err.message, 'error');
     } finally {
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '✨ Enroll & Lock Anchor'; }
+      if (submitBtn) { submitBtn.disabled = window.AuthSession?.isAdmin?.() === false || submitBtn.dataset?.rbacViewLocked === '1'; submitBtn.textContent = '✨ Enroll & Lock Anchor'; }
     }
   }
   function bindEnrollmentForm(form, modal, canvas, placeholder) {

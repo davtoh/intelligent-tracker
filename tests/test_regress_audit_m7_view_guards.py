@@ -174,6 +174,85 @@ console.log(JSON.stringify({
 """
 
 
+_VM_M12_POSE_AND_DISCOVERY = r"""
+const vm = require('vm');
+let admin = false;
+const mkBtn = (id, text = '') => ({ id, textContent: text, disabled: false, dataset: {}, _fn: null, addEventListener(e, fn) { if (e === 'click') this._fn = fn; } });
+const poseBtn = mkBtn('btn-save-world-pose', 'Save');
+const testBtn = mkBtn('btn-test-connection', 'Test');
+const scanBtn = mkBtn('btn-scan-devices', 'Scan');
+const relBtn = mkBtn('btn-release-cameras', 'Release');
+const listEl = { innerHTML: '', querySelectorAll: () => [] };
+const srcEl = { value: '0', dataset: {} };
+const els = { 'btn-save-world-pose': poseBtn, 'btn-test-connection': testBtn, 'btn-scan-devices': scanBtn, 'btn-release-cameras': relBtn, 'discovered-devices-list': listEl, 'cam-source-input': srcEl };
+const ctx = {
+  console, setTimeout: () => 0, clearTimeout() {}, showToast() {},
+  AuthSession: { isAdmin: () => admin },
+  fetch: async () => ({ ok: true, json: async () => ({}) }),
+  document: { getElementById: (id) => els[id] || null, querySelectorAll: () => [] },
+};
+ctx.window = ctx; ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(__WM__, ctx);
+vm.runInContext(__DISC__, ctx);
+(async () => {
+  ctx.WorldTacticalMinimapView.bindPoseEditor(() => 'cam_1');
+  await poseBtn._fn(); await ctx.CameraDiscovery.testConnection(); await ctx.CameraDiscovery.scanDevices(); await ctx.CameraDiscovery.releaseCameras();
+  const viewLocked = [poseBtn.disabled, testBtn.disabled, scanBtn.disabled, relBtn.disabled];
+  admin = true;
+  [poseBtn, testBtn, scanBtn, relBtn].forEach((b) => { b.dataset.rbacViewLocked = '1'; });
+  await poseBtn._fn(); await ctx.CameraDiscovery.testConnection(); await ctx.CameraDiscovery.scanDevices(); await ctx.CameraDiscovery.releaseCameras();
+  const attrLocked = [poseBtn.disabled, testBtn.disabled, scanBtn.disabled, relBtn.disabled];
+  [poseBtn, testBtn, scanBtn, relBtn].forEach((b) => { delete b.dataset.rbacViewLocked; });
+  await poseBtn._fn(); await ctx.CameraDiscovery.testConnection(); await ctx.CameraDiscovery.scanDevices(); await ctx.CameraDiscovery.releaseCameras();
+  const adminUnlocked = [poseBtn.disabled, testBtn.disabled, scanBtn.disabled, relBtn.disabled];
+  console.log(JSON.stringify({ viewLocked, attrLocked, adminUnlocked }));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+_VM_M12_ENROLL_AND_VIDEO = r"""
+const vm = require('vm');
+let admin = false;
+const winListeners = {};
+const form = { _fn: null, reset() {}, addEventListener(e, fn) { if (e === 'submit') this._fn = fn; } };
+const submitBtn = { id: 'btn-submit-enrollment', disabled: false, dataset: {}, textContent: 'Enroll' };
+const mkVBtn = (cls, locked) => ({ disabled: false, textContent: 'x', dataset: locked ? { rbacViewLocked: '1' } : {}, classList: { contains: (c) => c === cls } });
+const convLocked = mkVBtn('btn-transcode-video', true), convOpen = mkVBtn('btn-transcode-video', false);
+const swLocked = mkVBtn('btn-switch-h264', true), swOpen = mkVBtn('btn-switch-h264', false);
+const canvas = { width: 100, height: 100, style: {}, _ev: {}, addEventListener(e, fn) { this._ev[e] = fn; }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }), getContext: () => ({ drawImage() {}, clearRect() {}, strokeRect() {}, fillRect() {} }) };
+const els = {
+  'modal-universal-enrollment': { style: {}, addEventListener() {} }, 'universal-enrollment-form': form, 'enroll-bbox-canvas': canvas,
+  'btn-submit-enrollment': submitBtn, 'enroll-name-input': { value: 'Alice' }, 'enroll-category-select': { value: 'person' },
+  'enroll-camera-select': { value: 'cam_1', addEventListener() {} }, 'enroll-locked-anchor-cb': { checked: true },
+  'enroll-crop-preview-box': { style: {} }, 'enroll-crop-preview-img': { src: '' }, 'enroll-crop-meta': { textContent: '' },
+};
+let enrollCalls = 0;
+const ctx = {
+  console, setTimeout, clearTimeout, showToast() {}, CustomEvent: function (t, o) { this.type = t; this.detail = o?.detail; },
+  CSS: { escape: (s) => s }, AuthSession: { isAdmin: () => admin },
+  addEventListener: (e, fn) => { winListeners[e] = winListeners[e] || []; winListeners[e].push(fn); },
+  Image: function () { this.naturalWidth = 100; this.naturalHeight = 100; setTimeout(() => this.onload?.(), 0); },
+  fetch: async (url) => { if (url === '/api/enroll') enrollCalls += 1; return { ok: true, json: async () => (url.includes('check-collision') ? { has_collision: false } : { entity_id: 1 }) }; },
+  document: {
+    addEventListener() {}, getElementById: (id) => els[id] || null,
+    createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/jpeg;base64,AA==' }),
+    querySelectorAll: (sel) => (sel.includes('btn-transcode-video') ? [convLocked, convOpen] : (sel.includes('btn-switch-h264') ? [swLocked, swOpen] : [])),
+  },
+};
+ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx); vm.runInContext(__ENROLL__, ctx); vm.runInContext(__VLIB__, ctx);
+(async () => {
+  ctx.UniversalEnrollment.init();
+  const submitWithBox = async () => { ctx.UniversalEnrollment.loadFreezeImage('data:image/jpeg;base64,AA==', canvas, null); await new Promise((r) => setTimeout(r, 15)); canvas._ev.mousedown({ clientX: 5, clientY: 5 }); canvas._ev.mouseup({ clientX: 60, clientY: 60 }); await form._fn({ preventDefault() {} }); };
+  await submitWithBox(); const enrollView = submitBtn.disabled;
+  for (const fn of (winListeners['video-job-event'] || [])) fn({ detail: { type: 'job-finished', data: { job_type: 'transcode', filename: 'a.mp4', status: 'failed', error: 'boom' } } });
+  const vidView = { convLocked: convLocked.disabled, convOpen: convOpen.disabled, swLocked: swLocked.disabled, swOpen: swOpen.disabled };
+  admin = true; submitBtn.dataset.rbacViewLocked = '1'; await submitWithBox(); const enrollAttr = submitBtn.disabled;
+  delete submitBtn.dataset.rbacViewLocked; await submitWithBox();
+  console.log(JSON.stringify({ enrollCalls, enrollView, enrollAttr, enrollAdmin: submitBtn.disabled, vidView }));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
 @unittest.skipUnless(_NODE, "node binary required for frontend VM tests")
 class TestRegressAuditM7ViewGuards(unittest.TestCase):
     """Verify RA-07 VIEW-mode selector coverage and JS unlock-leak guards."""
@@ -232,6 +311,33 @@ class TestRegressAuditM7ViewGuards(unittest.TestCase):
         self.assertTrue(out["lockedByAttrOnly"])
         self.assertFalse(out["unlockedAdminPending"])
         self.assertTrue(out["disabledAdminEmpty"])
+
+    def test_m12_world_pose_and_camera_discovery_preserve_view_lock(self) -> None:
+        script = (
+            _VM_M12_POSE_AND_DISCOVERY
+            .replace("__WM__", json.dumps(_read_js("world_minimap.js")))
+            .replace("__DISC__", json.dumps(_read_js("camera_discovery.js")))
+        )
+        out = _run_node(script)
+        self.assertEqual(out["viewLocked"], [True, True, True, True])
+        self.assertEqual(out["attrLocked"], [True, True, True, True])
+        self.assertEqual(out["adminUnlocked"], [False, False, False, False])
+
+    def test_m12_enrollment_and_video_library_preserve_view_lock(self) -> None:
+        script = (
+            _VM_M12_ENROLL_AND_VIDEO
+            .replace("__ENROLL__", json.dumps(_read_js("universal_enrollment.js")))
+            .replace("__VLIB__", json.dumps(_read_js("video_library.js")))
+        )
+        out = _run_node(script)
+        self.assertEqual(out["enrollCalls"], 3)
+        self.assertTrue(out["enrollView"])
+        self.assertTrue(out["enrollAttr"])
+        self.assertFalse(out["enrollAdmin"])
+        self.assertTrue(out["vidView"]["convLocked"])
+        self.assertFalse(out["vidView"]["convOpen"])
+        self.assertTrue(out["vidView"]["swLocked"])
+        self.assertFalse(out["vidView"]["swOpen"])
 
 
 if __name__ == "__main__":

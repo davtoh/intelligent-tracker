@@ -121,7 +121,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: Low-Severity Hygiene
 
-- [ ] **dashboard/static/js/world_minimap.js**: Preserve RBAC `VIEW` lock (`isAdmin()` / `rbacViewLocked`) when restoring `.disabled = false` across `#btn-save-world-pose`, `dashboard/static/js/camera_discovery.js`, `dashboard/static/js/universal_enrollment.js`, and `dashboard/static/js/video_library.js` (`RA-LOW-01`).
+- [x] **dashboard/static/js/world_minimap.js**: Preserve RBAC `VIEW` lock (`isAdmin()` / `rbacViewLocked`) when restoring `.disabled = false` across `#btn-save-world-pose`, `dashboard/static/js/camera_discovery.js`, `dashboard/static/js/universal_enrollment.js`, and `dashboard/static/js/video_library.js` (`RA-LOW-01`).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 

@@ -323,7 +323,7 @@
         window.showToast?.('World Pose Saved', `Updated ${cameraId} pose`, 'success');
       } catch (err) {
         window.showToast?.('Pose Save Failed', err.message || 'Error', 'error');
-      } finally { btn.disabled = false; }
+      } finally { btn.disabled = window.AuthSession?.isAdmin?.() === false || btn.dataset?.rbacViewLocked === '1'; }
     });
   }
 
