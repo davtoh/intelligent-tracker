@@ -348,9 +348,14 @@ in ``dashboard/services/diagnostic_bridge.py`` and ``dashboard/app.py``:
   (``Sec-Fetch-Site: same-origin`` or ``Origin`` matching ``Host``) and the ``X-Diagnostics-Client: hud`` header
   (returning ``403`` otherwise). Observations are stored locally in ``.diagnostics/`` (gitignored) and never
   leave the machine; ``value``, ``password``, ``authorization``, and ``cookie`` fields are redacted server-side.
-- **Endpoints**: ``GET /api/diagnostics/health``, ``POST /api/diagnostics/observation`` (supports ``?dry_run=1``),
+- **Endpoints & Body Caps**: ``GET /api/diagnostics/health``, ``POST /api/diagnostics/observation`` (supports ``?dry_run=1``),
+  ``POST /api/diagnostics/observations/{id}/screenshot``, ``POST /api/diagnostics/observations/import``,
   ``GET /api/diagnostics/observations``, ``GET /api/diagnostics/observations/{id_or_fingerprint}``, and
-  ``GET /api/diagnostics/hud.js``. Every response includes ``X-Diagnostics-Contract: 1``.
+  ``GET /api/diagnostics/hud.js``. Request bodies use a route-aware cap: ``64 KB`` (``65,537 B`` read ceiling) by
+  default, and ``8 MiB`` (``8,388,609 B`` read ceiling) for screenshot uploads and import bundles. Oversize bodies
+  return ``413``; ``8 MiB`` routes preflight auth, ``application/json`` ``Content-Type``, and observation existence
+  (``404``) before buffering, and reads stop at the cap without chunk overshoot. Every response includes
+  ``X-Diagnostics-Contract: 1``.
 - **HUD Workflow & Trace Correlation**: Open the dashboard with ``FRONTIER_DEBUG_OBSERVATIONS=1``, use the
   dev-only HUD overlay to **Pick Element**, **Record**, reproduce the issue, **Stop**, and **Log Observation**.
   While recording, the HUD sends ``X-Debug-Recording-Id`` on ``fetch``/XHR calls; ``DiagnosticTraceMiddleware``

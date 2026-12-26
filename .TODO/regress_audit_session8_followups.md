@@ -137,10 +137,10 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: Docs & Rule Parity
 
-- [ ] Sync stale line counts, Session 8 status, and route-aware `8 MiB` diagnostics cap wording (`RA-DOCS-01`):
-  - **AGENTS.md**: Update `studio_overlays.js` line count from `219L` to `241L`.
-  - **docs/architecture/CURRENT_ARCHITECTURE.md**: Update snapshot header from `e19650c` to current `HEAD` and mark Session 8 `OBS-167`–`171` items resolved/follow-up accurately.
-  - **.agents/rules/debug-observations.md**: Replace blanket `64 KB` payload cap wording with route-aware `64 KB` default / `8 MiB` screenshot & import cap.
-  - **documentation/dashboard.rst**: Document the route-aware `8 MiB` screenshot/import body cap alongside the `64 KB` default diagnostics cap.
+- [x] Sync stale line counts, Session 8 status, and route-aware `8 MiB` diagnostics cap wording (`RA-DOCS-01`):
+  - [x] **AGENTS.md**: Update `studio_overlays.js` line count from `219L` to `241L`.
+  - [x] **docs/architecture/CURRENT_ARCHITECTURE.md**: Update snapshot header from `e19650c` to current `HEAD` and mark Session 8 `OBS-167`–`171` items resolved/follow-up accurately.
+  - [x] **.agents/rules/debug-observations.md**: Replace blanket `64 KB` payload cap wording with route-aware `64 KB` default / `8 MiB` screenshot & import cap.
+  - [x] **documentation/dashboard.rst**: Document the route-aware `8 MiB` screenshot/import body cap alongside the `64 KB` default diagnostics cap.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`

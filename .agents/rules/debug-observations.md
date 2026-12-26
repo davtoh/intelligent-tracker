@@ -25,4 +25,4 @@ description: Apply when enabling FRONTIER_DEBUG_OBSERVATIONS, running diagnose.p
 
 ## 3. Privacy & Local-Only Invariant
 - **Observations never leave the machine**: `.diagnostics/observations.jsonl` and `.diagnostics/observation_catalog.json` are gitignored via `.diagnostics/.gitignore`; never commit observation files or paste sensitive user data into tracked docs/PRs.
-- **Loopback & Redaction**: Routes accept loopback clients (`127.0.0.1`, `::1`) only (`403` otherwise), cap payloads at 64 KB, never store request/response bodies, and redact `value`, `password`, `authorization`, and `cookie` keys server-side at any depth.
+- **Loopback & Redaction**: Routes accept loopback clients (`127.0.0.1`, `::1`) only (`403` otherwise), apply a route-aware body cap (`64 KB` default; `8 MiB` for `POST /api/diagnostics/observations/{id}/screenshot` and `POST /api/diagnostics/observations/import`), never store request/response bodies, and redact `value`, `password`, `authorization`, and `cookie` keys server-side at any depth.
