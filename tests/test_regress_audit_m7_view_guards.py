@@ -144,6 +144,36 @@ vm.runInContext(__DIAG__, ctx);
 """
 
 
+_VM_REVIEW_BULK_GUARD = r"""
+const vm = require('vm');
+let admin = false;
+const bulkBtn = { id: 'btn-review-bulk-dismiss', disabled: true, dataset: {}, style: {} };
+const els = { 'btn-review-bulk-dismiss': bulkBtn };
+const ctx = {
+  console,
+  AuthSession: { isAdmin: () => admin },
+  document: { getElementById: (id) => els[id] || null },
+};
+ctx.window = ctx; ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(__REVIEW_CTRL__, ctx);
+ctx.ReviewQueueControls.updatePagination({ status: 'pending', total: 12, count: 12, offset: 0, limit: 50 });
+const lockedByRoleOnly = bulkBtn.disabled;
+admin = true;
+bulkBtn.dataset.rbacViewLocked = '1';
+ctx.ReviewQueueControls.updatePagination({ status: 'pending', total: 12, count: 12, offset: 0, limit: 50 });
+const lockedByAttrOnly = bulkBtn.disabled;
+delete bulkBtn.dataset.rbacViewLocked;
+ctx.ReviewQueueControls.updatePagination({ status: 'pending', total: 12, count: 12, offset: 0, limit: 50 });
+const unlockedAdminPending = bulkBtn.disabled;
+ctx.ReviewQueueControls.updatePagination({ status: 'pending', total: 0, count: 0, offset: 0, limit: 50 });
+const disabledAdminEmpty = bulkBtn.disabled;
+console.log(JSON.stringify({
+  lockedByRoleOnly, lockedByAttrOnly, unlockedAdminPending, disabledAdminEmpty,
+}));
+"""
+
+
 @unittest.skipUnless(_NODE, "node binary required for frontend VM tests")
 class TestRegressAuditM7ViewGuards(unittest.TestCase):
     """Verify RA-07 VIEW-mode selector coverage and JS unlock-leak guards."""
@@ -192,6 +222,16 @@ class TestRegressAuditM7ViewGuards(unittest.TestCase):
         self.assertTrue(out["viewRoleDisabled"])
         self.assertTrue(out["attrLockedDisabled"])
         self.assertFalse(out["adminUnlockedDisabled"])
+
+    def test_review_bulk_dismiss_update_pagination_preserves_view_lock(self) -> None:
+        script = _VM_REVIEW_BULK_GUARD.replace(
+            "__REVIEW_CTRL__", json.dumps(_read_js("review_queue_controls.js"))
+        )
+        out = _run_node(script)
+        self.assertTrue(out["lockedByRoleOnly"])
+        self.assertTrue(out["lockedByAttrOnly"])
+        self.assertFalse(out["unlockedAdminPending"])
+        self.assertTrue(out["disabledAdminEmpty"])
 
 
 if __name__ == "__main__":
