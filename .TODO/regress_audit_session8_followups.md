@@ -105,7 +105,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: Low-Severity Hygiene
 
-- [ ] **dashboard/services/diagnostic_bridge.py**: Normalize `client_host.strip().lower()` in `_readable()`, cap buffered chunk before `extend()` to avoid single-chunk overshoot past `limit`, and check `Content-Type` / observation existence before buffering up to `8 MiB` (`RA-LOW-01`).
+- [x] **dashboard/services/diagnostic_bridge.py**: Normalize `client_host.strip().lower()` in `_readable()`, cap buffered chunk before `extend()` to avoid single-chunk overshoot past `limit`, and check `Content-Type` / observation existence before buffering up to `8 MiB` (`RA-LOW-01`).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 

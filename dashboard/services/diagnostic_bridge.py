@@ -109,15 +109,12 @@ _MAX_RECORDING_ID = 64
 def _max_body_read(method: str, rel_path: str) -> int:
     """Allow 8 MiB (+1) for screenshot uploads and imports; keep all other routes capped at 64 KB (+1)."""
     path = "/" + str(rel_path or "").strip("/")
-    if str(method or "").upper() == "POST" and path == "/observations/import":
+    if str(method or "").upper() != "POST":
+        return MAX_BODY_READ
+    if path == "/observations/import":
         return MAX_BUNDLE_BODY_READ
-    if str(method or "").upper() == "POST" and path.startswith("/observations/"):
-        rest = path[len("/observations/"):]
-        if rest.endswith("/screenshot"):
-            obs_id = rest[:-len("/screenshot")]
-            if obs_id and "/" not in obs_id:
-                return MAX_SCREENSHOT_BODY_READ
-    return MAX_BODY_READ
+    parts = path.split("/")
+    return MAX_SCREENSHOT_BODY_READ if len(parts) == 4 and parts[1] == "observations" and parts[2] and parts[3] == "screenshot" else MAX_BODY_READ
 
 
 def _clean_recording_id(value: Any) -> Optional[str]:
@@ -142,9 +139,7 @@ def init_diagnostic_tracer(workspace_root: Optional[Path] = None) -> bool:
 
 
 def capture_runtime_exception(
-    exc: BaseException,
-    context: Optional[dict[str, Any]] = None,
-    workspace_root: Optional[Path] = None,
+    exc: BaseException, context: Optional[dict[str, Any]] = None, workspace_root: Optional[Path] = None,
 ) -> Optional[dict[str, Any]]:
     """Capture an explicit exception into .diagnostics/trace_catalog.json."""
     if _recorder_mod and hasattr(_recorder_mod, "record_exception"):
@@ -283,7 +278,7 @@ class DiagnosticTraceMiddleware:
 
 
 def _readable(host: str) -> bool:
-    return _obs is not None and host in _obs.LOOPBACK_HOSTS
+    return _obs is not None and str(host or "").strip().lower() in _obs.LOOPBACK_HOSTS
 
 
 def observations_enabled() -> bool:
@@ -292,18 +287,32 @@ def observations_enabled() -> bool:
 
 
 def handle_diagnostics_request(
-    method: str,
-    rel_path: str,
-    query: Any,
-    headers: dict[str, str],
-    client_host: str,
-    body: bytes = b"",
-    workspace_root: Optional[Path] = None,
+    method: str, rel_path: str, query: Any, headers: dict[str, str],
+    client_host: str, body: bytes = b"", workspace_root: Optional[Path] = None,
 ) -> tuple[int, dict[str, str], bytes]:
     """Framework-neutral entry point: returns (status, headers, body_bytes)."""
     if _obs is None:
         return 404, {"X-Diagnostics-Contract": "1"}, b'{"error": "not_found", "message": "engine unavailable"}'
     return _obs.handle(method, rel_path, query, headers, client_host, body, workspace_root)
+
+
+def _preflight_body_limit(rel: str, hdrs: dict[str, str], limit: int, ws: Path) -> tuple[int, Optional[Response]]:
+    """Skip buffering 8 MiB uploads on bad Content-Type, missing auth, or unknown observation id."""
+    low = {str(k).lower(): str(v) for k, v in hdrs.items()}
+    if _obs is None or not _obs.observation_token.authorized(ws, low):
+        return 0, None
+    if not low.get("content-type", "").lower().startswith("application/json"):
+        return 0, None
+    path = "/" + str(rel or "").strip("/")
+    if path == "/observations/import":
+        return limit, None
+    try:
+        if _obs.store.get_observation(ws, path.split("/")[2]) is None:
+            s, h, p = _obs._error(404, "not_found", "no such observation")
+            return 0, Response(content=p, status_code=s, headers=h)
+    except Exception:
+        return 0, None
+    return limit, None
 
 
 def register_observation_routes(app: Any, workspace_root: Optional[Path] = None) -> bool:
@@ -313,20 +322,25 @@ def register_observation_routes(app: Any, workspace_root: Optional[Path] = None)
 
     @app.api_route(DIAGNOSTICS_BASE_PATH + "/{rest:path}", methods=["GET", "POST", "PATCH", "DELETE"], include_in_schema=False)
     async def _frontier_diagnostics(rest: str, request: Request) -> Response:
-        host = request.client.host if request.client else ""
-        rel = "/" + rest
-        body = b""
+        host = (request.client.host if request.client else "").strip().lower()
+        rel, req_hdrs, body = "/" + rest, dict(request.headers), b""
         if _readable(host):  # never buffer bodies for remote callers; cap the read for local ones
             limit = _max_body_read(request.method, rel)
-            buf = bytearray()
-            async for chunk in request.stream():
-                buf.extend(chunk)
-                if len(buf) >= limit:
-                    del buf[limit:]
-                    break
-            body = bytes(buf)
+            if limit > MAX_BODY_READ:
+                ws = Path(workspace_root) if workspace_root else Path.cwd()
+                limit, early = _preflight_body_limit(rel, req_hdrs, limit, ws)
+                if early is not None:
+                    return early
+            if limit > 0:
+                buf = bytearray()
+                async for chunk in request.stream():
+                    rem = limit - len(buf)
+                    buf.extend(chunk if len(chunk) <= rem else chunk[:rem])
+                    if len(buf) >= limit:
+                        break
+                body = bytes(buf)
         status, headers, payload = handle_diagnostics_request(
-            request.method, rel, request.url.query, dict(request.headers), host, body, workspace_root
+            request.method, rel, request.url.query, req_hdrs, host, body, workspace_root
         )
         return Response(content=payload, status_code=status, headers=headers)
 
