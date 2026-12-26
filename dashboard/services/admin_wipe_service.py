@@ -5,17 +5,12 @@ the SQLite database in-place over an open TrackerDB connection (avoiding Windows
 WinError 32 file-in-use locks), and reports structured per-scope results.
 """
 
-from collections.abc import Callable
-import errno
 import logging
-import os
 from pathlib import Path
-import shutil
 import sqlite3
-import stat
-import sys
 from typing import Any
 
+from dashboard.services.admin_wipe_fs import wipe_directory_scope
 from dashboard.services.admin_wipe_invalidation import invalidate_runtime_after_db_wipe
 from dashboard.services.data_reset_service import resolve_reset_paths
 from dashboard.services.dvr_service import get_dvr_service
@@ -199,96 +194,6 @@ def _wipe_db_scope(target_path: Path, explicit_db: Any = None) -> dict[str, Any]
     return {"scope": "db", "status": "ok", "removed_count": total_deleted, "errors": errors}
 
 
-def _is_not_empty_error(exc: BaseException) -> bool:
-    return getattr(exc, "winerror", None) == 145 or getattr(exc, "errno", None) == errno.ENOTEMPTY
-
-
-def _make_rmtree_onexc(errors: list[str], failed_paths: set[str]) -> Callable[[Any, str, BaseException], None]:
-    """Return a Python 3.12+ shutil.rmtree onexc callback that retries read-only files."""
-    def _onexc(func: Any, path: str, exc: BaseException) -> None:
-        if _is_not_empty_error(exc):
-            return
-        if isinstance(exc, PermissionError):
-            try:
-                os.chmod(path, stat.S_IWRITE)
-                func(path)
-                return
-            except OSError as retry_exc:
-                exc = retry_exc
-        if path not in failed_paths:
-            failed_paths.add(path)
-            errors.append(f"{path}: {exc}")
-    return _onexc
-
-
-def _unlink_with_readonly_retry(file_path: Path) -> None:
-    try:
-        file_path.unlink()
-    except PermissionError:
-        os.chmod(file_path, stat.S_IWRITE)
-        file_path.unlink()
-
-
-def _mark_ancestor_dirs(path: Path, stop_at: Path, failed_dirs: set[Path]) -> None:
-    cur = path.parent
-    while cur != stop_at.parent:
-        failed_dirs.add(cur)
-        if cur == stop_at:
-            break
-        cur = cur.parent
-
-
-def _rmtree_resilient(path: Path, onexc: Callable[[Any, str, BaseException], None]) -> None:
-    """Invoke shutil.rmtree with Python 3.12+ onexc or 3.10-3.11 onerror fallback."""
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=onexc)
-    else:
-        shutil.rmtree(path, onerror=lambda fn, p, ei: onexc(fn, p, ei[1]))
-
-
-def _wipe_directory_scope(scope: str, target: Path, *, recreate: bool) -> dict[str, Any]:
-    """Single-pass resilient directory wipe without double rglob measurement."""
-    if not target.exists():
-        return {"scope": scope, "status": "ok", "removed_count": 0, "errors": [], "deleted_root": False}
-    removed_count = 0
-    errors: list[str] = []
-    failed_paths: set[str] = set()
-    failed_dirs: set[Path] = set()
-    onexc = _make_rmtree_onexc(errors, failed_paths)
-
-    for root, dirs, files in os.walk(target, topdown=False):
-        root_path = Path(root)
-        for fname in files:
-            fpath = root_path / fname
-            try:
-                _unlink_with_readonly_retry(fpath)
-                removed_count += 1
-            except OSError as exc:
-                failed_paths.add(str(fpath))
-                errors.append(f"{fpath}: {exc}")
-                _mark_ancestor_dirs(fpath, target, failed_dirs)
-        for dname in dirs:
-            dpath = root_path / dname
-            if dpath not in failed_dirs and dpath.exists():
-                _rmtree_resilient(dpath, onexc)
-
-    deleted_root = False
-    if recreate:
-        target.mkdir(parents=True, exist_ok=True)
-    elif target not in failed_dirs and target.exists():
-        _rmtree_resilient(target, onexc)
-        deleted_root = not target.exists()
-
-    status = "ok" if not errors else ("partial" if removed_count > 0 else "error")
-    return {
-        "scope": scope,
-        "status": status,
-        "removed_count": removed_count,
-        "errors": errors,
-        "deleted_root": deleted_root,
-    }
-
-
 def _execute_scope(scope: str, paths: Any, explicit_db: Any) -> dict[str, Any]:
     if scope == "db":
         return _wipe_db_scope(paths.db_path, explicit_db=explicit_db)
@@ -300,7 +205,7 @@ def _execute_scope(scope: str, paths: Any, explicit_db: Any) -> dict[str, Any]:
         "debug_session": (paths.debug_dir, False),
     }
     target, recreate = dir_map[scope]
-    return _wipe_directory_scope(scope, target, recreate=recreate)
+    return wipe_directory_scope(scope, target, recreate=recreate)
 
 
 def _validate_wipe_scopes(scopes: list[str], confirm_token: str) -> list[str]:
@@ -329,7 +234,7 @@ def wipe_custom_data(
         res = _execute_scope(scope, paths, explicit_db=db)
         deleted_root = bool(res.pop("deleted_root", False))
         results.append(res)
-        if res["removed_count"] > 0 or (scope == "dvr" and deleted_root):
+        if res["removed_count"] > 0 or (scope in {"dvr", "debug_session"} and deleted_root):
             removed.append(scope)
         if scope == "db" and res["status"] == "ok":
             invalidate_runtime_after_db_wipe(paths.db_path, explicit_pool=camera_pool)

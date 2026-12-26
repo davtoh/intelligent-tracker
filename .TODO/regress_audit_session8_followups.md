@@ -81,7 +81,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: P1 — Medium-Severity RBAC, DB/FS State, Overlay Isolation & Pre-Existing Test
 
-- [ ] **dashboard/services/admin_wipe_service.py**: Guard `target.mkdir()` against `OSError`, include `"debug_session"` in `removed` when an empty `debug_session` tree is deleted (`deleted_root`), and avoid redundant `_rmtree_resilient()` inside bottom-up `os.walk` (plus handle directory symlinks cleanly) (`RA-S8-05`); add regression tests in `tests/test_session8_wipe_and_diagnostics_backend.py`.
+- [x] **dashboard/services/admin_wipe_service.py**: Guard `target.mkdir()` against `OSError`, include `"debug_session"` in `removed` when an empty `debug_session` tree is deleted (`deleted_root`), and avoid redundant `_rmtree_resilient()` inside bottom-up `os.walk` (plus handle directory symlinks cleanly) (`RA-S8-05`); add regression tests in `tests/test_session8_wipe_and_diagnostics_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 
