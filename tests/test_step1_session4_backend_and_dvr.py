@@ -181,7 +181,7 @@ class TestStep1Session4BackendAndDvr(unittest.TestCase):
         app.include_router(admin_config_router)
         client = TestClient(app)
         resp = client.post("/api/admin/wipe", json={"scopes": ["dvr"], "confirm_token": "WIPE"})
-        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.status_code, 409)
 
     def test_verify_session_token_malformed_exp_fails_closed(self) -> None:
         """DVR-01: Signed session token with non-numeric exp returns None instead of raising."""

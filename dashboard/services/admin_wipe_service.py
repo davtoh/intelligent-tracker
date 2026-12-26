@@ -24,6 +24,12 @@ from intelligent_tracker.repositories.connection import SQLiteConnectionCoordina
 logger = logging.getLogger("intelligent_tracker.admin_wipe")
 
 WIPE_SCOPES = frozenset({"db", "crops", "reports", "videos", "dvr", "debug_session"})
+_BLOCKING_VIDEO_JOB_TYPES = frozenset({"transcode", "analytics"})
+
+
+class WipeConflictError(ValueError):
+    """Raised when a requested wipe conflicts with active DVR, recording, transcode, or analytics work."""
+
 
 # Child tables before parents so FK constraints hold cleanly without disabling PRAGMA foreign_keys.
 _DOMAIN_TABLES_DELETE_ORDER = (
@@ -60,25 +66,33 @@ _DOMAIN_TABLES_DELETE_ORDER = (
 
 
 def _assert_wipe_scopes_idle(requested: list[str], dvr_service: Any, pool: Any, job_mgr: Any) -> None:
-    """Reject wiping DVR/videos while active recordings or transcode jobs are running."""
+    """Reject wiping DVR/videos while active recordings, transcode, or analytics jobs run."""
     svc = dvr_service if dvr_service is not None else get_dvr_service()
     active_dvr = svc.list_sessions(active_only=True) if hasattr(svc, "list_sessions") else []
     if active_dvr:
-        raise ValueError(f"Cannot wipe DVR/videos while {len(active_dvr)} active DVR session(s) are running")
+        raise WipeConflictError(f"Cannot wipe DVR/videos while {len(active_dvr)} active DVR session(s) are running")
     if "videos" not in requested:
         return
     if pool is None:
         import dashboard.dependencies as _deps
         pool = getattr(_deps, "_camera_pool", None)
-    if pool is not None and any(getattr(m, "is_recording", False) for m in list(getattr(pool, "streams", {}).values())):
-        raise ValueError("Cannot wipe videos while active camera recording(s) are running")
+    if pool is not None:
+        from dashboard.services.camera_pool_queries import snapshot_pool_streams
+        if any(getattr(m, "is_recording", False) for m in snapshot_pool_streams(pool).values()):
+            raise WipeConflictError("Cannot wipe videos while active camera recording(s) are running")
     if job_mgr is None:
         from dashboard.services.video_jobs_service import get_video_job_manager
         job_mgr = get_video_job_manager()
-    if job_mgr is not None and hasattr(job_mgr, "list_jobs") and any(
-        getattr(j, "job_type", "") == "transcode" for j in job_mgr.list_jobs(active_only=True)
-    ):
-        raise ValueError("Cannot wipe videos while active transcode job(s) are running")
+    if job_mgr is not None and hasattr(job_mgr, "list_jobs"):
+        active_types = [
+            jtype
+            for job in job_mgr.list_jobs(active_only=True)
+            if (jtype := str(rt.value if hasattr(rt := getattr(job, "job_type", ""), "value") else rt))
+            in _BLOCKING_VIDEO_JOB_TYPES
+        ]
+        if active_types:
+            kinds = "/".join(dict.fromkeys(active_types))
+            raise WipeConflictError(f"Cannot wipe videos while active {kinds} job(s) are running")
 
 
 def _is_db_open(candidate: Any) -> bool:

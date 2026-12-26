@@ -80,10 +80,13 @@ class TestDiagnosticsContract(unittest.TestCase):
             resp = client.get("/api/diagnostics/health")
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.headers.get("X-Diagnostics-Contract"), "1")
-            self.assertEqual(
-                resp.json(),
-                {"schema": 1, "enabled": True, "contract_version": 1, "store": "ok"},
-            )
+            body = resp.json()
+            required = {"schema": 1, "enabled": True, "contract_version": 1, "store": "ok", "selective_transfer": True}
+            self.assertTrue(required.items() <= body.items(), body)
+            self.assertLessEqual(set(body.keys()), set(required.keys()) | {"extension_build"})
+            if "extension_build" in body:
+                self.assertIsInstance(body["extension_build"], str)
+                self.assertTrue(body["extension_build"])
 
     @unittest.skipUnless(_HAS_OBS_ENGINE, _SKIP_NO_OBS)
     def test_non_loopback_client_receives_403_with_contract_header(self) -> None:

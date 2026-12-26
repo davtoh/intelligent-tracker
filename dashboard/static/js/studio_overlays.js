@@ -235,7 +235,7 @@
 
   window.StudioOverlays = {
     init, loadCameraOverlays, updateOverlays, updateOverlayCheckboxes, bindOverlayToolbar,
-    renderScenarioListUI, renderTopologyLinksUI, syncLiveBevPip, filterStudioChannels, toggleScenarioActive, _getState,
+    renderScenarioListUI, renderTopologyLinksUI, syncLiveBevPip, filterStudioChannels, toggleScenarioActive, _getState: () => _getState(),
   };
 })();
 

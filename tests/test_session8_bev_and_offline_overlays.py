@@ -229,6 +229,36 @@ class TestSession8BevAndOfflineOverlaysVM(unittest.TestCase):
         self.assertEqual(out["recoveredHud"], 2)
         self.assertEqual(out["recoveredCustom"], 2)
 
+    def test_interactive_canvas_recovers_hidden_bev_pip_on_online_transition(self) -> None:
+        script = r"""
+        const pip = makeEl('live-bev-pip-canvas', { hidden: false });
+        const img = makeEl('live-stream-img', { src: 'data:image/svg+xml;utf8,offline', naturalWidth: 640, naturalHeight: 480 });
+        const canvas = makeEl('interactive-canvas', { width: 640, height: 360, style: { width: '640px', height: '360px' } });
+        byId.set('live-bev-pip-canvas', pip); byId.set('live-stream-img', img);
+        const state = { activeCamera: 'cam_1', overlays: { bev_minimap: true }, zones: [], tripwires: [] };
+        let camStatus = 'offline', bevRenders = 0;
+        sandbox.App = { getActiveCameraId: () => 'cam_1' };
+        sandbox.LivePlayer = { OFFLINE_POSTER_SVG: 'data:image/svg+xml;utf8,offline', isPaused: () => false, isStreamPaused: () => false, isBurnedAnnotationMode: () => false };
+        sandbox.CameraManager = { getActiveCameras: () => [{ id: 'cam_1', status: camStatus }] };
+        sandbox.BEVMinimap = { render: () => { bevRenders += 1; } };
+        sandbox.UnifiedCanvasOverlay = { DEFAULT_VISIBILITY: { bboxes: true }, resolveScaleFactors: () => ({ scaleX: 1, scaleY: 1 }), renderScene: () => {} };
+        sandbox.StudioOverlays.init(() => state);
+        sandbox.StudioOverlays.syncLiveBevPip(true);
+        const hiddenWhileOffline = pip.hidden;
+        camStatus = 'online'; img.src = '/stream/cam_1?annotated=false';
+        sandbox.InteractiveCanvas.drawOverlay(canvas.getContext('2d'), canvas, img, [], null, { cameraId: 'cam_1' });
+        const hiddenAfterRecovery = pip.hidden, rendersAfterRecovery = bevRenders;
+        state.overlays.bev_minimap = false; pip.hidden = true;
+        sandbox.InteractiveCanvas.drawOverlay(canvas.getContext('2d'), canvas, img, [], null, { cameraId: 'cam_1' });
+        console.log(JSON.stringify({ hiddenWhileOffline, hiddenAfterRecovery, rendersAfterRecovery, hiddenWhenDisabled: pip.hidden, rendersWhenDisabled: bevRenders }));
+        """
+        out = _run_node_vm([JS_DIR / "studio_overlays.js", JS_DIR / "interactive_canvas.js"], script)
+        self.assertTrue(out["hiddenWhileOffline"])
+        self.assertFalse(out["hiddenAfterRecovery"])
+        self.assertEqual(out["rendersAfterRecovery"], 1)
+        self.assertTrue(out["hiddenWhenDisabled"])
+        self.assertEqual(out["rendersWhenDisabled"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

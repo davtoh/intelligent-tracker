@@ -9,6 +9,7 @@ import struct
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zlib
@@ -19,7 +20,7 @@ from fastapi.testclient import TestClient
 from dashboard.routers.admin_config import router as admin_config_router
 from dashboard.services import diagnostic_bridge
 from dashboard.services.admin_config_service import AdminConfigService, set_admin_config_service
-from dashboard.services.admin_wipe_service import wipe_custom_data
+from dashboard.services.admin_wipe_service import WipeConflictError, wipe_custom_data
 from dashboard.services.diagnostic_bridge import (
     MAX_BODY_READ,
     MAX_BUNDLE_BODY_READ,
@@ -28,6 +29,7 @@ from dashboard.services.diagnostic_bridge import (
     register_observation_routes,
 )
 from dashboard.services.dvr_service import DvrService
+from dashboard.services.video_jobs_service import JobType
 from intelligent_tracker.database import TrackerDB
 
 _HAS_OBS_ENGINE = diagnostic_bridge._obs is not None
@@ -241,6 +243,94 @@ class TestAdminWipeService(unittest.TestCase):
         self.assertIn("active_profile", cfg_body)
         self.assertLess(cfg_elapsed, 1.0)
         self.assertEqual(wipe_body["status"], "ok")
+
+    def test_wipe_route_returns_409_for_active_conflicts_and_400_for_bad_input(self) -> None:
+        from types import SimpleNamespace
+
+        app = FastAPI()
+        app.include_router(admin_config_router)
+        client = TestClient(app)
+
+        bad_token = client.post("/api/admin/wipe", json={"scopes": ["reports"], "confirm_token": "NOPE"})
+        self.assertEqual(bad_token.status_code, 400)
+
+        dvr_active = SimpleNamespace(list_sessions=lambda active_only=True: [{"dvr_id": "d1"}])
+        dvr_idle = SimpleNamespace(list_sessions=lambda active_only=True: [])
+        pool_rec = SimpleNamespace(streams={"cam_0": SimpleNamespace(is_recording=True)})
+        pool_idle = SimpleNamespace(streams={"cam_0": SimpleNamespace(is_recording=False)})
+        jobs_tx = SimpleNamespace(list_jobs=lambda active_only=True: [SimpleNamespace(job_type="transcode")])
+        jobs_idle = SimpleNamespace(list_jobs=lambda active_only=True: [])
+
+        cases = [
+            ("dvr", dvr_active, pool_idle, jobs_idle, "active DVR session"),
+            ("videos", dvr_idle, pool_rec, jobs_idle, "active camera recording"),
+            ("videos", dvr_idle, pool_idle, jobs_tx, "active transcode job"),
+        ]
+        for scope, dvr_svc, pool, jobs, expected_msg in cases:
+            svc = AdminConfigService(
+                settings_path=self.tmp_path / f"{scope}_{expected_msg.replace(' ', '_')}.yaml",
+                dvr_service=dvr_svc,
+                camera_pool=pool,
+                video_job_manager=jobs,
+            )
+            set_admin_config_service(svc)
+            with self.assertRaisesRegex(WipeConflictError, expected_msg):
+                svc.wipe_custom_data([scope], "WIPE", base_dir=self.tmp_path)
+            resp = client.post("/api/admin/wipe", json={"scopes": [scope], "confirm_token": "WIPE"})
+            self.assertEqual(resp.status_code, 409, f"{scope}/{expected_msg}: {resp.text}")
+            self.assertIn(expected_msg, resp.json().get("detail", ""))
+
+    def test_wipe_videos_snapshots_pool_under_lock(self) -> None:
+        state = SimpleNamespace(held=False, entries=0, rec=True)
+
+        class _Lock:
+            def __enter__(self) -> None:
+                state.held, state.entries = True, state.entries + 1
+
+            def __exit__(self, *_: object) -> None:
+                state.held = False
+
+        class _Stream:
+            @property
+            def is_recording(self) -> bool:
+                assert not state.held, "is_recording must be checked outside pool._lock"
+                return bool(state.rec)
+
+        class _Pool:
+            _lock = _Lock()
+
+            @property
+            def streams(self) -> dict[str, object]:
+                assert state.held, "pool.streams must be read under pool._lock"
+                return {"cam_0": _Stream()}
+
+        dvr_idle = SimpleNamespace(list_sessions=lambda active_only=True: [])
+        jobs_idle = SimpleNamespace(list_jobs=lambda active_only=True: [])
+        pool = _Pool()
+        with self.assertRaisesRegex(WipeConflictError, "active camera recording"):
+            wipe_custom_data(["videos"], "WIPE", base_dir=self.tmp_path, dvr_service=dvr_idle, camera_pool=pool, video_job_manager=jobs_idle)
+        self.assertEqual(state.entries, 1)
+
+        state.rec = False
+        for candidate_pool in (pool, SimpleNamespace(streams=None)):
+            self.assertEqual(wipe_custom_data(["videos"], "WIPE", base_dir=self.tmp_path, dvr_service=dvr_idle, camera_pool=candidate_pool, video_job_manager=jobs_idle)["status"], "ok")
+        self.assertEqual(state.entries, 2)
+
+    def test_wipe_videos_guards_analytics_jobs_string_and_enum(self) -> None:
+        dvr_idle = SimpleNamespace(list_sessions=lambda active_only=True: [])
+        pool_idle = SimpleNamespace(streams={"cam_0": SimpleNamespace(is_recording=False)})
+        app = FastAPI()
+        app.include_router(admin_config_router)
+        client = TestClient(app)
+        for job_type in ("analytics", JobType.ANALYTICS):
+            jobs_an = SimpleNamespace(list_jobs=lambda active_only=True, jt=job_type: [SimpleNamespace(job_type=jt)])
+            svc = AdminConfigService(settings_path=self.tmp_path / f"an_{type(job_type).__name__}.yaml", dvr_service=dvr_idle, camera_pool=pool_idle, video_job_manager=jobs_an)
+            set_admin_config_service(svc)
+            with self.assertRaisesRegex(WipeConflictError, "active analytics job"):
+                svc.wipe_custom_data(["videos"], "WIPE", base_dir=self.tmp_path)
+            resp = client.post("/api/admin/wipe", json={"scopes": ["videos"], "confirm_token": "WIPE"})
+            self.assertEqual(resp.status_code, 409)
+            self.assertIn("active analytics job", resp.json().get("detail", ""))
 
 
 if __name__ == "__main__":

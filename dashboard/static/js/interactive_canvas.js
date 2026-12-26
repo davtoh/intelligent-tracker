@@ -51,7 +51,7 @@
       hudPosition: extras.hudPosition || window.CanvasHudOverlay?.getHudPosition?.(camId), telemetry: extras.telemetry || (!window.latestTelemetry?.camera_id || window.latestTelemetry.camera_id === camId ? window.latestTelemetry : null) || null,
     });
     const bevPip = el('live-bev-pip-canvas');
-    if (!paused && !window.LivePlayer?.isBurnedAnnotationMode?.() && bevPip && !bevPip.hidden) (window.StudioOverlays?.syncLiveBevPip ? window.StudioOverlays.syncLiveBevPip(true) : window.BEVMinimap?.redraw?.(bevPip, null, extras.zones || [], activeCameraGetter?.()));
+    if (!paused && !window.LivePlayer?.isBurnedAnnotationMode?.() && bevPip) (window.StudioOverlays?.syncLiveBevPip ? ((window.StudioOverlays._getState?.()?.overlays?.bev_minimap ?? !bevPip.hidden) && window.StudioOverlays.syncLiveBevPip(true)) : (!bevPip.hidden && window.BEVMinimap?.redraw?.(bevPip, null, extras.zones || [], activeCameraGetter?.())));
   }
 
   function getActiveScales(cssW, cssH, videoImg, sourceRes) {

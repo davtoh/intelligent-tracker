@@ -33,7 +33,7 @@ MPLBACKEND=Agg python -m unittest tests/test_session8_wipe_and_diagnostics_backe
 
 Section: P0 — High-Severity Contract, Concurrency & Overlay Recovery Findings
 
-- [ ] **dashboard/routers/admin_config.py**: Return HTTP `409 Conflict` instead of `400` when `_assert_wipe_scopes_idle()` rejects an active DVR/camera recording or job conflict (`RA-S8-01`), introducing a dedicated conflict exception class in `dashboard/services/admin_wipe_service.py` so `AGENTS.md` active-recording `409` parity holds; add backend route assertion in `tests/test_session8_wipe_and_diagnostics_backend.py`.
+- [x] **dashboard/routers/admin_config.py**: Return HTTP `409 Conflict` instead of `400` when `_assert_wipe_scopes_idle()` rejects an active DVR/camera recording or job conflict (`RA-S8-01`), introducing a dedicated conflict exception class in `dashboard/services/admin_wipe_service.py` so `AGENTS.md` active-recording `409` parity holds; add backend route assertion in `tests/test_session8_wipe_and_diagnostics_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 
@@ -41,7 +41,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: P0 — High-Severity Contract, Concurrency & Overlay Recovery Findings
 
-- [ ] **dashboard/services/admin_wipe_service.py**: Snapshot `pool.streams` under `pool._lock` (or `snapshot_pool_streams(pool)`) and guard active `"analytics"` jobs alongside `"transcode"` jobs inside `_assert_wipe_scopes_idle()` (`RA-S8-02`); add regression tests in `tests/test_session8_wipe_and_diagnostics_backend.py`.
+- [x] **dashboard/services/admin_wipe_service.py**: Snapshot `pool.streams` under `pool._lock` (or `snapshot_pool_streams(pool)`) and guard active `"analytics"` jobs alongside `"transcode"` jobs inside `_assert_wipe_scopes_idle()` (`RA-S8-02`); add regression tests in `tests/test_session8_wipe_and_diagnostics_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 
@@ -49,7 +49,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: P0 — High-Severity Contract, Concurrency & Overlay Recovery Findings
 
-- [ ] **dashboard/static/js/interactive_canvas.js**: Remove the `&& !bevPip.hidden` guard before invoking `StudioOverlays.syncLiveBevPip(true)` so `#live-bev-pip-canvas` recovers and un-hides automatically when a camera transitions offline -> online (`RA-S8-03`); add Node VM recovery test in `tests/test_session8_bev_and_offline_overlays.py`.
+- [x] **dashboard/static/js/interactive_canvas.js**: Remove the `&& !bevPip.hidden` guard before invoking `StudioOverlays.syncLiveBevPip(true)` so `#live-bev-pip-canvas` recovers and un-hides automatically when a camera transitions offline -> online (`RA-S8-03`); add Node VM recovery test in `tests/test_session8_bev_and_offline_overlays.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 
@@ -57,7 +57,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: P1 — Medium-Severity RBAC, DB/FS State, Overlay Isolation & Pre-Existing Test
 
-- [ ] **tests/test_diagnostics_contract.py**: Update `test_create_app_mounts_diagnostics_when_flag_enabled` (`RA-STILL-FAILING-6e4e7d`) to assert the current diagnostics health contract fields (including `selective_transfer` and `extension_build`) without failing at base/HEAD, or confirm contract keys with `diagnostic_bridge.py`.
+- [x] **tests/test_diagnostics_contract.py**: Update `test_create_app_mounts_diagnostics_when_flag_enabled` (`RA-STILL-FAILING-6e4e7d`) to assert the current diagnostics health contract fields (including `selective_transfer` and `extension_build`) without failing at base/HEAD, or confirm contract keys with `diagnostic_bridge.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 
@@ -65,7 +65,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: P1 — Medium-Severity RBAC, DB/FS State, Overlay Isolation & Pre-Existing Test
 
-- [ ] **dashboard/static/js/review_queue_controls.js**: Preserve `AuthSession.isAdmin()` / `rbacViewLocked` lock when updating `#btn-review-bulk-dismiss` inside `updatePagination()` (`RA-RBAC-01`); add VIEW-mode lock regression test in `tests/test_regress_audit_m7_view_guards.py`.
+- [x] **dashboard/static/js/review_queue_controls.js**: Preserve `AuthSession.isAdmin()` / `rbacViewLocked` lock when updating `#btn-review-bulk-dismiss` inside `updatePagination()` (`RA-RBAC-01`); add VIEW-mode lock regression test in `tests/test_regress_audit_m7_view_guards.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 

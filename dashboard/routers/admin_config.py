@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from dashboard.services.admin_config_service import get_admin_config_service
+from dashboard.services.admin_wipe_service import WipeConflictError
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -63,5 +64,7 @@ async def wipe_admin_data(payload: SelectiveWipeRequest, request: Request) -> di
             payload.confirm_token,
             db=db,
         )
+    except WipeConflictError as err:
+        raise HTTPException(status_code=409, detail=str(err)) from err
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err)) from err
