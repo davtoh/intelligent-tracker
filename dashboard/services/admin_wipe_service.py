@@ -16,6 +16,7 @@ import stat
 import sys
 from typing import Any
 
+from dashboard.services.admin_wipe_invalidation import invalidate_runtime_after_db_wipe
 from dashboard.services.data_reset_service import resolve_reset_paths
 from dashboard.services.dvr_service import get_dvr_service
 from intelligent_tracker.database import TrackerDB
@@ -104,13 +105,17 @@ def _matches_db_path(candidate: Any, target_path: Path) -> bool:
     if not cand_path:
         return False
     norm = SQLiteConnectionCoordinator.normalize_path
-    return norm(str(cand_path)) == norm(str(target_path))
+    cand_norm = norm(str(cand_path))
+    target_norm = norm(str(target_path))
+    return cand_norm is not None and cand_norm == target_norm
 
 
 def _resolve_open_db(target_path: Path, explicit_db: Any = None) -> tuple[Any | None, bool]:
     """Return (TrackerDB, owned) matching target_path; opens short-lived handle only if file exists."""
     if _is_db_open(explicit_db):
-        return explicit_db, False
+        if _matches_db_path(explicit_db, target_path):
+            return explicit_db, False
+        logger.warning("Ignoring mismatched explicit_db %s for target %s", getattr(explicit_db, "db_path", None), target_path)
     import dashboard.dependencies as _deps
     pool = getattr(_deps, "_camera_pool", None)
     primary = getattr(pool, "primary_stream", None) if pool is not None else None
@@ -298,17 +303,7 @@ def _execute_scope(scope: str, paths: Any, explicit_db: Any) -> dict[str, Any]:
     return _wipe_directory_scope(scope, target, recreate=recreate)
 
 
-def wipe_custom_data(
-    scopes: list[str],
-    confirm_token: str,
-    *,
-    base_dir: Path | None = None,
-    dvr_service: Any = None,
-    camera_pool: Any = None,
-    video_job_manager: Any = None,
-    db: Any = None,
-) -> dict[str, Any]:
-    """Selectively wipe requested data scopes when guarded by confirm_token == 'WIPE'."""
+def _validate_wipe_scopes(scopes: list[str], confirm_token: str) -> list[str]:
     if confirm_token != "WIPE":
         raise ValueError("Confirmation token must be exact string 'WIPE'")
     requested = list(dict.fromkeys(str(s).strip().lower() for s in (scopes or []) if str(s).strip()))
@@ -317,27 +312,27 @@ def wipe_custom_data(
     invalid = [s for s in requested if s not in WIPE_SCOPES]
     if invalid:
         raise ValueError(f"Invalid wipe scopes: {invalid}. Allowed: {sorted(WIPE_SCOPES)}")
+    return requested
+
+
+def wipe_custom_data(
+    scopes: list[str], confirm_token: str, *, base_dir: Path | None = None,
+    dvr_service: Any = None, camera_pool: Any = None, video_job_manager: Any = None, db: Any = None,
+) -> dict[str, Any]:
+    """Selectively wipe requested data scopes when guarded by confirm_token == 'WIPE'."""
+    requested = _validate_wipe_scopes(scopes, confirm_token)
     if "dvr" in requested or "videos" in requested:
         _assert_wipe_scopes_idle(requested, dvr_service, camera_pool, video_job_manager)
-
     paths = resolve_reset_paths(base_dir)
-    results: list[dict[str, Any]] = []
-    removed: list[str] = []
-    errors: list[str] = []
-
+    results, removed, errors = [], [], []
     for scope in requested:
         res = _execute_scope(scope, paths, explicit_db=db)
         deleted_root = bool(res.pop("deleted_root", False))
         results.append(res)
         if res["removed_count"] > 0 or (scope == "dvr" and deleted_root):
             removed.append(scope)
+        if scope == "db" and res["status"] == "ok":
+            invalidate_runtime_after_db_wipe(paths.db_path, explicit_pool=camera_pool)
         errors.extend(res["errors"])
-
-    overall_status = "ok" if not errors else ("partial" if removed else "error")
-    return {
-        "status": overall_status,
-        "scopes": requested,
-        "removed": removed,
-        "errors": errors,
-        "results": results,
-    }
+    status = "ok" if not errors else ("partial" if removed else "error")
+    return {"status": status, "scopes": requested, "removed": removed, "errors": errors, "results": results}

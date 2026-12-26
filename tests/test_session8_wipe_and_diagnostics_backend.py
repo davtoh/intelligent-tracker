@@ -121,6 +121,14 @@ class TestAdminWipeService(unittest.TestCase):
         self.db = TrackerDB(db_path=str(self.db_path))
         self.addCleanup(self.db.close)
 
+        self._env_patch = patch.dict(os.environ, {
+            "TRACKER_DB_PATH": str(self.db_path), "TRACKER_CROPS_DIR": str(self.tmp_path / "data" / "crops"),
+            "TRACKER_REPORTS_DIR": str(self.tmp_path / "data" / "reports"), "TRACKER_VIDEOS_DIR": str(self.tmp_path / "data" / "videos"),
+            "TRACKER_DEBUG_DIR": str(self.tmp_path / "data" / "debug_session"),
+        }, clear=False)
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
+
         self.cfg_svc = AdminConfigService(
             settings_path=self.tmp_path / "app_settings.yaml",
             dvr_service=DvrService(),

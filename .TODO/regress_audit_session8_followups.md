@@ -73,7 +73,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: P1 — Medium-Severity RBAC, DB/FS State, Overlay Isolation & Pre-Existing Test
 
-- [ ] **dashboard/services/admin_wipe_service.py**: Verify `_matches_db_path(explicit_db, target_path)` in `_resolve_open_db()` before reusing `explicit_db`, and invalidate runtime galleries/replay caches/world state after an in-place `"db"` wipe (`RA-S8-04`); add regression coverage in `tests/test_session8_wipe_and_diagnostics_backend.py`.
+- [x] **dashboard/services/admin_wipe_service.py**: Verify `_matches_db_path(explicit_db, target_path)` in `_resolve_open_db()` before reusing `explicit_db`, and invalidate runtime galleries/replay caches/world state after an in-place `"db"` wipe (`RA-S8-04`); add regression coverage in `tests/test_session8_wipe_and_diagnostics_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 
