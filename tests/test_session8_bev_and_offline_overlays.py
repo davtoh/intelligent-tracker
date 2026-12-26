@@ -259,6 +259,77 @@ class TestSession8BevAndOfflineOverlaysVM(unittest.TestCase):
         self.assertTrue(out["hiddenWhenDisabled"])
         self.assertEqual(out["rendersWhenDisabled"], 1)
 
+    def test_studio_authoring_stays_visible_when_offline_unless_explicit(self) -> None:
+        script = r"""
+        let hudCalls = 0, hubCalls = 0;
+        const canvas = makeEl('studio-drawing-canvas', { width: 640, height: 480 });
+        sandbox.CameraManager = { getActiveCameras: () => [{ id: 'cam_off', status: 'offline' }] };
+        sandbox.LivePlayer = { OFFLINE_POSTER_SVG: 'data:image/svg+xml;utf8,offline', isBurnedAnnotationMode: () => false };
+        byId.set('live-stream-img', makeEl('live-stream-img', { src: 'data:image/svg+xml;utf8,offline' }));
+        sandbox.CanvasHudOverlay = { drawCanvasHud: () => { hudCalls += 1; } };
+        sandbox.HudHubManager = { isHubVisible: () => true, drawCustomHubs: () => { hubCalls += 1; } };
+        sandbox.StudioCanvas.drawOverlay(canvas.getContext('2d'), canvas, 'idle', [], null, { activeCamera: 'cam_off', overlayVisibility: { hud: true } });
+        const afterStudio = { hudCalls, hubCalls };
+        sandbox.StudioCanvas.drawOverlay(canvas.getContext('2d'), canvas, 'idle', [], null, { activeCamera: 'cam_off', offline: true, overlayVisibility: { hud: true } });
+        console.log(JSON.stringify({ afterStudio, afterExplicitOffline: { hudCalls, hubCalls } }));
+        """
+        out = _run_node_vm([JS_DIR / "unified_canvas_overlay.js", JS_DIR / "studio_canvas.js"], script)
+        self.assertEqual(out["afterStudio"], {"hudCalls": 1, "hubCalls": 1})
+        self.assertEqual(out["afterExplicitOffline"], {"hudCalls": 1, "hubCalls": 1})
+
+    def test_hibernating_tile_clears_overlay_and_passes_camera_id(self) -> None:
+        script = r"""
+        let seenScene = null, wsClient = null;
+        const ovCanvas = makeEl('ov', { width: 320, height: 180 }), badge = makeEl('badge', { textContent: 'ONLINE', className: 'tile-status-badge online' });
+        const container = makeEl('box', { getBoundingClientRect: () => ({ width: 320, height: 180 }) });
+        const tile = makeEl('tile', { getAttribute: (k) => (k === 'data-id' ? 'cam_hib' : ''), querySelector: (s) => ({ 'canvas.tile-overlay-canvas': ovCanvas, '.tile-status-badge': badge, '.tile-video-container': container }[s] || null) });
+        const grid = makeEl('multi-grid-container', { querySelectorAll: () => [tile] });
+        byId.set('multi-grid-container', grid); byId.set('video-wrapper', makeEl('video-wrapper'));
+        sandbox.setInterval = () => 1; sandbox.clearInterval = () => {};
+        sandbox.FrameSurface = function () { return { resetSeq: () => {}, setStatus: () => {}, destroy: () => {} }; };
+        sandbox.MultiviewWsClient = wsClient = { isDegraded: () => false, subscribe: () => {}, unsubscribeAll: () => {}, getState: () => ({ connected: true }) };
+        sandbox.UnifiedCanvasOverlay = { syncCanvasDpr: () => 1, computeCoverBox: () => ({ offsetX: 0, offsetY: 0, scale: 1 }), renderScene: (_ctx, sc) => { seenScene = sc; } };
+        sandbox.CameraGrid.setGridMode('2x2', [{ id: 'cam_hib', name: 'H', status: 'online' }], 'cam_hib', () => {});
+        sandbox.GridTileOverlay.handleTelemetry({ camera_id: 'cam_hib', fps: 10, tracks: [{ id: 1, bbox: [1, 1, 10, 10] }] }, grid);
+        const beforeClears = clears.length;
+        wsClient.onSourceStatus('cam_hib', 'hibernating', 'idle');
+        console.log(JSON.stringify({ cameraId: seenScene?.cameraId, cleared: clears.length > beforeClears, badge: badge.textContent }));
+        """
+        out = _run_node_vm([JS_DIR / "multiview" / "grid_tile_overlay.js", JS_DIR / "camera_grid.js"], script)
+        self.assertEqual((out["cameraId"], out["cleared"], out["badge"]), ("cam_hib", True, "HIBERNATING"))
+
+    def test_studio_overlays_invalidates_scenario_and_drops_stale_fetches(self) -> None:
+        script = r"""
+        const pip = makeEl('live-bev-pip-canvas', { hidden: false }), cbBev = makeEl('overlay-toggle-bev_minimap', { checked: true });
+        byId.set('live-bev-pip-canvas', pip); byId.set('overlay-toggle-bev_minimap', cbBev);
+        let activeCam = 'cam_a', renderedZones = [], scenHits = 0, resolveOv, resolveScen;
+        const state = { activeCamera: 'cam_other', overlays: { bev_minimap: true }, zones: [{ name: 'Z1', active: true }], tripwires: [] };
+        sandbox.App = { getActiveCameraId: () => activeCam };
+        sandbox.LivePlayer = { isBurnedAnnotationMode: () => false, OFFLINE_POSTER_SVG: 'off' };
+        sandbox.CameraManager = { getActiveCameras: () => [{ id: activeCam, status: 'online' }] };
+        sandbox.BEVMinimap = { render: (_c, _h, z) => { renderedZones = z || []; } };
+        sandbox.StudioOverlays.init(() => state);
+        sandbox.fetch = (u) => (u.includes('/overlays') ? new Promise((r) => { resolveOv = r; }) : new Promise((r) => { scenHits += 1; resolveScen = r; }));
+        const pOv = sandbox.StudioOverlays.loadCameraOverlays('cam_a', { source: 'live' });
+        sandbox.StudioOverlays.syncLiveBevPip(true); activeCam = 'cam_b';
+        resolveOv({ ok: false, status: 404, json: async () => ({}) });
+        resolveScen({ ok: true, json: async () => ({ zones: [{ name: 'Stale' }], tripwires: [] }) });
+        (async () => {
+          const flush = async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); };
+          await pOv; await flush();
+          const staleBev = state.overlays.bev_minimap, staleZones = renderedZones.map((z) => z.name);
+          activeCam = 'cam_a'; let zoneVer = 'Fresh', freshHits = 0;
+          sandbox.fetch = async (u) => (u.includes('/api/scenarios/zones/') ? { ok: true, json: async () => ({}) } : (freshHits += 1, { ok: true, json: async () => ({ zones: [{ name: zoneVer }], tripwires: [] }) }));
+          sandbox.StudioOverlays.syncLiveBevPip(true); await flush();
+          const firstZones = renderedZones.map((z) => z.name); zoneVer = 'Updated';
+          await sandbox.StudioOverlays.toggleScenarioActive('zone', 'cam_a', 'Z1', false);
+          sandbox.StudioOverlays.syncLiveBevPip(true); await flush();
+          console.log(JSON.stringify({ staleBev, staleZones, firstZones, updatedZones: renderedZones.map((z) => z.name), freshHits, scenHits }));
+        })();
+        """
+        out = _run_node_vm([JS_DIR / "studio_overlays.js"], script)
+        self.assertEqual((out["staleBev"], out["staleZones"], out["firstZones"], out["updatedZones"], out["freshHits"]), (True, [], ["Fresh"], ["Updated"], 2))
+
 
 if __name__ == "__main__":
     unittest.main()

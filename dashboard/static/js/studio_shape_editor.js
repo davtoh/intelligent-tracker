@@ -170,7 +170,7 @@
         const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || res.statusText || `HTTP ${res.status}`);
       }
-      window.StudioOverlays?.renderScenarioListUI?.();
+      window.StudioOverlays?.invalidateLiveScenario?.(cameraId); window.StudioOverlays?.renderScenarioListUI?.();
       _callbacks.drawOverlay?.();
       _callbacks.updateStatus?.(`Updated ${snapshot.type} '${snapshot.name}'.`);
       _callbacks.showToast?.('Scenario Updated', `Saved geometry for '${snapshot.name}'.`, 'success');
@@ -225,7 +225,7 @@
       const item = findShape(type, oldName);
       if (item) Object.assign(item, body);
       if (_selected?.type === type && _selected.name === oldName) _selected.name = nextName;
-      window.StudioOverlays?.renderScenarioListUI?.();
+      window.StudioOverlays?.invalidateLiveScenario?.(cameraId); window.StudioOverlays?.renderScenarioListUI?.();
       _callbacks.drawOverlay?.();
       _callbacks.updateStatus?.(`Updated ${type} '${nextName}'.`);
       _callbacks.showToast?.('Scenario Updated', `Saved '${nextName}'.`, 'success');

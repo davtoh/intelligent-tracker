@@ -130,6 +130,7 @@
     lastTelemetryByTile.set(tile, msg);
     const box = window.UnifiedCanvasOverlay.computeCoverBox({ left: 0, top: 0, width: cssW, height: cssH }, null, res[0], res[1]);
     window.UnifiedCanvasOverlay.renderScene(ctx, {
+      cameraId: msg.camera_id,
       tracks: Array.isArray(msg.tracks) ? msg.tracks : [],
       transform: { offsetX: box.offsetX, offsetY: box.offsetY, scaleX: box.scale, scaleY: box.scale },
       clearWidth: cssW,

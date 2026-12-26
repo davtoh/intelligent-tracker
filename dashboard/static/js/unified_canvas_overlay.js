@@ -241,7 +241,7 @@
   }
 
   function isOfflineScene(scene) {
-    if (scene.offline === true) return true;
+    if (typeof scene.offline === 'boolean') return scene.offline;
     if (!scene.cameraId) return false;
     const cam = window.CameraManager?.getActiveCameras?.()?.find?.((c) => c.id === scene.cameraId);
     if (cam && ['offline', 'error', 'disabled'].includes(String(cam.status || '').toLowerCase())) return true;

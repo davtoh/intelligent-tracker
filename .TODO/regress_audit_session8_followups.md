@@ -89,7 +89,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_dia
 
 Section: P1 — Medium-Severity RBAC, DB/FS State, Overlay Isolation & Pre-Existing Test
 
-- [ ] **dashboard/static/js/unified_canvas_overlay.js**: Keep `#studio` HUD/HUB authoring visible when a camera is offline unless `scene.offline === true`, clear overlays on `hibernating` tiles in `dashboard/static/js/camera_grid.js`, pass `cameraId: msg.camera_id` in `dashboard/static/js/multiview/grid_tile_overlay.js`, and invalidate `_liveScenario` on edits plus re-check `resolveLiveTargetCamera() === cameraId` after `await fetch(...)` in `dashboard/static/js/studio_overlays.js` (`RA-S8-06`); add VM tests in `tests/test_session8_bev_and_offline_overlays.py`.
+- [x] **dashboard/static/js/unified_canvas_overlay.js**: Keep `#studio` HUD/HUB authoring visible when a camera is offline unless `scene.offline === true`, clear overlays on `hibernating` tiles in `dashboard/static/js/camera_grid.js`, pass `cameraId: msg.camera_id` in `dashboard/static/js/multiview/grid_tile_overlay.js`, and invalidate `_liveScenario` on edits plus re-check `resolveLiveTargetCamera() === cameraId` after `await fetch(...)` in `dashboard/static/js/studio_overlays.js` (`RA-S8-06`); add VM tests in `tests/test_session8_bev_and_offline_overlays.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_session8_wipe_and_diagnostics_backend.py tests/test_session8_wipe_ui.py tests/test_session8_bev_and_offline_overlays.py tests/test_diagnostics_contract.py tests/test_regress_audit_m7_view_guards.py tests/test_modernization.py`
 

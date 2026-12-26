@@ -154,7 +154,7 @@
         : { scaleX: 1, scaleY: 1 };
       const camId = saved.activeCamera || null;
       overlay.renderScene(ctx, {
-        clear: false, clearWidth: canvas.width, clearHeight: canvas.height,
+        clear: false, offline: saved.offline === true, clearWidth: canvas.width, clearHeight: canvas.height,
         transform: { offsetX: 0, offsetY: 0, scaleX: scales.scaleX, scaleY: scales.scaleY, renderW: canvas.width, renderH: canvas.height },
         tracks, zones: saved.zones || [], cameraId: camId, cameraName: saved.cameraName || camId,
         hudPosition: saved.hudPosition || window.CanvasHudOverlay?.getHudPosition?.(camId), telemetry: saved.telemetry || null,
