@@ -21,15 +21,23 @@ if str(REPO_ROOT) not in sys.path:
 
 
 def _write_clip(path: Path, frames: int = 8) -> None:
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")  # type: ignore[attr-defined]
-    writer = cv2.VideoWriter(str(path), fourcc, 10.0, (320, 240))
-    try:
-        for i in range(frames):
-            img = np.zeros((240, 320, 3), dtype=np.uint8)
-            cv2.rectangle(img, (40 + i * 5, 40), (120 + i * 5, 160), (200, 180, 50), -1)
-            writer.write(img)
-    finally:
-        writer.release()
+    """Create a small synthetic MP4 clip with mp4v->avc1 codec fallback."""
+    for fourcc in ("mp4v", "avc1"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), 10.0, (320, 240))  # type: ignore[attr-defined]
+        if not writer.isOpened():
+            writer.release()
+            continue
+        try:
+            for i in range(frames):
+                img = np.zeros((240, 320, 3), dtype=np.uint8)
+                cv2.rectangle(img, (40 + i * 5, 40), (120 + i * 5, 160), (200, 180, 50), -1)
+                writer.write(img)
+        finally:
+            writer.release()
+        if path.exists() and path.stat().st_size > 0:
+            return
+    path.unlink(missing_ok=True)
+    raise RuntimeError(f"OpenCV VideoWriter failed to create synthetic MP4: {path}")
 
 
 def _check_indexer_and_citations(tmp: Path, failures: list[str], checks: dict[str, Any]) -> None:
@@ -252,13 +260,9 @@ def _check_js_payload_parity(failures: list[str], checks: dict[str, Any]) -> Non
     missing_rq = [k for k in ("similarity", "suggested_name", "timestamp") if f"item.{k}" not in rsac_js]
     checks["review_queue_js_key_mismatches"] = missing_rq
     if missing_rq:
-        failures.append(
-            f"review_and_rsac.js missing canonical review_queue keys {missing_rq}"
-        )
+        failures.append(f"review_and_rsac.js missing canonical review_queue keys {missing_rq}")
 
-    events_ok = all(
-        k in analytics_js for k in ("event_type", "timestamp", "video_filename", "media_offset_sec")
-    )
+    events_ok = all(k in analytics_js for k in ("event_type", "timestamp", "video_filename", "media_offset_sec"))
     det_ok = all(k in scrubber_js for k in ("frame_detections", "source_resolution", "next_index"))
     checks.update(events_js_keys_ok=events_ok, detections_js_keys_ok=det_ok)
     if not events_ok or not det_ok:
@@ -275,10 +279,7 @@ def _check_batch_provenance_and_camera_test(tmp: Path, failures: list[str], chec
 
     db = TrackerDB(str(tmp / "prov.db"))
     try:
-        idx = create_video_indexer(
-            db, {"detector": "mock", "sample_rate": 4, "confidence": 0.4, "classes": None},
-            safe_name="demo_batch.mp4",
-        )
+        idx = create_video_indexer(db, {"detector": "mock", "sample_rate": 4, "confidence": 0.4, "classes": None}, safe_name="demo_batch.mp4")
         try:
             cam_id = getattr(getattr(idx, "analytics", None), "camera_id", None)
             prov_ok = cam_id == "video:demo_batch.mp4"
@@ -326,11 +327,7 @@ def run_probe() -> dict[str, Any]:
         check_video_metadata_and_studio_isolation(tmp, failures, checks)
 
     status = "error" if failures else "ok"
-    summary = (
-        f"Video Studio contract probe: {len(failures)} failure(s)"
-        if failures
-        else "Video Studio contract probe passed."
-    )
+    summary = f"Video Studio contract probe: {len(failures)} failure(s)" if failures else "Video Studio contract probe passed."
     return {"status": status, "summary": summary, "details": {"checks": checks, "failures": failures}}
 
 

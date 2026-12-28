@@ -24,7 +24,8 @@ NODE_BIN = shutil.which("node")
 def _run_node_vm(script: str) -> dict[str, Any]:
     """Execute a Node.js VM harness script and return parsed JSON stdout."""
     proc = subprocess.run(
-        [NODE_BIN or "node", "-e", script],
+        [NODE_BIN or "node", "-"],
+        input=script,
         capture_output=True, text=True, encoding="utf-8", timeout=20, check=False,
     )
     if proc.returncode != 0:

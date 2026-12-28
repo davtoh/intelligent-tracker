@@ -92,7 +92,11 @@ def _check_world_reactive_events(app: Any, failures: list[str], checks: dict[str
         return
     received: list[Any] = []
     arrived = threading.Event()
-    bus.subscribe(lambda ev: (received.append(ev), arrived.set()))
+    def _on_event(ev: Any) -> None:
+        received.append(ev)
+        arrived.set()
+
+    bus.subscribe(_on_event)
     wg.register_zone(
         ZoneNode(
             zone_id="z_probe", camera_id="cam_test", name="ProbeZone", points=[(0, 0), (10, 0), (10, 10)]
@@ -142,19 +146,34 @@ def _check_cameras_list_and_shared_confidence(tmp: Path, failures: list[str], ch
         pool.stop_all()
 
 
-def _check_restart_preserves_scenario(tmp: Path, failures: list[str], checks: dict[str, Any]) -> None:
-    """Assert stream restart preserves ScenarioManager zones/homography and friendly name (P1-8)."""
+def _write_synthetic_mp4(path: Path) -> None:
+    """Create a small synthetic MP4 clip with mp4v->avc1 codec fallback."""
     import cv2
     import numpy as np
+
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    for fourcc in ("mp4v", "avc1"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), 10.0, (320, 240))  # type: ignore[attr-defined]
+        if not writer.isOpened():
+            writer.release()
+            continue
+        try:
+            writer.write(frame)
+        finally:
+            writer.release()
+        if path.exists() and path.stat().st_size > 0:
+            return
+    path.unlink(missing_ok=True)
+    raise RuntimeError(f"OpenCV VideoWriter failed to create synthetic MP4: {path}")
+
+
+def _check_restart_preserves_scenario(tmp: Path, failures: list[str], checks: dict[str, Any]) -> None:
+    """Assert stream restart preserves ScenarioManager zones/homography and friendly name (P1-8)."""
     from dashboard.camera_pool import CameraPool
     from intelligent_tracker.scenarios import ScenarioManager
 
     vid = tmp / "restart.mp4"
-    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))  # type: ignore[attr-defined]
-    try:
-        writer.write(np.zeros((240, 320, 3), dtype=np.uint8))
-    finally:
-        writer.release()
+    _write_synthetic_mp4(vid)
 
     cfg = tmp / "restart_cams.json"
     cam_cfg = {"id": "cam_r", "name": "RestartCam", "source": str(vid), "enabled": False}
@@ -214,12 +233,18 @@ def _check_restart_and_lock_order(tmp: Path, failures: list[str], checks: dict[s
     def _rec_loop() -> None:
         for i in range(40):
             if not stop.is_set():
-                rec.start(filename=f"lock_{i}.mp4"); rec.write_frame(frame); rec.stop()
+                rec.start(filename=f"lock_{i}.mp4")
+                rec.write_frame(frame)
+                rec.stop()
 
     t1 = threading.Thread(target=lambda: [svc.get_state(pool_stub) for _ in range(80) if not stop.is_set()], daemon=True)
     t2 = threading.Thread(target=_rec_loop, daemon=True)
-    t1.start(); t2.start(); t1.join(timeout=3.0); t2.join(timeout=3.0)
-    stop.set(); rec.finalize_if_active()
+    t1.start()
+    t2.start()
+    t1.join(timeout=3.0)
+    t2.join(timeout=3.0)
+    stop.set()
+    rec.finalize_if_active()
     checks["lock_order_stress_alive"] = t1.is_alive() or t2.is_alive()
     if t1.is_alive() or t2.is_alive():
         failures.append("P0-2: ProcessingModeService<->StreamRecordingController lock-order stress timed out")

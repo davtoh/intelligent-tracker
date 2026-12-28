@@ -112,14 +112,14 @@ def draw_world_zones_and_transitions(
     tripwires: list[dict[str, Any]] | None = None,
 ) -> None:
     """Render projected global zone polygons, tripwires, and directed transition arrows."""
-    for zone in zones:
+    for zone in (z for z in zones if z.get("active") is not False):
         pts = [to_px(p[0], p[1]) for p in zone.get("global_polygon", [])]
         if len(pts) >= 3:
             arr = np.array(pts, dtype=np.int32).reshape((-1, 1, 2))
             color = (0, 80, 235) if zone.get("restricted") else (16, 185, 129)
             cv2.polylines(canvas, [arr], True, color, 1)
             cv2.putText(canvas, zone["name"], pts[0], cv2.FONT_HERSHEY_SIMPLEX, 0.35, color, 1)
-    for tw in tripwires or []:
+    for tw in (t for t in tripwires or [] if t.get("active") is not False):
         pts = [to_px(p[0], p[1]) for p in tw.get("global_line", [])]
         if len(pts) >= 2:
             cv2.line(canvas, pts[0], pts[1], (250, 204, 21), 2)

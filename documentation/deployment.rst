@@ -167,7 +167,15 @@ Intelligent Tracker exposes three packaged console entrypoints (defined in ``pyp
 
 - ``intelligent-tracker`` (``python main.py``): Run live/headless CV tracking, bounded latency benchmarks, model integrity checks, and ``ask`` semantic queries.
 - ``intelligent-tracker-server`` (``python scripts/run_dashboard.py``): Start the FastAPI web dashboard and multi-camera VMS.
-- ``intelligent-tracker-ctl`` (``python scripts/stream_ctl.py``): Control running dashboard streams (``list``, ``stats``, ``evict``, ``prune``, ``history``, ``metrics``, ``record start|stop|status``) and inspect ``ask``, ``world``, and ``models`` in remote (``--url`` / ``TRACKER_DASHBOARD_URL`` / ``APP_URL``) or offline mode. Supports RBAC authentication under ``IT_AUTH_MODE=enforce`` via ``--token`` / ``IT_AUTH_TOKEN`` (Bearer / Enterprise Hub HMAC) or ``--password`` / ``IT_AUTH_PASSWORD`` (lazy ``POST /api/auth/login`` with ``it_session`` + ``it_csrf`` double-submit CSRF headers, optional ``--username`` / ``IT_AUTH_USERNAME``). In ``superuser`` mode after stepping down to ``VIEW`` via ``POST /api/auth/logout``, ``POST /api/auth/resume-superuser`` restores ``ADMIN`` only on same-origin requests with an active ``view_stepdown`` cookie (rejected with ``403`` in ``enforce`` mode or cross-site requests).
+- ``intelligent-tracker-ctl`` (``python scripts/stream_ctl.py``): Control running dashboard streams (``list``, ``stats``, ``evict``, ``prune``, ``history``, ``metrics``, ``record start|stop|status``) and inspect ``ask``, ``world``, and ``models`` in remote (``--url`` / ``TRACKER_DASHBOARD_URL`` / ``APP_URL``) or offline mode. Supports RBAC authentication under ``IT_AUTH_MODE=enforce`` via ``--token`` / ``IT_AUTH_TOKEN`` (Bearer / Enterprise Hub HMAC) or ``--password`` / ``IT_AUTH_PASSWORD`` (lazy ``POST /api/auth/login`` with ``it_session`` + ``it_csrf`` double-submit CSRF headers, optional ``--username`` / ``IT_AUTH_USERNAME``).
+
+Dashboard RBAC & Superuser Step-Down Recovery
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The dashboard defaults to fail-closed RBAC (``IT_AUTH_MODE=enforce``), requiring either a local admin session (``POST /api/auth/login`` issuing ``HttpOnly`` ``it_session`` + double-submit ``it_csrf`` cookies) or an Enterprise Hub HMAC token (``POST /api/auth/hub-exchange`` or Bearer header). In ``IT_AUTH_MODE=superuser`` mode:
+
+- ``POST /api/auth/logout`` clears ``it_session`` and ``it_csrf`` and sets an ``HttpOnly`` HMAC-signed ``it_view_stepdown`` cookie so the caller drops to ``VIEW`` (``auth_method == "view_stepdown"``).
+- ``POST /api/auth/resume-superuser`` clears ``it_view_stepdown`` and restores ``ADMIN`` only on same-origin requests (validated via ``Sec-Fetch-Site`` / ``Origin`` + ``Host``) with an active ``it_view_stepdown`` cookie. Requests in ``enforce`` mode, cross-site requests, requests missing ``Host`` alongside ``Origin``, or calls without an active step-down session are rejected with ``403``.
 
 Live Camera Recording, WorldGraph & Model Verification APIs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

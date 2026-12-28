@@ -179,7 +179,8 @@ class FileDetectionReplayProvider:
         detector_signature: dict[str, Any] | None = None,
     ) -> None:
         self.db, self.video_source, self.run_id = db, video_source, run_id
-        self.tolerance_s, self._empty_retry_ttl_s, self._revision_ttl_s = float(tolerance_s), max(0.0, float(empty_retry_ttl_s)), max(0.0, float(revision_ttl_s))
+        self._base_tolerance_s = self.tolerance_s = float(tolerance_s)
+        self._empty_retry_ttl_s, self._revision_ttl_s = max(0.0, float(empty_retry_ttl_s)), max(0.0, float(revision_ttl_s))
         self.detector_signature = dict(detector_signature) if isinstance(detector_signature, dict) else None
         self._loaded: bool = False
         self._last_empty_check_at: float | None = None
@@ -194,7 +195,7 @@ class FileDetectionReplayProvider:
 
     def invalidate(self) -> None:
         """Clear cached replay stream and force reload on next lookup."""
-        self._loaded, self._records, self._stream = False, [], None
+        self._loaded, self._records, self._stream, self.tolerance_s = False, [], None, self._base_tolerance_s
         self._last_empty_check_at, self._last_revision, self._last_revision_check_at, self._last_db_epoch = None, None, None, None
 
     def _resolve_filename(self) -> str:
@@ -235,10 +236,10 @@ class FileDetectionReplayProvider:
         vs_fps, db_fps = float(getattr(self.video_source, "source_fps", 0.0) or 0.0), float(stream.get("source_fps") or 0.0)
         self._source_fps = db_fps if db_fps > 0 else (vs_fps if vs_fps > 0 else 30.0)
         raw_cfg = stream.get("config")
-        cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
-        if "sample_rate" in cfg:
-            sr = max(1, int(cfg.get("sample_rate") or 1))
-            self.tolerance_s = max(0.08, min(float(self.tolerance_s), (sr * 1.15) / max(1.0, self._source_fps)))
+        self.tolerance_s = self._base_tolerance_s
+        if isinstance(raw_cfg, dict) and "sample_rate" in raw_cfg:
+            sr = max(1, int(raw_cfg.get("sample_rate") or 1))
+            self.tolerance_s = max(0.08, min(self._base_tolerance_s, (sr * 1.15) / max(1.0, self._source_fps)))
         return bool(self._records)
 
     def _is_loaded_revision_fresh(self, filename: str, now: float) -> bool:
@@ -250,7 +251,7 @@ class FileDetectionReplayProvider:
         rev = self._read_video_run_revision(filename)
         if rev == ("__skip__",) or rev == self._last_revision:
             return True
-        self._loaded, self._records, self._stream = False, [], None
+        self._loaded, self._records, self._stream, self.tolerance_s = False, [], None, self._base_tolerance_s
         return False
 
     def ensure_loaded(self) -> bool:

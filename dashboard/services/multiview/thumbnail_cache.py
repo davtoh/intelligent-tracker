@@ -109,9 +109,9 @@ class ThumbnailCache:
     def update_frame(
         self, frame: Any, seq: int, timestamp_s: float | None = None, *, mono_s: float | None = None
     ) -> list[int]:
-        """Encode thumbnails for due leased tiers; return list of updated tier widths."""
+        """Encode thumbnails for due leased tiers; rate-gate strictly on monotonic ``mono_s``."""
         wall_ts = _wall_now() if timestamp_s is None else float(timestamp_s)
-        rate_ts = float(mono_s) if mono_s is not None else (time.monotonic() if timestamp_s is None else wall_ts)
+        rate_ts = float(mono_s) if mono_s is not None else time.monotonic()
         due_tiers = self._collect_due_tiers(rate_ts)
         if not due_tiers:
             return []
@@ -162,8 +162,9 @@ class ThumbnailCache:
 def maybe_update_manager_thumbnail(
     manager: Any, frame: Any, seq: int, timestamp_s: float, *, mono_s: float | None = None
 ) -> bool:
-    """Update ``manager.thumbnail_cache`` if present and return True if any tier updated."""
+    """Update ``manager.thumbnail_cache`` using monotonic ``mono_s``; return True if updated."""
     cache = getattr(manager, "thumbnail_cache", None)
     if cache is not None and cache.has_leases():
-        return bool(cache.update_frame(frame, seq, timestamp_s, mono_s=mono_s))
+        rate_ts = float(mono_s) if mono_s is not None else time.monotonic()
+        return bool(cache.update_frame(frame, seq, timestamp_s, mono_s=rate_ts))
     return False

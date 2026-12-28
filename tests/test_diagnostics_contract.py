@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Wire Contract v1 tests for the debug observation connector in FastAPI."""
 
+import asyncio
+from collections.abc import MutableMapping
+import json
 import os
 from pathlib import Path
 import tempfile
+from typing import Any
 import unittest
 from unittest.mock import patch
 
@@ -80,10 +84,13 @@ class TestDiagnosticsContract(unittest.TestCase):
             resp = client.get("/api/diagnostics/health")
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.headers.get("X-Diagnostics-Contract"), "1")
-            self.assertEqual(
-                resp.json(),
-                {"schema": 1, "enabled": True, "contract_version": 1, "store": "ok"},
-            )
+            body = resp.json()
+            required = {"schema": 1, "enabled": True, "contract_version": 1, "store": "ok", "selective_transfer": True}
+            self.assertTrue(required.items() <= body.items(), body)
+            self.assertLessEqual(set(body.keys()), set(required.keys()) | {"extension_build"})
+            if "extension_build" in body:
+                self.assertIsInstance(body["extension_build"], str)
+                self.assertTrue(body["extension_build"])
 
     @unittest.skipUnless(_HAS_OBS_ENGINE, _SKIP_NO_OBS)
     def test_non_loopback_client_receives_403_with_contract_header(self) -> None:
@@ -255,6 +262,84 @@ class TestDiagnosticsContract(unittest.TestCase):
         remote, _ = self._build_client(client_host="203.0.113.10")
         self.assertEqual(remote.patch(f"/api/diagnostics/observations/{obs_id}", json={"message": "x"}).status_code, 403)
         self.assertEqual(remote.delete(f"/api/diagnostics/observations/{obs_id}").status_code, 403)
+
+
+class TestDiagnosticsBridgeGuards(unittest.TestCase):
+    """Verify host normalization, pre-extend chunk capping, and 8 MiB upload preflight skips."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.workspace = Path(self._tmp.name)
+        patcher = patch.dict(os.environ, {"FRONTIER_DEBUG_OBSERVATIONS": "1"}, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.app = FastAPI()
+        register_observation_routes(self.app, workspace_root=self.workspace)
+
+    async def _call_asgi(self, method: str, path: str, headers: dict[str, str], receive_fn: Any) -> tuple[int, dict[str, Any]]:
+        messages: list[MutableMapping[str, Any]] = []
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
+            "scheme": "http", "path": path, "raw_path": path.encode("ascii"), "query_string": b"",
+            "headers": [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()],
+            "client": (" 127.0.0.1 ", 50000), "server": ("testserver", 80),
+        }
+
+        async def _send(msg: MutableMapping[str, Any]) -> None:
+            messages.append(msg)
+
+        await self.app(scope, receive_fn, _send)
+        status = int(next(m["status"] for m in messages if m["type"] == "http.response.start"))
+        raw = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
+        return status, json.loads(raw.decode("utf-8"))
+
+    @unittest.skipUnless(_HAS_OBS_ENGINE, _SKIP_NO_OBS)
+    def test_readable_normalizes_host_whitespace_and_case(self) -> None:
+        for h in (" 127.0.0.1 ", "::FFFF:127.0.0.1", "\t::1\n"):
+            self.assertTrue(diagnostic_bridge._readable(h))
+        self.assertFalse(diagnostic_bridge._readable("203.0.113.10") or diagnostic_bridge._readable(""))
+
+    @unittest.skipUnless(_HAS_OBS_ENGINE, _SKIP_NO_OBS)
+    def test_single_chunk_capped_before_extend(self) -> None:
+        limit, sent = diagnostic_bridge.MAX_BODY_READ, False
+
+        class _CappedByteArray(bytearray):
+            def extend(self, data: bytes) -> None:  # type: ignore[override]
+                if len(self) + len(data) > limit:
+                    raise AssertionError(f"chunk overshoot before extend: {len(self)} + {len(data)} > {limit}")
+                super().extend(data)
+
+        async def _huge_chunk() -> dict[str, Any]:
+            nonlocal sent
+            chunk = b"A" * 200000 if not sent else b""
+            sent = True
+            return {"type": "http.request", "body": chunk, "more_body": False}
+
+        with patch.object(diagnostic_bridge, "bytearray", _CappedByteArray, create=True):
+            status, body = asyncio.run(self._call_asgi("POST", "/api/diagnostics/observation", {"Content-Type": "application/json"}, _huge_chunk))
+        self.assertEqual((status, body["error"]), (413, "payload_too_large"))
+
+    @unittest.skipUnless(_HAS_OBS_ENGINE, _SKIP_NO_OBS)
+    def test_large_upload_skips_stream_on_bad_ctype_missing_obs_or_auth(self) -> None:
+        async def _must_not_read() -> dict[str, Any]:
+            raise AssertionError("request.stream() must not be read during preflight rejection")
+
+        cases = (
+            ("/api/diagnostics/observations/OBS-001/screenshot", {"Content-Type": "text/plain"}, 415, "unsupported_media_type"),
+            ("/api/diagnostics/observations/import", {"Content-Type": "text/plain"}, 415, "unsupported_media_type"),
+            ("/api/diagnostics/observations/OBS-MISSING/screenshot", {"Content-Type": "application/json"}, 404, "not_found"),
+        )
+        for path, hdrs, expected_status, expected_err in cases:
+            status, body = asyncio.run(self._call_asgi("POST", path, hdrs, _must_not_read))
+            self.assertEqual(status, expected_status, f"{path}: {body}")
+            self.assertEqual(body["error"], expected_err)
+        with patch.dict(os.environ, {"FRONTIER_OBS_REQUIRE_TOKEN": "1"}, clear=False):
+            status, body = asyncio.run(self._call_asgi(
+                "POST", "/api/diagnostics/observations/OBS-MISSING/screenshot", {"Content-Type": "application/json"}, _must_not_read
+            ))
+            self.assertEqual(status, 401)
+            self.assertEqual(body["error"], "unauthorized")
 
 
 if __name__ == "__main__":

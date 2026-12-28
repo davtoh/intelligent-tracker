@@ -219,34 +219,34 @@
     if (isVideoId(zoneData?.camera_id) || (!zoneData?.camera_id && studioState.isVideo)) return window.VideoStudioBridge?.saveVideoZone?.(zoneData, studioState, () => { setStudioMode('idle'); drawOverlay(); }) || Promise.resolve();
     if (!zoneData?.camera_id && !requireActiveCamera()) return Promise.resolve();
     return studioRequest('/api/scenarios/zones', jsonPost(zoneData), 'Zone Saved', `Spatial zone '${zoneData.name}' saved.`, 'Error saving zone', () => {
-      setStudioMode('idle'); updateStudioStatus(`Zone '${zoneData.name}' saved successfully.`); loadCameraScenario(zoneData.camera_id);
+      setStudioMode('idle'); updateStudioStatus(`Zone '${zoneData.name}' saved successfully.`); window.StudioOverlays?.invalidateLiveScenario?.(zoneData.camera_id); loadCameraScenario(zoneData.camera_id);
     });
   }
 
   function deleteZone(camera_id, zone_name) {
     if (!camera_id || !confirm(`Delete zone '${zone_name}'?`)) return;
     return studioRequest(`/api/scenarios/zones/${encodeURIComponent(camera_id)}/${encodeURIComponent(zone_name)}`, { method: 'DELETE' },
-      'Zone Deleted', `Zone '${zone_name}' removed.`, 'Error deleting zone', () => { updateStudioStatus(`Deleted zone '${zone_name}'.`); loadCameraScenario(camera_id); });
+      'Zone Deleted', `Zone '${zone_name}' removed.`, 'Error deleting zone', () => { updateStudioStatus(`Deleted zone '${zone_name}'.`); window.StudioOverlays?.invalidateLiveScenario?.(camera_id); loadCameraScenario(camera_id); });
   }
 
   function saveTripwire(tripwireData) {
     if (isVideoId(tripwireData?.camera_id) || (!tripwireData?.camera_id && studioState.isVideo)) return window.VideoStudioBridge?.saveVideoTripwire?.(tripwireData, studioState, () => { setStudioMode('idle'); drawOverlay(); }) || Promise.resolve();
     if (!tripwireData?.camera_id && !requireActiveCamera()) return Promise.resolve();
     return studioRequest('/api/scenarios/tripwires', jsonPost(tripwireData), 'Tripwire Saved', `Directional tripwire '${tripwireData.name}' saved.`, 'Error saving tripwire', () => {
-      setStudioMode('idle'); updateStudioStatus(`Tripwire '${tripwireData.name}' saved successfully.`); loadCameraScenario(tripwireData.camera_id);
+      setStudioMode('idle'); updateStudioStatus(`Tripwire '${tripwireData.name}' saved successfully.`); window.StudioOverlays?.invalidateLiveScenario?.(tripwireData.camera_id); loadCameraScenario(tripwireData.camera_id);
     });
   }
 
   function deleteTripwire(camera_id, tripwire_name) {
     if (!camera_id || !confirm(`Delete tripwire '${tripwire_name}'?`)) return;
     return studioRequest(`/api/scenarios/tripwires/${encodeURIComponent(camera_id)}/${encodeURIComponent(tripwire_name)}`, { method: 'DELETE' },
-      'Tripwire Deleted', `Tripwire '${tripwire_name}' removed.`, 'Error deleting tripwire', () => { updateStudioStatus(`Deleted tripwire '${tripwire_name}'.`); loadCameraScenario(camera_id); });
+      'Tripwire Deleted', `Tripwire '${tripwire_name}' removed.`, 'Error deleting tripwire', () => { updateStudioStatus(`Deleted tripwire '${tripwire_name}'.`); window.StudioOverlays?.invalidateLiveScenario?.(camera_id); loadCameraScenario(camera_id); });
   }
 
   function saveHomographyCalibration(data) {
     if (isVideoId(data?.camera_id) || (!data?.camera_id && !requireActiveCamera())) return Promise.resolve();
     return studioRequest('/api/scenarios/homography', jsonPost(data), 'Calibration Saved', `Homography calibrated for ${data.camera_id}.`, 'Calibration Error', (result) => {
-      studioState.homography = result.homography || data; setStudioMode('idle');
+      studioState.homography = result.homography || data; setStudioMode('idle'); window.StudioOverlays?.invalidateLiveScenario?.(data.camera_id);
       updateStudioStatus(`Homography calibrated for ${data.camera_id} (${data.metric_width}m x ${data.metric_height}m).`);
       drawOverlay(); renderBEVMinimap(true);
     });

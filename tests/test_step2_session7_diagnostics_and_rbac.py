@@ -17,7 +17,7 @@ from dashboard.routers import auth as auth_router_mod
 from dashboard.services import auth_service as auth_svc_mod
 from dashboard.services import diagnostic_bridge
 from dashboard.services.admin_config_service import AdminConfigService, set_admin_config_service
-from dashboard.services.auth_middleware import RbacAuthMiddleware
+from dashboard.services.auth_middleware import RbacAuthMiddleware, is_same_origin_request
 from dashboard.services.dvr_service import DvrService
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +120,15 @@ class TestStep2Session7DiagnosticsAndRbacBackend(unittest.TestCase):
                 headers={"X-Diagnostics-Client": "hud", "Sec-Fetch-Site": "same-origin"},
             )
             self.assertEqual(resp_remote.status_code, 403)
+            for proxy_hdr in (
+                {"X-Forwarded-For": "127.0.0.1"},
+                {"Forwarded": "for=127.0.0.1"},
+                {"X-Real-IP": "127.0.0.1"},
+                {"X-Forwarded-Host": "evil.example"},
+            ):
+                hdrs = {"X-Diagnostics-Client": "hud", "Sec-Fetch-Site": "same-origin", **proxy_hdr}
+                self.assertEqual(client.get("/api/diagnostics/health", headers=proxy_hdr).status_code, 403)
+                self.assertEqual(client.post("/api/diagnostics/observation", json={"kind": "bug"}, headers=hdrs).status_code, 403)
 
     def test_resume_superuser_enforce_and_missing_stepdown_return_403(self) -> None:
         app = self._make_app(mount_diag=False)
@@ -144,6 +153,14 @@ class TestStep2Session7DiagnosticsAndRbacBackend(unittest.TestCase):
             status = client.get("/api/auth/status").json()
             self.assertEqual(status["role"], "ADMIN")
             self.assertEqual(status["auth_method"], "superuser")
+
+    def test_is_same_origin_rejects_origin_without_host(self) -> None:
+        self.assertFalse(is_same_origin_request({"Origin": "http://testserver"}))
+        self.assertFalse(is_same_origin_request({"Origin": "http://testserver", "Host": "   "}))
+        self.assertFalse(is_same_origin_request({"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"}))
+        self.assertFalse(is_same_origin_request({"Origin": "http://evil.example", "Host": "testserver"}))
+        self.assertTrue(is_same_origin_request({"Origin": "http://testserver", "Host": "testserver"}))
+        self.assertTrue(is_same_origin_request({"Sec-Fetch-Site": "same-origin"}))
 
 
 _JS_AUTH_LIFECYCLE = """

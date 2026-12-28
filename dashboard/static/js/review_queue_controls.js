@@ -71,7 +71,8 @@
     if (prevBtn) prevBtn.disabled = offset <= 0;
     if (nextBtn) nextBtn.disabled = (offset + count) >= total;
     if (bulkBtn) {
-      bulkBtn.disabled = !(status === 'pending' && total > 0);
+      const isViewLocked = window.AuthSession?.isAdmin?.() === false || bulkBtn.dataset?.rbacViewLocked === '1';
+      bulkBtn.disabled = isViewLocked || !(status === 'pending' && total > 0);
       bulkBtn.style.display = status === 'pending' ? '' : 'none';
     }
   }

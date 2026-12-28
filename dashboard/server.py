@@ -227,6 +227,9 @@ def main(argv: list[str] | None = None) -> None:
     }
     forwarded_allow_ips = os.getenv("FORWARDED_ALLOW_IPS", "").strip()
     if forwarded_allow_ips:
+        # Trusted-proxy constraint: specify explicit proxy IPs only (never "*"),
+        # because proxy_headers=True lets trusted peers rewrite scope["client"].
+        # /api/diagnostics/* additionally rejects forwarding headers as defense-in-depth.
         uvicorn_kwargs["forwarded_allow_ips"] = forwarded_allow_ips
     if reload:
         uvicorn_kwargs["reload_dirs"] = ["dashboard", "intelligent_tracker"]

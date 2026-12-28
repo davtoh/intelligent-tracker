@@ -90,6 +90,7 @@
 
   .header-right {
     width: 100%;
+    /* Column-wrap mode: vertical main axis on its own full-width row (1081-1600px row stays flex: 0 0 auto). */
     flex: 0 1 auto;
     justify-content: center;
     flex-wrap: wrap;

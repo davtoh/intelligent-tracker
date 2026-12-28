@@ -116,7 +116,7 @@
     } catch (e) {
       renderTestPreview(null, e.message);
     } finally {
-      if (btnTest) { btnTest.disabled = false; btnTest.textContent = '⚡ Test Connection'; }
+      if (btnTest) { btnTest.disabled = window.AuthSession?.isAdmin?.() === false || btnTest.dataset?.rbacViewLocked === '1'; btnTest.textContent = '⚡ Test Connection'; }
     }
   }
 
@@ -200,7 +200,7 @@
     } catch (e) {
       listEl.innerHTML = `<div class="empty-state" style="color:#ef4444;">Discovery error: ${escapeHtml(e.message)}</div>`;
     } finally {
-      btnScan.disabled = false;
+      btnScan.disabled = window.AuthSession?.isAdmin?.() === false || btnScan.dataset?.rbacViewLocked === '1';
       btnScan.textContent = '🔍 Scan for Devices';
     }
   }
@@ -220,7 +220,7 @@
       showToast(`Failed to release: ${e.message}`, 'error');
     } finally {
       if (btnRelease) {
-        btnRelease.disabled = false;
+        btnRelease.disabled = window.AuthSession?.isAdmin?.() === false || btnRelease.dataset?.rbacViewLocked === '1';
         btnRelease.textContent = '🔓 Release Blocked';
       }
     }

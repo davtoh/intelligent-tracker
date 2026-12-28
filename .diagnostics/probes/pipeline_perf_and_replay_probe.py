@@ -27,16 +27,23 @@ if str(REPO_ROOT) not in sys.path:
 
 
 def _write_synthetic_mp4(path: Path, frames: int = 12, fps: float = 30.0) -> None:
-    """Create a small synthetic MP4 clip for isolated replay benchmarking."""
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")  # type: ignore[attr-defined]
-    writer = cv2.VideoWriter(str(path), fourcc, fps, (640, 480))
-    try:
-        for i in range(frames):
-            img = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.rectangle(img, (40 + i * 8, 120), (140 + i * 8, 320), (0, 220, 0), -1)
-            writer.write(img)
-    finally:
-        writer.release()
+    """Create a small synthetic MP4 clip with mp4v->avc1 codec fallback."""
+    for fourcc in ("mp4v", "avc1"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), fps, (640, 480))  # type: ignore[attr-defined]
+        if not writer.isOpened():
+            writer.release()
+            continue
+        try:
+            for i in range(frames):
+                img = np.zeros((480, 640, 3), dtype=np.uint8)
+                cv2.rectangle(img, (40 + i * 8, 120), (140 + i * 8, 320), (0, 220, 0), -1)
+                writer.write(img)
+        finally:
+            writer.release()
+        if path.exists() and path.stat().st_size > 0:
+            return
+    path.unlink(missing_ok=True)
+    raise RuntimeError(f"OpenCV VideoWriter failed to create synthetic MP4: {path}")
 
 
 def _measure_synthetic_fps(duration_s: float = 0.7) -> float:

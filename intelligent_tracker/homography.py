@@ -251,6 +251,8 @@ def _draw_bev_zones(
 ) -> None:
     """Project and draw translucent polygonal zones and labels onto BEV canvas."""
     for z_name, zone in zones.items():
+        if (zone.get("active", True) if isinstance(zone, dict) else getattr(zone, "active", True)) is False:
+            continue
         poly_cam = zone.get("polygon") if isinstance(zone, dict) else getattr(zone, "polygon", None)
         if poly_cam is None:
             continue

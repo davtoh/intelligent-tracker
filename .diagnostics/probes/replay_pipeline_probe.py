@@ -21,17 +21,24 @@ if str(REPO_ROOT) not in sys.path:
 
 
 def _write_hd_video(path: Path, width: int = 1920, height: int = 1080, frames: int = 6) -> None:
-    """Create a real >1280px synthetic MP4 clip for pipeline testing."""
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")  # type: ignore[attr-defined]
-    writer = cv2.VideoWriter(str(path), fourcc, 10.0, (width, height))
-    try:
-        for i in range(frames):
-            img = np.zeros((height, width, 3), dtype=np.uint8)
-            x0 = 1350 + i * 10
-            cv2.rectangle(img, (x0, 700), (x0 + 180, 950), (0, 255, 0), -1)
-            writer.write(img)
-    finally:
-        writer.release()
+    """Create a >1280px synthetic MP4 clip with mp4v->avc1 codec fallback."""
+    for fourcc in ("mp4v", "avc1"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), 10.0, (width, height))  # type: ignore[attr-defined]
+        if not writer.isOpened():
+            writer.release()
+            continue
+        try:
+            for i in range(frames):
+                img = np.zeros((height, width, 3), dtype=np.uint8)
+                x0 = 1350 + i * 10
+                cv2.rectangle(img, (x0, 700), (x0 + 180, 950), (0, 255, 0), -1)
+                writer.write(img)
+        finally:
+            writer.release()
+        if path.exists() and path.stat().st_size > 0:
+            return
+    path.unlink(missing_ok=True)
+    raise RuntimeError(f"OpenCV VideoWriter failed to create synthetic MP4: {path}")
 
 
 def _check_track_and_fps(video_path: Path, failures: list[str], checks: dict[str, Any]) -> None:
@@ -117,9 +124,7 @@ def _check_async_clock(
     return res.tracks if res else {}
 
 
-def _check_overlay_heatmap(
-    bundle: Any, frame: np.ndarray, tracks: dict[int, Any], failures: list[str], checks: dict[str, Any]
-) -> None:
+def _check_overlay_heatmap(bundle: Any, frame: np.ndarray, tracks: dict[int, Any], failures: list[str], checks: dict[str, Any]) -> None:
     """Verify FrameOverlayRenderer heatmap overlay and 16:9 output shape (P0-4)."""
     from types import SimpleNamespace
     from dashboard.services.frame_overlay import FrameOverlayRenderer
@@ -127,16 +132,7 @@ def _check_overlay_heatmap(
     try:
         if getattr(bundle.analytics, "heatmap", None) is not None:
             bundle.analytics.heatmap.update([SimpleNamespace(centroid=(160.0, 180.0))])
-        out = FrameOverlayRenderer.render(
-            frame,
-            tracks,
-            {"heatmap": True},
-            "cam_01",
-            10.0,
-            0.0,
-            analytics=bundle.analytics,
-            draw_heatmap=True,
-        )
+        out = FrameOverlayRenderer.render(frame, tracks, {"heatmap": True}, "cam_01", 10.0, 0.0, analytics=bundle.analytics, draw_heatmap=True)
         checks["overlay_16_9_shape"] = list(out.shape)
         if out.shape != (720, 1280, 3):
             failures.append(f"FrameOverlayRenderer 16:9 shape mismatch: {out.shape}")
@@ -164,60 +160,41 @@ def _check_async_clock_and_overlay(tmp: Path, failures: list[str], checks: dict[
         bundle.close()
 
 
-def _check_capture_only_mjpeg(
-    tmp: Path, video_path: Path, failures: list[str], checks: dict[str, Any]
-) -> None:
+def _check_capture_only_mjpeg(tmp: Path, video_path: Path, failures: list[str], checks: dict[str, Any]) -> None:
     """Verify capture_only mode does not freeze annotated MJPEG /stream/{id} (P1-6)."""
     from dashboard.services.processing_mode_service import ProcessingModeService
     from dashboard.services.stream_worker import StreamWorker
     from dashboard.stream_manager import StreamManager
     from intelligent_tracker.pipeline.frame_processor import FrameStepResult
 
-    mode_svc = ProcessingModeService(mode="capture_only")
     mgr = StreamManager(
-        camera_id="cam_cap",
-        source_override=str(video_path),
-        db_path=str(tmp / "cap.db"),
+        camera_id="cam_cap", source_override=str(video_path), db_path=str(tmp / "cap.db"),
         custom_cfg={"detector": {"model": "mock"}, "reid": {"model": "color"}},
-        processing_mode_service=mode_svc,
+        processing_mode_service=ProcessingModeService(mode="capture_only"),
     )
     try:
         worker = StreamWorker(mgr)
-        f1 = np.full((240, 320, 3), 40, dtype=np.uint8)
-        f2 = np.full((240, 320, 3), 200, dtype=np.uint8)
-        worker._process_single_frame(
-            FrameStepResult(frame=f1, detections=[], tracks={}, analytics={}, identifications=[])
-        )
+        f1, f2 = np.full((240, 320, 3), 40, dtype=np.uint8), np.full((240, 320, 3), 200, dtype=np.uint8)
+        worker._process_single_frame(FrameStepResult(frame=f1, detections=[], tracks={}, analytics={}, identifications=[]))
         j1 = mgr.get_latest_frame_jpeg(annotated=True)
-        worker._process_single_frame(
-            FrameStepResult(frame=f2, detections=[], tracks={}, analytics={}, identifications=[])
-        )
+        worker._process_single_frame(FrameStepResult(frame=f2, detections=[], tracks={}, analytics={}, identifications=[]))
         j2 = mgr.get_latest_frame_jpeg(annotated=True)
         changed = j1 != j2 and len(j2) > 0
         checks["capture_only_annotated_mjpeg_updates"] = changed
         if not changed:
-            failures.append(
-                "P1-6: capture_only mode froze get_latest_frame_jpeg(annotated=True) on static placeholder"
-            )
+            failures.append("P1-6: capture_only mode froze get_latest_frame_jpeg(annotated=True) on static placeholder")
     finally:
         mgr.stop()
 
 
-def _check_replay_ttl(
-    db: Any, vs: Any, video_path: Path, failures: list[str], checks: dict[str, Any]
-) -> Any:
+def _check_replay_ttl(db: Any, vs: Any, video_path: Path, failures: list[str], checks: dict[str, Any]) -> Any:
     """Verify FileDetectionReplayProvider reloads after DB save_video_run()."""
     from dashboard.services.file_detection_replay import FileDetectionReplayProvider
 
     rep = FileDetectionReplayProvider(db, vs)
     loaded_before = rep.ensure_loaded()
     tracks = [{"track_id": 1, "label": "person", "confidence": 0.9, "bbox": [10, 10, 50, 50], "entity_id": 1}]
-    db.save_video_run(
-        video_filename=video_path.name,
-        report={"entities": [], "alerts": []},
-        frame_detections=[{"frame_idx": 0, "timestamp_sec": 0.0, "tracks": tracks}],
-        source_fps=10.0,
-    )
+    db.save_video_run(video_filename=video_path.name, report={"entities": [], "alerts": []}, frame_detections=[{"frame_idx": 0, "timestamp_sec": 0.0, "tracks": tracks}], source_fps=10.0)
     loaded_after = rep.ensure_loaded()
     checks["replay_ttl_reload_after_complete"] = bool(loaded_after)
     if not loaded_before and not loaded_after:
@@ -225,9 +202,7 @@ def _check_replay_ttl(
     return rep
 
 
-def _check_eof_and_motion_pause(
-    video_path: Path, failures: list[str], checks: dict[str, Any]
-) -> None:
+def _check_eof_and_motion_pause(video_path: Path, failures: list[str], checks: dict[str, Any]) -> None:
     """Verify loop_video=False EOF, pause() FPS reset, and MotionGate gap re-seed."""
     from intelligent_tracker.pipeline.motion_gate import MotionGate
     from intelligent_tracker.video.source import VideoSource
@@ -261,9 +236,7 @@ def _check_eof_and_motion_pause(
         failures.append("P3-1 MotionGate triggered false motion burst after hibernation gap")
 
 
-def _check_replay_bridge_and_ttl(
-    tmp: Path, video_path: Path, failures: list[str], checks: dict[str, Any]
-) -> None:
+def _check_replay_bridge_and_ttl(tmp: Path, video_path: Path, failures: list[str], checks: dict[str, Any]) -> None:
     """Check CachedReplayProvider WorldEntityBridge sync and FileDetectionReplayProvider TTL."""
     from dashboard.services.cached_replay_provider import CachedReplayProvider
     from intelligent_tracker.database import TrackerDB
@@ -271,11 +244,8 @@ def _check_replay_bridge_and_ttl(
     from intelligent_tracker.pipeline.engine import PipelineEngine
     from intelligent_tracker.video.source import VideoSource
 
-    db = TrackerDB(str(tmp / "replay.db"))
-    vs = VideoSource(str(video_path))
-    cfg = PipelineConfig(
-        db_path=str(tmp / "replay.db"), detector_model="mock", reid_model="color", tracker_type="centroid"
-    )
+    db, vs = TrackerDB(str(tmp / "replay.db")), VideoSource(str(video_path))
+    cfg = PipelineConfig(db_path=str(tmp / "replay.db"), detector_model="mock", reid_model="color", tracker_type="centroid")
     bundle = PipelineEngine.build(cfg)
     try:
         rep = _check_replay_ttl(db, vs, video_path, failures, checks)

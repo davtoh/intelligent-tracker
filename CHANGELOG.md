@@ -1,8 +1,8 @@
 # Changelog
 
-## [2026-12-20] fix: Session 7 Step 3: Fluid 1025-1440px header compaction, enrollment contrast, universal :disabled CSS & CDP probe
+## [2026-12-20] fix: Session 7 Step 3: Fluid 1025-1600px header compaction, enrollment contrast, universal :disabled CSS & CDP probe
 - **Type**: fix
-- **Summary**: Compacted .header-right at 1025-1440px (keeping flex:0 0 auto and connection-status-pill cap so #nav-tabs-container stays 47.7-97.0% wide without clipping #connection-status-text), fixed #btn-open-enrollment white contrast, added global :disabled and :not(:disabled):hover rules, guarded video_jobs_ui.js and scrubber_library_bridge.js (exact 347L), added test_step3_session7_header_and_disabled_ux.py and single-session 9-viewport header_and_disabled_ux_cdp_probe, and added macOS avc1 fallback to spa_nine_tab_cdp_probe._write_synth_mp4.
+- **Summary**: Compacted .header-right at 1025-1600px (keeping flex:0 0 auto and connection-status-pill cap so #nav-tabs-container stays 47.7-97.0% wide without clipping #connection-status-text), fixed #btn-open-enrollment white contrast, added global :disabled and :not(:disabled):hover rules, guarded video_jobs_ui.js and scrubber_library_bridge.js (exact 347L), added test_step3_session7_header_and_disabled_ux.py and single-session 13-viewport header_and_disabled_ux_cdp_probe (raised from 9 viewports in 6cfe89a), and added macOS avc1 fallback to spa_nine_tab_cdp_probe._write_synth_mp4.
 - **Files** (15):
   - `dashboard/static/css/responsive.css`
   - `dashboard/static/css/responsive_patterns.css`
@@ -13,7 +13,7 @@
   - `dashboard/static/css/camera_ai_config.css`
   - `dashboard/static/css/layout.css`
   - ... (+7 more)
-- **Verification**: header_and_disabled_ux_cdp_probe OK (9 viewports, 28.1s), spa_nine_tab_cdp_probe OK, surface --strict 0 mismatches, scan 0 defects, targeted tests 21/21 OK, sphinx -W OK
+- **Verification**: header_and_disabled_ux_cdp_probe OK (13 viewports after 6cfe89a; initial 9-viewport run 28.1s), spa_nine_tab_cdp_probe OK, surface --strict 0 mismatches, scan 0 defects, targeted tests 21/21 OK, sphinx -W OK
 
 ## [2026-12-08] feat: Session 6 Step 4: Active/Inactive zones & tripwires (OBS-162), Studio HUB drag-reposition & styling (OBS-140), SQLite video_metadata with sparse live_capture HUD timeline, #videos HUD overlay/search/reposition (OBS-148, OBS-150), and isolated video-scoped #studio editing via /api/video-scenarios/* (OBS-161)
 - **Type**: feat

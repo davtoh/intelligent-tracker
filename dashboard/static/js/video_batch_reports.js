@@ -133,7 +133,7 @@
     if (!container) return;
     ['#btn-reeval-report-run', '#btn-delete-report-run', '#btn-clear-report-runs'].forEach((sel) => {
       const btn = container.querySelector(sel);
-      if (btn) btn.disabled = Boolean(disabled);
+      if (btn) btn.disabled = Boolean(disabled) || window.AuthSession?.isAdmin?.() === false || btn.dataset?.rbacViewLocked === '1';
     });
   }
 
