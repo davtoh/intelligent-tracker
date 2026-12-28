@@ -178,3 +178,48 @@
   border-color: rgba(16, 185, 129, 0.35);
   color: #10b981;
 }
+
+.password-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.password-input-wrap .form-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-toggle-password {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary, #cbd5e1);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.btn-toggle-password:not(:disabled):hover,
+.btn-toggle-password:focus-visible {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: var(--accent-color, #38bdf8);
+  color: #ffffff;
+}
+
+.cam-pass-hint {
+  margin-left: 6px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.cam-pass-hint[hidden] {
+  display: none;
+}

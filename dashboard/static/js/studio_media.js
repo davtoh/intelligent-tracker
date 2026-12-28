@@ -111,29 +111,31 @@
   }
 
   let telemetryRedrawBound = false;
+  function syncStudioCameras(ev) {
+    if (window.Studio?.loadStudioChannels) { window.Studio.loadStudioChannels(); return; }
+    const sel = document.getElementById('studio-camera-select'), cams = ev?.detail?.cameras;
+    if (!sel || !Array.isArray(cams)) return;
+    const prev = sel.value || '', esc = (s) => String(s ?? '').replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+    sel.innerHTML = cams.length ? cams.map((c) => `<option value="${esc(c.id)}">${esc(c.name ? `${c.name} (${c.id})` : c.id)}</option>`).join('') : '<option value="">No cameras available</option>';
+    sel.value = prev && cams.some((c) => c.id === prev) ? prev : (cams[0]?.id || '');
+  }
   function bindTelemetryRedraw() {
     if (telemetryRedrawBound || typeof window.addEventListener !== 'function') return;
     telemetryRedrawBound = true;
     window.addEventListener('telemetry-updated', () => {
       if (!document.getElementById('tab-studio')?.classList?.contains('active')) return;
-      window.Studio?.drawOverlay?.();
-      window.Studio?.renderBEV?.();
+      window.Studio?.drawOverlay?.(); window.Studio?.renderBEV?.();
     });
+    window.addEventListener('cameras-updated', (ev) => syncStudioCameras(ev));
+    window.addEventListener('tab-changed', (ev) => { if (ev?.detail?.activeTab === 'tab-studio') syncStudioCameras(); });
   }
-
   function syncStudioCameraTelemetry(cameraId) {
     const camId = String(cameraId || '').trim();
     if (!camId || camId.startsWith('video:')) return;
     if (window.latestTelemetryByCamera?.[camId]) window.latestTelemetry = window.latestTelemetryByCamera[camId];
-    window.App?.connectCameraTelemetry?.(camId);
-    window.ProcessingModeUI?.syncCameraFocus?.(camId);
-    window.Studio?.drawOverlay?.();
-    window.Studio?.renderBEV?.(true);
+    window.App?.connectCameraTelemetry?.(camId); window.ProcessingModeUI?.syncCameraFocus?.(camId);
+    window.Studio?.drawOverlay?.(); window.Studio?.renderBEV?.(true);
   }
   bindTelemetryRedraw();
-
-  window.StudioMedia = {
-    resolveStudioMediaElement, clearStudioLiveImage, syncFreezeButtonVisibility,
-    bindFreezeControl, attachStudioMedia, detachStudioMedia, bindTelemetryRedraw, syncStudioCameraTelemetry,
-  };
+  window.StudioMedia = { resolveStudioMediaElement, clearStudioLiveImage, syncFreezeButtonVisibility, bindFreezeControl, attachStudioMedia, detachStudioMedia, bindTelemetryRedraw, syncStudioCameraTelemetry, syncStudioCameras };
 })();

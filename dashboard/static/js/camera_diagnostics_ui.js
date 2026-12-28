@@ -20,6 +20,17 @@
       .replace(/"/g, '&quot;');
   }
 
+  function scrubCreds(text) {
+    if (window.CameraFormHelpers?.scrubTextCredentials) return window.CameraFormHelpers.scrubTextCredentials(text);
+    if (text === null || text === undefined) return '';
+    return String(text).replace(/\b((?:rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\/)([^:/\s@'"<>]*):([^\s/'"<>]+)@/gi, (f, s, u, p) => (p === '****' || /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(p) ? f : `${s}${u}:****@`));
+  }
+
+  function maskSource(uri) {
+    if (window.CameraFormHelpers?.maskSourceUri) return window.CameraFormHelpers.maskSourceUri(uri);
+    return scrubCreds(uri);
+  }
+
   function showToast(message, type = 'info') {
     if (typeof window.showToast === 'function') {
       window.showToast(message, type);
@@ -54,10 +65,10 @@
           onSuccess(data);
           await openDiagnosticModal(currentDiagCameraId);
         } else {
-          showToast(`${label} failed: ${data.detail || 'Error'}`, 'warning');
+          showToast(`${label} failed: ${scrubCreds(data.detail || 'Error')}`, 'warning');
         }
       } catch (e) {
-        showToast(`Network error: ${e.message}`, 'error');
+        showToast(`Network error: ${scrubCreds(e.message)}`, 'error');
       } finally {
         btn.disabled = isViewLockedControl(btn);
         btn.textContent = idleLabel;
@@ -148,12 +159,12 @@
         if (banner) banner.style.display = 'none';
         refreshRecoveredLiveCamera(camId);
       } else {
-        const detail = data?.health?.last_error || data?.detail || 'Camera still offline.';
+        const detail = scrubCreds(data?.health?.last_error || data?.detail || 'Camera still offline.');
         showToast(`Retry failed: ${detail}`, 'warning');
       }
       return data;
     } catch (e) {
-      showToast(`Network error: ${e.message}`, 'error');
+      showToast(`Network error: ${scrubCreds(e.message)}`, 'error');
       return null;
     } finally {
       if (btn) {
@@ -218,11 +229,12 @@
         videoWrapper.appendChild(banner);
       }
       banner.style.display = 'flex';
+      const safeError = scrubCreds(diag.last_error || 'No frames received from video source.');
       banner.innerHTML = `
         <div class="camera-error-banner-text">
           <span class="camera-error-banner-title">⚠️ Camera Issue: ${escapeHtml(diag.error_code || 'Stream Offline')}</span>
-          <span class="camera-error-banner-msg" title="${escapeHtml(diag.last_error || '')}">
-            ${escapeHtml(diag.last_error || 'No frames received from video source.')}
+          <span class="camera-error-banner-msg" title="${escapeHtml(scrubCreds(diag.last_error || ''))}">
+            ${escapeHtml(safeError)}
           </span>
         </div>
         <div class="camera-error-banner-actions">
@@ -262,18 +274,18 @@
       statStatus.className = `diag-stat-value status-${data.status === 'online' ? 'online' : 'error'}`;
     }
     if (statCode) statCode.textContent = data.error_code || 'OK';
-    if (statSource) statSource.textContent = data.source || '-';
+    if (statSource) statSource.textContent = maskSource(data.source || '-');
     if (statDevice) statDevice.textContent = data.device_name || 'Generic / Unbound';
     if (statFailures) statFailures.textContent = String(data.failure_count || 0);
-    if (adviceBody) adviceBody.textContent = data.suggested_action || 'System running normally.';
+    if (adviceBody) adviceBody.textContent = scrubCreds(data.suggested_action || 'System running normally.');
     if (traceBox) {
       const details = [];
-      if (data.last_error) details.push(`ERROR MESSAGE:\n${data.last_error}`);
-      if (data.attempted_paths?.length) details.push(`\nATTEMPTED FILE PATHS:\n${data.attempted_paths.join('\n')}`);
+      if (data.last_error) details.push(`ERROR MESSAGE:\n${scrubCreds(data.last_error)}`);
+      if (data.attempted_paths?.length) details.push(`\nATTEMPTED FILE PATHS:\n${data.attempted_paths.map(scrubCreds).join('\n')}`);
       if (data.diagnostics && Object.keys(data.diagnostics).length) {
-        details.push(`\nHARDWARE PROBE DETAILS:\n${JSON.stringify(data.diagnostics, null, 2)}`);
+        details.push(`\nHARDWARE PROBE DETAILS:\n${scrubCreds(JSON.stringify(data.diagnostics, null, 2))}`);
       }
-      if (data.traceback) details.push(`\nTRACEBACK:\n${data.traceback}`);
+      if (data.traceback) details.push(`\nTRACEBACK:\n${scrubCreds(data.traceback)}`);
       traceBox.textContent = details.length ? details.join('\n') : 'No active errors or tracebacks reported.';
     }
   }
@@ -294,7 +306,7 @@
       renderDiagDetails(await resp.json());
     } catch (e) {
       if (statStatus) statStatus.textContent = 'ERROR';
-      if (adviceBody) adviceBody.textContent = e.message;
+      if (adviceBody) adviceBody.textContent = scrubCreds(e.message);
     }
   }
 

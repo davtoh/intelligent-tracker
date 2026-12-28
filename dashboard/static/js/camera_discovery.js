@@ -41,23 +41,35 @@
     return `rtsp://${netloc}/live`;
   }
 
+  function scrubText(text) {
+    if (window.CameraFormHelpers?.scrubTextCredentials) return window.CameraFormHelpers.scrubTextCredentials(text);
+    if (text === null || text === undefined) return '';
+    return String(text).replace(/\b((?:rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\/)([^:/\s@'"<>]*):([^\s/'"<>]+)@/gi, (full, s, u, p) => (p === '****' || /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(p) ? full : `${s}${u}:****@`));
+  }
+
   function updatePresetUrl() {
     const preset = document.getElementById('cam-preset-select')?.value || 'generic';
     const ip = (document.getElementById('cam-ip-input')?.value || '').trim();
     if (!ip) return;
     const port = (document.getElementById('cam-port-input')?.value || '554').trim();
     const user = (document.getElementById('cam-user-input')?.value || '').trim();
-    const pass = (document.getElementById('cam-pass-input')?.value || '').trim();
+    const passEl = document.getElementById('cam-pass-input');
+    const pass = (passEl?.value || '').trim();
+    const hasPassword = Boolean(passEl?.dataset?.hasPassword === '1');
     const channel = (document.getElementById('cam-channel-input')?.value || '1').trim() || '1';
     const stream = document.getElementById('cam-stream-select')?.value || 'main';
-    const userEnc = user ? encodeURIComponent(user) : '';
-    const passEnc = pass ? encodeURIComponent(pass) : '';
-    const prefix = (userEnc && passEnc) ? `${userEnc}:${passEnc}@` : (userEnc ? `${userEnc}@` : '');
-    const netloc = (port && port !== '554') ? `${prefix}${ip}:${port}` : `${prefix}${ip}`;
     const inputCamSource = document.getElementById('cam-source-input');
-    if (inputCamSource) {
-      inputCamSource.value = buildRtspUrl(preset, netloc, ip, port, { prefix, passEnc }, channel, stream);
+    if (!inputCamSource) return;
+    if (window.CameraFormHelpers?.buildMaskedPreviewUri) {
+      inputCamSource.value = window.CameraFormHelpers.buildMaskedPreviewUri({ preset, ip, port, user, pass, hasPassword, channel, stream });
+      return;
     }
+    const isEnv = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(pass);
+    const userEnc = user ? encodeURIComponent(user) : '';
+    const passToken = pass ? (isEnv ? pass : '****') : (hasPassword ? '****' : '');
+    const prefix = (userEnc && passToken) ? `${userEnc}:${passToken}@` : (passToken ? `:${passToken}@` : (userEnc ? `${userEnc}@` : ''));
+    const netloc = (port && port !== '554') ? `${prefix}${ip}:${port}` : `${prefix}${ip}`;
+    inputCamSource.value = buildRtspUrl(preset, netloc, ip, port, { prefix, passEnc: passToken }, channel, stream);
   }
 
   function renderTestPreview(data, errMsg = '') {
@@ -75,16 +87,16 @@
     if (img) img.style.display = 'none';
     if (meta) {
       if (data?.in_use) {
-        const detail = data.error || 'Camera is already in use by an active channel';
+        const detail = scrubText(data.error || 'Camera is already in use by an active channel');
         meta.innerHTML = `<span style="color:#f59e0b;">● In Use</span>: ${escapeHtml(detail)}`;
         return;
       }
       if (data?.error_code === 'NO_PHYSICAL_CAMERA_AVAILABLE') {
-        meta.innerHTML = `<span style="color:#ef4444;">✗ No Physical Camera</span>: ${escapeHtml(data.error || 'No physical hardware camera available (only virtual cameras detected)')}`;
+        meta.innerHTML = `<span style="color:#ef4444;">✗ No Physical Camera</span>: ${escapeHtml(scrubText(data.error || 'No physical hardware camera available (only virtual cameras detected)'))}`;
         return;
       }
       const label = errMsg ? 'Request Error' : 'Connection Failed';
-      const detail = errMsg || data?.error || 'Unknown error';
+      const detail = scrubText(errMsg || data?.error || 'Unknown error');
       meta.innerHTML = `<span style="color:#ef4444;">✗ ${label}</span>: ${escapeHtml(detail)}`;
     }
   }
@@ -104,6 +116,18 @@
         : (sourceInput?.dataset?.deviceName || '').trim()
     );
     const payload = resolvedDeviceName ? { source, device_name: resolvedDeviceName } : { source };
+    const isNetSrc = /^(?:rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\//i.test(source);
+    const ip = (document.getElementById('cam-ip-input')?.value || '').trim();
+    const rawPass = document.getElementById('cam-pass-input')?.value || '';
+    if (isNetSrc && ip && rawPass && rawPass !== '****') {
+      payload.preset = document.getElementById('cam-preset-select')?.value || 'generic';
+      payload.ip = ip;
+      payload.port = parseInt(document.getElementById('cam-port-input')?.value || '554', 10) || 554;
+      payload.username = (document.getElementById('cam-user-input')?.value || '').trim();
+      payload.password = rawPass;
+      payload.channel = parseInt(document.getElementById('cam-channel-input')?.value || '1', 10) || 1;
+      payload.stream = document.getElementById('cam-stream-select')?.value || 'main';
+    }
     if (btnTest) { btnTest.disabled = true; btnTest.textContent = '⏳ Testing...'; }
     if (meta) meta.textContent = 'Connecting to video source...';
     try {

@@ -278,6 +278,11 @@
     bindOnce('btn-snapshot-download', () => downloadActiveSnapshot());
   }
 
+  window.addEventListener?.('cameras-updated', () => {
+    state.facetsLoaded = false;
+    loadFacets(true);
+  });
+
   window.AlertsAdmin = {
     state,
     loadFacets,
