@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from dashboard.services.logger_manager import DeduplicatingLogger
+from intelligent_tracker.video.uri_redaction import redact_source_uri, redact_text_credentials
 
 logger = logging.getLogger("intelligent_tracker.dashboard.services.camera_diagnostics")
 
@@ -88,21 +89,15 @@ class CameraHealthManager:
         attempted_paths: Optional[List[str]] = None, diagnostics: Optional[Dict[str, Any]] = None,
     ):
         """Record a failure event with diagnostic metadata and remediation hints."""
+        safe_msg, safe_tb = redact_text_credentials(error_msg), (redact_text_credentials(traceback_str) if traceback_str else traceback_str)
         with self._lock:
             report = self._reports.setdefault(camera_id, CameraHealthReport(camera_id=camera_id))
-            report.status, report.last_error, report.error_code = "error", error_msg, error_code
-            report.traceback = traceback_str
-            report.suggested_action = suggested_action or self._deduce_remediation(error_code, error_msg)
-            report.failure_count += 1
-            report.fps, report.last_updated = 0.0, time.time()
-            if attempted_paths:
-                report.attempted_paths = list(attempted_paths)
-            if diagnostics:
-                report.diagnostics.update(diagnostics)
-            DeduplicatingLogger().warning_once(
-                f"camera_error:{camera_id}", "Camera [%s] reported error (%s): %s",
-                camera_id, error_code, error_msg, target_logger=logger,
-            )
+            report.status, report.last_error, report.error_code, report.traceback = "error", safe_msg, error_code, safe_tb
+            report.suggested_action = suggested_action or self._deduce_remediation(error_code, safe_msg)
+            report.failure_count, report.fps, report.last_updated = report.failure_count + 1, 0.0, time.time()
+            if attempted_paths: report.attempted_paths = list(attempted_paths)
+            if diagnostics: report.diagnostics.update(diagnostics)
+            DeduplicatingLogger().warning_once(f"camera_error:{camera_id}", "Camera [%s] reported error (%s): %s", camera_id, error_code, safe_msg, target_logger=logger)
 
     def get_health(self, camera_id: str) -> CameraHealthReport:
         """Retrieve health snapshot for a camera channel."""
@@ -147,7 +142,7 @@ class CameraHealthManager:
         cv2.putText(img, f"[!] {err_code}", (40, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 90, 255), 2)
         cv2.putText(img, f"{name} ({camera_id})"[:45], (40, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (240, 240, 240), 2)
 
-        err_msg = report.last_error or "Source unavailable or configuration mismatch"
+        err_msg = redact_text_credentials(report.last_error or "Source unavailable or configuration mismatch")
         cv2.putText(img, err_msg[:50], (40, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (160, 175, 200), 1)
         if len(err_msg) > 50:
             cv2.putText(img, err_msg[50:100], (40, 210), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (160, 175, 200), 1)
@@ -172,7 +167,7 @@ class CameraHealthManager:
             return release_camera_by_index(idx, force=False)
         except (ValueError, TypeError):
             # Non-numeric source (e.g. RTSP or file), return status
-            return {"status": "skipped", "message": f"Source '{source}' is not a local DirectShow index."}
+            return {"status": "skipped", "message": f"Source '{redact_source_uri(source)}' is not a local DirectShow index."}
 
 
 def _pool_stream_matches(
@@ -231,11 +226,12 @@ def _find_active_pool_snapshot(
             jpeg_bytes = stream_mgr.get_latest_frame_jpeg(annotated=False)
         except TypeError:
             jpeg_bytes = stream_mgr.get_latest_frame_jpeg()
+        safe_target = redact_source_uri(target_source)
         if not jpeg_bytes:
-            return {"success": False, "in_use": True, "error_code": "DEVICE_IN_USE", "error": f"Camera is already in use by channel '{cam_id}' (initializing or hibernating)", "source": str(target_source), "resolved_source": str(target_source), "active_stream_id": cam_id, "device_name": resolved_dev}
+            return {"success": False, "in_use": True, "error_code": "DEVICE_IN_USE", "error": f"Camera is already in use by channel '{cam_id}' (initializing or hibernating)", "source": safe_target, "resolved_source": safe_target, "active_stream_id": cam_id, "device_name": resolved_dev}
         tel = stream_mgr.get_latest_telemetry()
         w, h = _telemetry_resolution(tel)
-        return {"success": True, "in_use": True, "source": str(target_source), "resolution": f"{w}x{h}", "width": w, "height": h, "fps": round(float(tel.get("fps") or 30.0), 1), "backend": "Active StreamManager", "device_name": resolved_dev, "snapshot_base64": base64.b64encode(jpeg_bytes).decode("ascii"), "resolved_source": str(target_source), "active_stream_id": cam_id, "note": f"Camera is already streaming live in channel '{cam_id}'"}
+        return {"success": True, "in_use": True, "source": safe_target, "resolution": f"{w}x{h}", "width": w, "height": h, "fps": round(float(tel.get("fps") or 30.0), 1), "backend": "Active StreamManager", "device_name": resolved_dev, "snapshot_base64": base64.b64encode(jpeg_bytes).decode("ascii"), "resolved_source": safe_target, "active_stream_id": cam_id, "note": f"Camera is already streaming live in channel '{cam_id}'"}
     return None
 
 
@@ -258,9 +254,9 @@ def _resolve_test_target(
     try:
         resolved_src, meta = run_bounded_hw_call(target_source, str(req_device or target_source), CameraPathResolver.resolve_camera_source, target_source, **kwargs)
     except CameraProbeTimeoutError as exc:
-        return target_source, req_device, {"success": False, "source": str(requested_source), "resolved_source": str(target_source), "error": str(exc), "error_code": "PROBE_TIMEOUT"}
+        return target_source, req_device, {"success": False, "source": redact_source_uri(requested_source), "resolved_source": redact_source_uri(target_source), "error": redact_text_credentials(exc), "error_code": "PROBE_TIMEOUT"}
     if meta.get("status") == "error":
-        return resolved_src, req_device, {"success": False, "source": str(requested_source), "resolved_source": str(resolved_src), "error": meta.get("error") or meta.get("error_code") or "Camera source unavailable", "error_code": meta.get("error_code") or "SOURCE_UNAVAILABLE"}
+        return resolved_src, req_device, {"success": False, "source": redact_source_uri(requested_source), "resolved_source": redact_source_uri(resolved_src), "error": redact_text_credentials(meta.get("error") or meta.get("error_code") or "Camera source unavailable"), "error_code": meta.get("error_code") or "SOURCE_UNAVAILABLE"}
     return resolved_src, meta.get("device_name") or req_device, None
 
 
@@ -291,8 +287,9 @@ def probe_camera_test_request(
     try:
         res = run_bounded_hw_call(target_source, str(resolved_device_name or target_source), test_camera_connection, target_source)
     except CameraProbeTimeoutError as exc:
-        return {"success": False, "source": str(requested_source), "resolved_source": str(target_source), "error": str(exc), "error_code": "PROBE_TIMEOUT"}
-    res["resolved_source"] = str(target_source)
+        return {"success": False, "source": redact_source_uri(requested_source), "resolved_source": redact_source_uri(target_source), "error": redact_text_credentials(exc), "error_code": "PROBE_TIMEOUT"}
+    res["source"], res["resolved_source"] = redact_source_uri(res.get("source", requested_source)), redact_source_uri(target_source)
+    if res.get("error"): res["error"] = redact_text_credentials(res["error"])
     if resolved_device_name:
         res["device_name"] = resolved_device_name
     return res

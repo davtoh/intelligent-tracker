@@ -50,6 +50,7 @@ class CameraAddRequest(BaseModel):
     id: str = Field(..., min_length=1, description="Unique camera ID (e.g. cam_02)")
     name: str = Field(..., min_length=1, description="Friendly display label")
     source: str = Field(..., description="RTSP URL, video file path, or USB index")
+    password: Optional[str] = Field(None, description="Optional stream password stored outside cameras.json")
     type: Optional[str] = "rtsp"
     detector: Optional[str] = Field("yolov8", description="Detector model name (yolov8, yolo11, haar, mock, etc.)")
     tracker: Optional[str] = Field("centroid", description="Tracking algorithm (centroid, sort)")
@@ -70,6 +71,7 @@ class CameraAddRequest(BaseModel):
 class CameraUpdateRequest(BaseModel):
     name: Optional[str] = None
     source: Optional[str] = None
+    password: Optional[str] = Field(None, description="Optional updated stream password (omit or '****' to keep)")
     type: Optional[str] = None
     enabled: Optional[bool] = None
     armed: Optional[bool] = None

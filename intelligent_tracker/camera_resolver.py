@@ -127,7 +127,13 @@ class CameraPathResolver:
             except (OSError, ValueError):
                 continue
 
-        logger.warning("Video file not found for source '%s'. Attempted: %s", raw, attempted)
+        from intelligent_tracker.video.uri_redaction import MASKED_PASSWORD, extract_uri_credentials, redact_source_uri, redact_text_credentials
+
+        _, raw_pw = extract_uri_credentials(raw)
+        safe_attempted = [
+            redact_text_credentials(p.replace(raw_pw, MASKED_PASSWORD) if raw_pw else p) for p in attempted
+        ]
+        logger.warning("Video file not found for source '%s'. Attempted: %s", redact_source_uri(raw), safe_attempted)
         return None, "FILE_NOT_FOUND", attempted
 
     @staticmethod

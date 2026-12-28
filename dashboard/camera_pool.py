@@ -108,6 +108,7 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
                 lock=self._lock, event_bus=self.event_bus,
                 confidence_engine=self._confidence_engine, event_fts_index=self.event_fts_index,
             )
+            self._coordinator.secret_store = self._config_store.secret_store
             self.load_cameras()
         except Exception:
             self.stop_all()
@@ -141,16 +142,16 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
         device_name: str | None = None,
         armed: bool = False,
         agnostic_nms: bool | None = None,
+        password: str | None = None,
     ) -> StreamManager:
         """Hot-add a new camera feed dynamically without server restarts."""
-        with self._lock:
-            cam_entry = self._config_store.build_and_store_entry(
-                camera_id=camera_id, name=name, source=source, cam_type=cam_type,
-                detector=detector, tracker=tracker, confidence=confidence,
-                classes=classes, tracked_categories=tracked_categories,
-                enabled=enabled, details=details, device_name=device_name, armed=armed,
-                agnostic_nms=agnostic_nms,
-            )
+        cam_entry = self._config_store.build_and_store_entry(
+            camera_id=camera_id, name=name, source=source, cam_type=cam_type,
+            detector=detector, tracker=tracker, confidence=confidence,
+            classes=classes, tracked_categories=tracked_categories,
+            enabled=enabled, details=details, device_name=device_name, armed=armed,
+            agnostic_nms=agnostic_nms, password=password,
+        )
         self.save_cameras()
         return self._coordinator.register_camera_stream(
             camera_id=camera_id,
@@ -165,17 +166,17 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
         tracker: str | None = None, confidence: float | None = None, classes: list[str] | None = None,
         tracked_categories: list[str] | None = None, device_name: str | None = None,
         details: dict[str, Any] | None = None, armed: bool | None = None, agnostic_nms: bool | None = None,
+        password: str | None = None,
     ) -> bool:
         """Update an existing camera configuration and hot-reload its stream if needed."""
-        with self._lock:
-            found, needs_restart, cfg = self._config_store.update_entry(
-                camera_id, name=name, source=source, cam_type=cam_type, enabled=enabled,
-                detector=detector, tracker=tracker, confidence=confidence, classes=classes,
-                tracked_categories=tracked_categories, device_name=device_name, details=details, armed=armed,
-                agnostic_nms=agnostic_nms,
-            )
-            if not found or cfg is None:
-                return False
+        found, needs_restart, cfg = self._config_store.update_entry(
+            camera_id, name=name, source=source, cam_type=cam_type, enabled=enabled,
+            detector=detector, tracker=tracker, confidence=confidence, classes=classes,
+            tracked_categories=tracked_categories, device_name=device_name, details=details, armed=armed,
+            agnostic_nms=agnostic_nms, password=password,
+        )
+        if not found or cfg is None:
+            return False
         self.save_cameras()
         with self._lock:
             stream_mgr = self._coordinator.streams.get(camera_id)

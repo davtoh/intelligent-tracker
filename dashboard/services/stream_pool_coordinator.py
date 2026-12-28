@@ -47,7 +47,8 @@ def _start_stream_if_ready(mgr: StreamManager | None, camera_id: str, name: str,
     resolved = getattr(mgr, "_resolved_source", raw_source)
     _stagger_if_hardware(resolved)
     mgr.start()
-    logger.info("Started camera stream [%s] '%s' (%s -> %s)", camera_id, name, raw_source, resolved)
+    from intelligent_tracker.video.uri_redaction import redact_source_uri
+    logger.info("Started camera stream [%s] '%s' (%s -> %s)", camera_id, name, redact_source_uri(raw_source), redact_source_uri(resolved))
 
 
 def _sync_manager_hibernation(mgr: Any, should_hib: bool) -> None:

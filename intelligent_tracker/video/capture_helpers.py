@@ -131,7 +131,9 @@ def can_retry_reconnect(worker: Any, reconnect_attempts: int) -> bool:
 
 def mark_reconnect_exhausted(worker: Any, message: str = "Stream closed and reconnect exhausted.") -> None:
     """Stop worker, mark EOF, and enqueue None sentinel when reconnect attempts are exhausted."""
-    logger.error("VideoSource '%s': %s", worker.source, message)
+    from intelligent_tracker.video.uri_redaction import redact_source_uri, redact_text_credentials
+
+    logger.error("VideoSource '%s': %s", redact_source_uri(worker.source), redact_text_credentials(message))
     worker._running = False
     worker._eof = True
     q = getattr(worker, "_queue", None)

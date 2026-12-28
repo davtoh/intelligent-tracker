@@ -19,6 +19,7 @@ from dashboard.camera_pool import CameraPool
 from dashboard.dependencies import get_camera_pool
 from dashboard.services.camera_diagnostics import CameraHealthManager
 from intelligent_tracker.camera_device import CameraDeviceHandler
+from intelligent_tracker.video.uri_redaction import redact_source_uri, redact_text_credentials
 
 logger = logging.getLogger("intelligent_tracker.dashboard.routers.camera_diagnostics")
 
@@ -61,13 +62,17 @@ async def get_camera_diagnostics(
 
     if cfg:
         report["name"] = cfg.get("name", camera_id)
-        report["source"] = cfg.get("source")
+        report["source"] = redact_source_uri(cfg.get("source"))
         report["type"] = cfg.get("type", "rtsp")
         report["device_name"] = cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
         report["enabled"] = cfg.get("enabled", True)
     elif report.get("status") == "unknown":
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found in VMS pool")
 
+    if report.get("last_error"):
+        report["last_error"] = redact_text_credentials(report["last_error"])
+    if report.get("traceback"):
+        report["traceback"] = redact_text_credentials(report["traceback"])
     return report
 
 
@@ -112,7 +117,7 @@ def _resolve_release_target(
             ):
                 return resolved
         except CameraProbeTimeoutError:
-            logger.warning("Timed out resolving release target for [%s] (%s); falling back to raw source", camera_id, source)
+            logger.warning("Timed out resolving release target for [%s] (%s); falling back to raw source", camera_id, redact_source_uri(source))
     return source
 
 
@@ -134,32 +139,40 @@ def _resolve_probe_target(
 
 
 def _run_channel_probe(
-    source: str | int, device_name: Optional[str], active_indices: Optional[set[int]] = None
+    source: str | int, device_name: Optional[str], active_indices: Optional[set[int]] = None,
+    *, camera_id: Optional[str] = None, secret_store: Any = None,
 ) -> Dict[str, Any]:
     """Resolve and probe a camera channel synchronously (intended for asyncio.to_thread)."""
     from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
 
+    safe_source = redact_source_uri(source) if isinstance(source, str) else source
+    target_in = secret_store.resolve_camera_source(camera_id, source) if (secret_store and camera_id) else source
     try:
-        resolved_source, meta = _resolve_probe_target(source, device_name, active_indices)
+        resolved_source, meta = _resolve_probe_target(target_in, device_name, active_indices)
     except CameraProbeTimeoutError as exc:
         return {
-            "original_source": source, "resolved_source": source, "operational": False,
-            "metadata": {"status": "error", "error_code": "PROBE_TIMEOUT", "error": str(exc)},
+            "original_source": safe_source, "resolved_source": safe_source, "operational": False,
+            "metadata": {"status": "error", "error_code": "PROBE_TIMEOUT", "error": redact_text_credentials(exc)},
         }
-    probe_result: Dict[str, Any] = {"original_source": source, "resolved_source": resolved_source, "metadata": meta}
+    safe_resolved = redact_source_uri(resolved_source) if isinstance(resolved_source, str) else resolved_source
+    probe_result: Dict[str, Any] = {"original_source": safe_source, "resolved_source": safe_resolved, "metadata": meta}
     if isinstance(resolved_source, int):
         try:
             dev_info = run_bounded_camera_probe(
-                CameraDeviceHandler.probe_device, resolved_source, label=f"{device_name or source}#{resolved_source}"
+                CameraDeviceHandler.probe_device, resolved_source, label=f"{device_name or safe_source}#{resolved_source}"
             )
         except CameraProbeTimeoutError as exc:
-            probe_result["metadata"] = {"status": "error", "error_code": "PROBE_TIMEOUT", "error": str(exc)}
+            probe_result["metadata"] = {"status": "error", "error_code": "PROBE_TIMEOUT", "error": redact_text_credentials(exc)}
             probe_result["hardware_probe"], probe_result["operational"] = None, False
             return probe_result
         probe_result["hardware_probe"], probe_result["operational"] = dev_info, bool(dev_info and dev_info.get("valid"))
     else:
         from intelligent_tracker.discovery import test_camera_connection
-        test_res = test_camera_connection(str(resolved_source))
+        test_res = dict(test_camera_connection(str(resolved_source)))
+        if "source" in test_res:
+            test_res["source"] = redact_source_uri(test_res["source"])
+        if test_res.get("error"):
+            test_res["error"] = redact_text_credentials(test_res["error"])
         probe_result["network_probe"], probe_result["operational"] = test_res, bool(test_res.get("success"))
     return probe_result
 
@@ -223,8 +236,10 @@ async def release_camera_device(
         pool, camera_id, source, device_name, release_target, release_result, health_mgr,
     )
     response: Dict[str, Any] = {
-        "status": "success", "camera_id": camera_id, "source": source,
-        "resolved_source": release_target, "release_result": release_result,
+        "status": "success", "camera_id": camera_id,
+        "source": redact_source_uri(source) if isinstance(source, str) else source,
+        "resolved_source": redact_source_uri(release_target) if isinstance(release_target, str) else release_target,
+        "release_result": release_result,
     }
     if retry_result is not None:
         response["retry"] = retry_result
@@ -245,7 +260,10 @@ async def probe_camera_channel(
     source: str | int = raw_source if isinstance(raw_source, (str, int)) else ""
     device_name = cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
     active_indices = pool.get_active_usb_indices() if hasattr(pool, "get_active_usb_indices") else None
-    probe_result = await asyncio.to_thread(_run_channel_probe, source, device_name, active_indices)
+    secret_store = getattr(getattr(pool, "_config_store", None), "secret_store", None)
+    probe_result = await asyncio.to_thread(
+        _run_channel_probe, source, device_name, active_indices, camera_id=camera_id, secret_store=secret_store
+    )
 
     response: Dict[str, Any] = {"status": "success", "camera_id": camera_id, "probe": probe_result}
     if probe_result.get("operational"):

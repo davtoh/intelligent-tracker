@@ -23,6 +23,7 @@ from dashboard.services.stream_telemetry import (
     _extract_track_telemetry, _resolve_detector_telemetry, build_stream_telemetry,
 )
 from dashboard.services.stream_worker_recovery import build_live_step_result, handle_worker_exception, publish_error_placeholders, step_worker_vs_frame
+from intelligent_tracker.video.uri_redaction import redact_source_uri
 from intelligent_tracker.pipeline import FrameProcessor, FrameStepResult, PipelineBundle, PipelineConfig
 
 logger = logging.getLogger("intelligent_tracker.dashboard.worker")
@@ -42,12 +43,13 @@ __all__ = [
 
 def _diagnose_source_error(vs: Any) -> tuple[str, str]:
     """Diagnose source failure root cause for health manager reporting."""
+    safe_src = redact_source_uri(vs.source)
     if getattr(vs, "is_file", False) and not os.path.exists(str(vs.source)):
-        return "FILE_NOT_FOUND", f"Video file not found: {vs.source}"
+        return "FILE_NOT_FOUND", f"Video file not found: {safe_src}"
     if getattr(vs, "is_webcam", False) and not getattr(vs, "_is_connected", False):
-        return "DEVICE_LOCKED", f"Camera device #{vs.source} is locked or unavailable"
+        return "DEVICE_LOCKED", f"Camera device #{safe_src} is locked or unavailable"
     if getattr(vs, "is_rtsp", False) and not getattr(vs, "_is_connected", False):
-        return "RTSP_TIMEOUT", f"RTSP connection timed out: {vs.source}"
+        return "RTSP_TIMEOUT", f"RTSP connection timed out: {safe_src}"
     return "NO_FRAMES_DECODED", "No video frames could be decoded from source"
 
 

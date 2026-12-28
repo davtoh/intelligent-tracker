@@ -24,7 +24,9 @@ class StreamHibernationMixin:
                 samples.clear()
             self._last_frame_time = None
             self._pause_event.clear()
-            logger.debug("VideoSource '%s': Paused (hibernating).", self.source)
+            from intelligent_tracker.video.uri_redaction import redact_source_uri
+
+            logger.debug("VideoSource '%s': Paused (hibernating).", redact_source_uri(self.source))
 
     def resume(self) -> None:
         """Resume capture worker thread immediately from hibernation."""
@@ -32,7 +34,9 @@ class StreamHibernationMixin:
             self._is_paused = False
             self._last_frame_time = None
             self._pause_event.set()
-            logger.debug("VideoSource '%s': Resumed from hibernation.", self.source)
+            from intelligent_tracker.video.uri_redaction import redact_source_uri
+
+            logger.debug("VideoSource '%s': Resumed from hibernation.", redact_source_uri(self.source))
 
     @property
     def is_paused(self) -> bool:

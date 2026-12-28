@@ -21,6 +21,7 @@ from intelligent_tracker.camera_probe_guard import (
     run_bounded_camera_probe,
 )
 from intelligent_tracker.camera_resolver import CameraPathResolver
+from intelligent_tracker.video.uri_redaction import expand_env_tokens, redact_source_uri, redact_text_credentials
 
 logger = logging.getLogger("intelligent_tracker.camera_source_bootstrap")
 
@@ -121,14 +122,16 @@ def _record_probe_error(
 ) -> None:
     """Persist pre-flight probe failure into CameraHealthManager and WorldGraph."""
     err_code = meta.get("error_code", "FILE_NOT_FOUND")
+    safe_raw = redact_source_uri(raw_source)
+    safe_res = redact_source_uri(resolved_source)
     if err_code == "NO_PHYSICAL_CAMERA_AVAILABLE":
-        err_msg = str(meta.get("error") or f"No physical hardware camera available ({raw_source})")
+        err_msg = redact_text_credentials(meta.get("error") or f"No physical hardware camera available ({safe_raw})")
     elif err_code == "PROBE_TIMEOUT":
-        err_msg = str(meta.get("error") or f"Hardware camera probe timed out ({raw_source})")
+        err_msg = redact_text_credentials(meta.get("error") or f"Hardware camera probe timed out ({safe_raw})")
     elif err_code == "DEVICE_UNAVAILABLE":
-        err_msg = f"Camera device #{resolved_source} unavailable: {raw_source}"
+        err_msg = f"Camera device #{safe_res} unavailable: {safe_raw}"
     else:
-        err_msg = str(meta.get("error") or f"Source not found: {raw_source}")
+        err_msg = redact_text_credentials(meta.get("error") or f"Source not found: {safe_raw}")
     CameraHealthManager().set_error(
         camera_id, err_msg, error_code=err_code, attempted_paths=meta.get("attempted_paths"),
     )
@@ -137,7 +140,7 @@ def _record_probe_error(
         from intelligent_tracker.world.nodes import CameraNode
 
         wg.register_camera(CameraNode(
-            camera_id=camera_id, name=name, source=str(raw_source),
+            camera_id=camera_id, name=name, source=safe_raw,
             enabled=enabled, extra={"status": "offline", "error_code": err_code},
         ))
     if err_code == "PROBE_TIMEOUT":
@@ -147,10 +150,10 @@ def _record_probe_error(
         else:
             capture_runtime_exception(
                 CameraProbeTimeoutError(err_msg),
-                context={"camera_id": camera_id, "source": str(raw_source), "error_code": err_code},
+                context={"camera_id": camera_id, "source": safe_raw, "error_code": err_code},
             )
     else:
-        logger.warning("Camera stream [%s] '%s' registered offline (%s): %s", camera_id, name, err_code, raw_source)
+        logger.warning("Camera stream [%s] '%s' registered offline (%s): %s", camera_id, name, err_code, safe_raw)
 
 
 def _construct_manager_safely(
@@ -168,13 +171,28 @@ def _construct_manager_safely(
             event_fts_index=getattr(coordinator, "event_fts_index", None),
         )
     except Exception as exc:
-        capture_runtime_exception(exc, context={"camera_id": camera_id, "source": str(raw_source)})
+        safe_exc = redact_text_credentials(exc)
+        safe_tb = redact_text_credentials(traceback.format_exc())
+        logged_exc: BaseException = exc if safe_exc == str(exc) else RuntimeError(safe_exc).with_traceback(exc.__traceback__)
+        capture_runtime_exception(logged_exc, context={"camera_id": camera_id, "source": redact_source_uri(raw_source)})
         CameraHealthManager().set_error(
-            camera_id, f"Stream initialization failed: {exc}",
-            error_code="INIT_FAILED", traceback_str=traceback.format_exc(),
+            camera_id, f"Stream initialization failed: {safe_exc}",
+            error_code="INIT_FAILED", traceback_str=safe_tb,
         )
-        logger.exception("Failed to initialize StreamManager for [%s] '%s'", camera_id, name)
+        logger.error("Failed to initialize StreamManager for [%s] '%s': %s", camera_id, name, safe_exc)
         return None
+
+
+def _resolve_connect_source(coordinator: Any, camera_id: str, raw_source: Any) -> tuple[Any, Any]:
+    """Return ``(connect_source, safe_logical_source)`` with secrets resolved strictly internally."""
+    secret_store = getattr(coordinator, "secret_store", None)
+    connect_source = (
+        secret_store.resolve_camera_source(camera_id, raw_source)
+        if secret_store is not None
+        else (expand_env_tokens(raw_source) if isinstance(raw_source, str) else raw_source)
+    )
+    safe_logical = redact_source_uri(raw_source) if isinstance(raw_source, str) else raw_source
+    return connect_source, safe_logical
 
 
 def bootstrap_camera_stream(
@@ -184,29 +202,29 @@ def bootstrap_camera_stream(
     start_stream_fn: Callable[[Any, str, str, Any], None] | None = None,
 ) -> Any | None:
     """Probe source readiness and safely construct/register a StreamManager."""
-    raw_source = cfg.get("source", "synthetic")
+    connect_source, safe_logical = _resolve_connect_source(coordinator, camera_id, cfg.get("source", "synthetic"))
     device_name = cfg.get("device_name") or (cfg.get("details") or {}).get("device_name")
     name = cfg.get("name", f"Camera {camera_id.upper()}")
     active_indices = _active_usb_indices_for_other_streams(coordinator, camera_id)
 
     resolved_source, meta = probe_source_readiness(
-        raw_source, device_name=device_name, resolver=resolver, active_usb_indices=active_indices,
+        connect_source, device_name=device_name, resolver=resolver, active_usb_indices=active_indices,
     )
     if meta.get("status") == "error":
-        _record_probe_error(camera_id, name, raw_source, resolved_source, meta, coordinator, bool(cfg.get("enabled", True)))
+        _record_probe_error(camera_id, name, safe_logical, resolved_source, meta, coordinator, bool(cfg.get("enabled", True)))
         return None
     mgr = _construct_manager_safely(
-        coordinator, camera_id, name, raw_source, resolved_source,
+        coordinator, camera_id, name, safe_logical, resolved_source,
         custom_cfg_builder(cfg) if custom_cfg_builder else None, stream_manager_cls,
     )
     if mgr is None:
         return None
     effective_dev_name = device_name or meta.get("device_name")
     mgr._resolved_source, mgr._source_error = resolved_source, False
-    mgr._logical_source, mgr._device_name = raw_source, effective_dev_name
+    mgr._logical_source, mgr._device_name = safe_logical, effective_dev_name
     vs = getattr(mgr, "video_source", None)
     if vs is not None:
-        vs.logical_source, vs.device_name = raw_source, effective_dev_name
+        vs.logical_source, vs.device_name = safe_logical, effective_dev_name
     mgr._processing_mode_service, mgr._in_camera_pool = coordinator.processing_mode_service, True
     mgr.is_armed = bool(cfg.get("armed", False))
     if isinstance(cfg.get("overlays"), dict) and hasattr(mgr, "set_overlays"):
@@ -216,7 +234,7 @@ def bootstrap_camera_stream(
     if CameraHealthManager().get_health(camera_id).status == "error":
         CameraHealthManager().set_online(camera_id)
     if start and start_stream_fn is not None:
-        start_stream_fn(mgr, camera_id, name, raw_source)
+        start_stream_fn(mgr, camera_id, name, safe_logical)
     return mgr
 
 
@@ -241,7 +259,7 @@ def register_disabled_world_node(coordinator: Any, camera_id: str, cfg: dict[str
     wg.register_camera(CameraNode(
         camera_id=camera_id,
         name=cfg.get("name", camera_id),
-        source=str(cfg.get("source", "")),
+        source=redact_source_uri(cfg.get("source", "")),
         enabled=False,
     ))
 

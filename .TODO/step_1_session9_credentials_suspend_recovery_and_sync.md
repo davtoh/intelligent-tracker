@@ -17,27 +17,27 @@
 ---
 
 ## Milestone 1: URI Redaction SSOT, Local Secret Store & Backend API/Log/Trace Sanitization (`OBS-175`, `TRC-036`)
-- [ ] **.gitignore**: Add `configs/.camera_secrets.json` alongside `configs/cameras.json`.
-- [ ] **intelligent_tracker/video/uri_redaction.py**: Create compact SSOT module (`< 180L`) providing `redact_source_uri(source)` (masks embedded credentials as `****`, preserves scheme/user/host/port/path, handles non-URLs & `${ENV}` tokens), `redact_text_credentials(text)` (regex scrubbing embedded `scheme://user:pass@` inside error messages, tracebacks, and log lines), `has_embedded_password(source)`, `extract_uri_credentials(source)`, and `inject_uri_credentials(masked_or_plain, username, password)`.
-- [ ] **dashboard/services/camera_secret_store.py**: Create local secret store (`< 220L`) managing gitignored `configs/.camera_secrets.json` with restrictive file permissions where supported, `${ENV_VAR}` expansion, atomic writes outside pool locks, `store_camera_secret`, `resolve_camera_source`, `delete_camera_secret`, masked-sentinel (`****`) edit preservation, and idempotent one-way migration of any inline password found in `configs/cameras.json`.
-- [ ] **dashboard/services/camera_config_store.py**: Persist redacted `source` in `cameras.json`, delegate secret storage/resolution to `CameraSecretStore`, expose `has_password` and `source_username` metadata, and preserve stored passwords on `update_entry()` when `password` is omitted or masked sentinel is sent.
-- [ ] **dashboard/services/camera_pool_queries.py**: Return redacted `source`, `error_message`, `has_password`, and `source_username` in `build_camera_status_row()`.
-- [ ] **dashboard/routers/cameras.py**: Return redacted camera payloads on `GET /api/cameras/{camera_id}`, accept optional `password` on create/update/test requests (via `dashboard/schemas.py` / `camera_route_helpers.py`), and resolve secrets strictly internally for probe/stream startup.
-- [ ] **dashboard/services/camera_route_helpers.py**: Redact `source` in create/update response builders and pass optional `password` into `CameraSecretStore` / `test_camera_connection()`.
-- [ ] **dashboard/routers/camera_diagnostics.py**: Redact `source`, `original_source`, `resolved_source`, `last_error`, `traceback`, and `network_probe["source"]` across `/diagnostics`, `/probe`, and `/release` responses and warning logs.
-- [ ] **dashboard/services/camera_diagnostics.py**: Scrub `last_error` via `redact_text_credentials()` in `set_error()` logging, `create_error_placeholder_jpeg()` rendering, and `probe_camera_test_request()` responses (keeping module `<= 347L`).
-- [ ] **intelligent_tracker/discovery/connection.py**: Return redacted `source` and `resolved_source` from `test_camera_connection()` including all error branches.
-- [ ] **intelligent_tracker/world/nodes.py**: Redact `source` in `CameraNode.to_dict()`.
-- [ ] **intelligent_tracker/video/source.py**: Redact `source` in `VideoSource.get_metrics()`.
-- [ ] **intelligent_tracker/video/capture_helpers.py**: Redact `worker.source` in `mark_reconnect_exhausted()` error logging (`TRC-036`).
-- [ ] **intelligent_tracker/video/lifecycle.py**: Redact `self.source` in raised `RuntimeError` message when opening fails.
-- [ ] **intelligent_tracker/video/hibernation.py**: Redact `self.source` in pause/resume debug logs.
-- [ ] **dashboard/services/stream_worker.py**: Redact `vs.source` in `_diagnose_source_error()` messages before storing/emitting them.
-- [ ] **dashboard/services/stream_worker_recovery.py**: Scrub `err_msg` and exception context via `redact_text_credentials()` before setting `_latest_telemetry["error_msg"]`, logging, or calling `capture_runtime_exception()`.
-- [ ] **dashboard/services/camera_source_bootstrap.py**: Redact `raw_source` in `_record_probe_error()` error text, `capture_runtime_exception()` context, warning logs, and `_construct_manager_safely()`.
-- [ ] **dashboard/services/stream_pool_coordinator.py**: Redact `raw_source` and `resolved` in stream-started info logs.
-- [ ] **intelligent_tracker/camera_resolver.py**: Redact `raw` in file-not-found warning logs.
-- [ ] **tests/test_step1_session9_credentials_backend.py**: Add isolated `TemporaryDirectory` unit & `TestClient` tests verifying zero plaintext passwords across `GET /api/cameras`, `GET /api/cameras/{id}`, `POST/PUT`, `/test`, `/probe`, `/release`, `/diagnostics`, `/api/world/snapshot`, error placeholder JPEGs, logs/traces, `${ENV}` refs, one-way `cameras.json` migration, and edit round-trip password preservation.
+- [x] **.gitignore**: Add `configs/.camera_secrets.json` alongside `configs/cameras.json`.
+- [x] **intelligent_tracker/video/uri_redaction.py**: Create compact SSOT module (`< 180L`) providing `redact_source_uri(source)` (masks embedded credentials as `****`, preserves scheme/user/host/port/path, handles non-URLs & `${ENV}` tokens), `redact_text_credentials(text)` (regex scrubbing embedded `scheme://user:pass@` inside error messages, tracebacks, and log lines), `has_embedded_password(source)`, `extract_uri_credentials(source)`, and `inject_uri_credentials(masked_or_plain, username, password)`.
+- [x] **dashboard/services/camera_secret_store.py**: Create local secret store (`< 220L`) managing gitignored `configs/.camera_secrets.json` with restrictive file permissions where supported, `${ENV_VAR}` expansion, atomic writes outside pool locks, `store_camera_secret`, `resolve_camera_source`, `delete_camera_secret`, masked-sentinel (`****`) edit preservation, and idempotent one-way migration of any inline password found in `configs/cameras.json`.
+- [x] **dashboard/services/camera_config_store.py**: Persist redacted `source` in `cameras.json`, delegate secret storage/resolution to `CameraSecretStore`, expose `has_password` and `source_username` metadata, and preserve stored passwords on `update_entry()` when `password` is omitted or masked sentinel is sent.
+- [x] **dashboard/services/camera_pool_queries.py**: Return redacted `source`, `error_message`, `has_password`, and `source_username` in `build_camera_status_row()`.
+- [x] **dashboard/routers/cameras.py**: Return redacted camera payloads on `GET /api/cameras/{camera_id}`, accept optional `password` on create/update/test requests (via `dashboard/schemas.py` / `camera_route_helpers.py`), and resolve secrets strictly internally for probe/stream startup.
+- [x] **dashboard/services/camera_route_helpers.py**: Redact `source` in create/update response builders and pass optional `password` into `CameraSecretStore` / `test_camera_connection()`.
+- [x] **dashboard/routers/camera_diagnostics.py**: Redact `source`, `original_source`, `resolved_source`, `last_error`, `traceback`, and `network_probe["source"]` across `/diagnostics`, `/probe`, and `/release` responses and warning logs.
+- [x] **dashboard/services/camera_diagnostics.py**: Scrub `last_error` via `redact_text_credentials()` in `set_error()` logging, `create_error_placeholder_jpeg()` rendering, and `probe_camera_test_request()` responses (keeping module `<= 347L`).
+- [x] **intelligent_tracker/discovery/connection.py**: Return redacted `source` and `resolved_source` from `test_camera_connection()` including all error branches.
+- [x] **intelligent_tracker/world/nodes.py**: Redact `source` in `CameraNode.to_dict()`.
+- [x] **intelligent_tracker/video/source.py**: Redact `source` in `VideoSource.get_metrics()`.
+- [x] **intelligent_tracker/video/capture_helpers.py**: Redact `worker.source` in `mark_reconnect_exhausted()` error logging (`TRC-036`).
+- [x] **intelligent_tracker/video/lifecycle.py**: Redact `self.source` in raised `RuntimeError` message when opening fails.
+- [x] **intelligent_tracker/video/hibernation.py**: Redact `self.source` in pause/resume debug logs.
+- [x] **dashboard/services/stream_worker.py**: Redact `vs.source` in `_diagnose_source_error()` messages before storing/emitting them.
+- [x] **dashboard/services/stream_worker_recovery.py**: Scrub `err_msg` and exception context via `redact_text_credentials()` before setting `_latest_telemetry["error_msg"]`, logging, or calling `capture_runtime_exception()`.
+- [x] **dashboard/services/camera_source_bootstrap.py**: Redact `raw_source` in `_record_probe_error()` error text, `capture_runtime_exception()` context, warning logs, and `_construct_manager_safely()`.
+- [x] **dashboard/services/stream_pool_coordinator.py**: Redact `raw_source` and `resolved` in stream-started info logs.
+- [x] **intelligent_tracker/camera_resolver.py**: Redact `raw` in file-not-found warning logs.
+- [x] **tests/test_step1_session9_credentials_backend.py**: Add isolated `TemporaryDirectory` unit & `TestClient` tests verifying zero plaintext passwords across `GET /api/cameras`, `GET /api/cameras/{id}`, `POST/PUT`, `/test`, `/probe`, `/release`, `/diagnostics`, `/api/world/snapshot`, error placeholder JPEGs, logs/traces, `${ENV}` refs, one-way `cameras.json` migration, and edit round-trip password preservation.
 
 ---
 

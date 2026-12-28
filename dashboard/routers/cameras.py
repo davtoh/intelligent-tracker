@@ -15,6 +15,7 @@ from typing import Optional
 
 import cv2
 from dashboard.services.camera_pool_queries import snapshot_pool_streams
+from dashboard.services.camera_secret_store import sanitize_camera_payload
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -145,10 +146,12 @@ async def get_camera_info(
         raise HTTPException(status_code=404, detail=f"Camera '{camera_id}' not found")
 
     cfg = pool.camera_configs[camera_id]
+    secret_store = getattr(getattr(pool, "_config_store", None), "secret_store", None)
+    safe_cfg = sanitize_camera_payload(cfg, secret_store) or {}
     mgr = snapshot_pool_streams(pool).get(camera_id)
     telemetry = mgr.get_latest_telemetry() if mgr else {}
     return {
-        **cfg,
+        **safe_cfg,
         "telemetry": telemetry,
         "is_running": mgr.is_running if mgr else False,
     }
