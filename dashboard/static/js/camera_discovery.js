@@ -151,12 +151,16 @@
       const primaryBadge = isVirtual
         ? '<span class="badge" style="background:rgba(99,102,241,0.2);color:#818cf8;border:1px solid #6366f1;">VIRTUAL</span>'
         : `<span class="badge ${dev.type === 'usb' ? 'badge-usb' : 'badge-onvif'}">${escapeHtml((dev.type || 'rtsp').toUpperCase())}</span>`;
+      const matchedName = dev.matched_camera_name || dev.matched_camera_id || 'Configured';
+      const alreadyBadge = dev.already_added === true
+        ? `<span class="badge badge-already-added" title="Already configured as ${escapeHtml(matchedName)}">Already Added (${escapeHtml(matchedName)})</span>`
+        : '';
       return `
         <div class="discovered-device-card glass-panel">
           <div class="dev-info">
             <div class="dev-title">${escapeHtml(dev.name)}</div>
             <div class="dev-sub">
-              ${primaryBadge}<span>#${escapeHtml(String(dev.source))}</span>
+              ${primaryBadge}${alreadyBadge}<span>#${escapeHtml(String(dev.source))}</span>
               ${dev.resolution ? `<span>${escapeHtml(dev.resolution)}</span>` : ''}
               ${dev.fps ? `<span>${dev.fps} FPS</span>` : ''}
             </div>

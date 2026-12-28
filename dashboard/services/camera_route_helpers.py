@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 from dashboard.services.camera_diagnostics import collect_active_usb_metadata
+from dashboard.services.camera_discovery_match import annotate_discovered_cameras
 from dashboard.services.camera_secret_store import sanitize_camera_payload
 from intelligent_tracker.discovery import discover_all_cameras
 
@@ -75,7 +76,8 @@ def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, inc
         active_indices=active_indices,
         active_devices=active_devices,
     )
-    return [c.to_dict() for c in [*usb_cams, *net_cams]]
+    payload = [c.to_dict() for c in [*usb_cams, *net_cams]]
+    return annotate_discovered_cameras(payload, pool)
 
 
 def release_camera_handles() -> dict[str, Any]:
