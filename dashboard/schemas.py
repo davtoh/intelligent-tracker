@@ -111,6 +111,8 @@ class VideoAddAsCameraRequest(BaseModel):
     confidence: Optional[float] = Field(0.40, ge=0.01, le=1.0, description="Detection confidence threshold")
     classes: Optional[Union[List[str], str]] = Field(None, description="Target class filter list")
     tracked_categories: Optional[Union[List[str], str]] = Field(None, description="Allowed gallery semantic categories filter")
+    copy_hubs: bool = Field(False, description="Copy saved video HUB overlays to the live camera")
+    copy_scenarios: bool = Field(False, description="Copy saved video zones and tripwires to the live camera")
 
     @field_validator("classes", "tracked_categories", mode="before")
     @classmethod

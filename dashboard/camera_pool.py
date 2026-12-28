@@ -143,14 +143,16 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
         armed: bool = False,
         agnostic_nms: bool | None = None,
         password: str | None = None,
+        overlays: dict[str, Any] | None = None,
     ) -> StreamManager:
         """Hot-add a new camera feed dynamically without server restarts."""
+        extra = {"overlays": overlays} if overlays else {}
         cam_entry = self._config_store.build_and_store_entry(
             camera_id=camera_id, name=name, source=source, cam_type=cam_type,
             detector=detector, tracker=tracker, confidence=confidence,
             classes=classes, tracked_categories=tracked_categories,
             enabled=enabled, details=details, device_name=device_name, armed=armed,
-            agnostic_nms=agnostic_nms, password=password,
+            agnostic_nms=agnostic_nms, password=password, **extra,
         )
         self.save_cameras()
         return self._coordinator.register_camera_stream(

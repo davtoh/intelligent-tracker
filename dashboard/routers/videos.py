@@ -21,6 +21,7 @@ from dashboard.dependencies import (
     VIDEOS_DIR,
     get_camera_pool,
     get_db,
+    get_scenario_mgr,
     get_stream_manager,
 )
 from dashboard.routers.video_jobs import router as video_jobs_router
@@ -34,9 +35,11 @@ from dashboard.services.video_library_metadata import (
     enrich_video_entry,
     probe_video_cached,
 )
+from dashboard.services.video_promotion_service import register_video_with_customizations
 from dashboard.services.video_transcoder import VideoTranscodeService
 from intelligent_tracker.camera_resolver import CameraPathResolver
 from intelligent_tracker.database import TrackerDB
+from intelligent_tracker.scenarios import ScenarioManager
 from intelligent_tracker.video.recording_epoch import parse_recording_filename_epoch
 
 logger = logging.getLogger("intelligent_tracker.dashboard.routers.videos")
@@ -273,6 +276,8 @@ async def add_video_as_camera(
     tracked_categories: Optional[str] = Query(None, description="Comma-separated gallery category filter"),
     req: Optional[VideoAddAsCameraRequest] = None,
     pool: Optional[CameraPool] = Depends(get_camera_pool),
+    db: Optional[TrackerDB] = Depends(get_db),
+    sm: Optional[ScenarioManager] = Depends(get_scenario_mgr),
 ):
     """Dynamically register an uploaded video file as an active camera stream."""
     safe_name = os.path.basename(filename)
@@ -285,15 +290,17 @@ async def add_video_as_camera(
     cam_id, cam_name, det, trk, conf, target_classes, target_cats = _parse_video_camera_params(
         safe_name, camera_id, name, detector, tracker, confidence, classes, req, tracked_categories
     )
-    await asyncio.to_thread(
-        pool.add_camera,
-        camera_id=cam_id, name=cam_name, source=CameraPathResolver.normalize_source_path(path),
-        cam_type="video_file", detector=det, tracker=trk, confidence=conf,
-        classes=target_classes, tracked_categories=target_cats, enabled=True,
+    counts = await asyncio.to_thread(
+        register_video_with_customizations, pool, db, sm,
+        safe_name=safe_name, camera_id=cam_id, name=cam_name,
+        source=CameraPathResolver.normalize_source_path(path),
+        detector=det, tracker=trk, confidence=conf,
+        classes=target_classes, tracked_categories=target_cats,
+        copy_hubs=bool(req and req.copy_hubs), copy_scenarios=bool(req and req.copy_scenarios),
     )
     return {
         "status": "success", "camera_id": cam_id, "name": cam_name, "detector": det,
-        "confidence": conf, "classes": target_classes, "tracked_categories": target_cats,
+        "confidence": conf, "classes": target_classes, "tracked_categories": target_cats, **counts,
     }
 
 
