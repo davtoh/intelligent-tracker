@@ -5,6 +5,15 @@ from typing import Any
 import cv2
 import numpy as np
 
+from intelligent_tracker.video.capture_stall import (
+    DecodeStallState,
+    build_rtsp_ffmpeg_options,
+    evaluate_frame_stall,
+    is_corrupt_decoded_frame,
+    open_rtsp_ffmpeg_capture,
+    process_frame_stall,
+    recycle_stalled_capture,
+)
 from intelligent_tracker.video.frame_timing import resolve_effective_fps
 
 logger = logging.getLogger(__name__)
@@ -210,14 +219,21 @@ def handle_read_failure_helper(
 
 
 __all__ = [
+    "DecodeStallState",
+    "build_rtsp_ffmpeg_options",
     "can_retry_reconnect",
     "compute_aspect_bounds",
     "compute_capture_timing",
     "compute_reconnect_backoff",
+    "evaluate_frame_stall",
     "handle_file_eof",
     "handle_read_failure_helper",
+    "is_corrupt_decoded_frame",
     "mark_reconnect_exhausted",
+    "open_rtsp_ffmpeg_capture",
     "probe_capture_dimensions",
+    "process_frame_stall",
+    "recycle_stalled_capture",
     "requires_physical_camera",
     "resolve_physical_webcam_index",
     "rewind_or_reopen_loop_video",

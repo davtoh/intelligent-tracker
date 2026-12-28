@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-28] feat: Session 9 Step 1: Zero-leak credentials, suspend/wake RTSP recovery, cross-tab sync & lock hardening
+- **Type**: feat
+- **Summary**: Completed URI redaction SSOT and local secret store, masked URI UI with password eye toggle and cross-tab camera dropdown sync, monotonic subscriber leases, _eof reset on start, FFmpeg RTSP timeouts with decode-stall/sleep-jump recycle (capture_stall.py), RtspRecoveryWatcher with exponential backoff, wake resync in processing_mode.js, lock-free DVR/writer/BEV/device snapshots, AUD-31 static hygiene fixes, and seam probe/tests (OBS-174/175/176/178, AUD-29, AUD-31).
+- **Files** (23):
+  - `.TODO/session9_credentials_recovery_discovery_and_video_promotion_master_roadmap.md`
+  - `.TODO/step_1_session9_credentials_suspend_recovery_and_sync.md`
+  - `dashboard/routers/videos.py`
+  - `dashboard/services/admin_config_service.py`
+  - `dashboard/services/admin_wipe_service.py`
+  - `dashboard/services/app_lifecycle_helpers.py`
+  - `dashboard/services/stream_media.py`
+  - `dashboard/services/stream_subscribers.py`
+  - ... (+15 more)
+- **Verification**: python -m sphinx -W --keep-going documentation/ documentation/_build/html/
+
 ## [2026-12-20] fix: Session 7 Step 3: Fluid 1025-1600px header compaction, enrollment contrast, universal :disabled CSS & CDP probe
 - **Type**: fix
 - **Summary**: Compacted .header-right at 1025-1600px (keeping flex:0 0 auto and connection-status-pill cap so #nav-tabs-container stays 47.7-97.0% wide without clipping #connection-status-text), fixed #btn-open-enrollment white contrast, added global :disabled and :not(:disabled):hover rules, guarded video_jobs_ui.js and scrubber_library_bridge.js (exact 347L), added test_step3_session7_header_and_disabled_ux.py and single-session 13-viewport header_and_disabled_ux_cdp_probe (raised from 9 viewports in 6cfe89a), and added macOS avc1 fallback to spa_nine_tab_cdp_probe._write_synth_mp4.
@@ -133,18 +148,3 @@
   - `dashboard/static/js/wall_clock_format.js`
   - `docs/architecture/CURRENT_ARCHITECTURE.md`
 - **Verification**: sightings_provenance_probe + surface --verify --strict + full unittest + mini_ci --fast
-
-## [2026-12-02] feat: Step 5 M3: DVR Timeshift UI, #videos MSE Bridge & Admin RBAC Modal
-- **Type**: feat
-- **Summary**: Zero-CDN CMAF/fMP4 DVR MSE player, unified #live timeshift/seek scrubber, #videos DVR bridge, AuthSession RBAC CSRF interceptor, and #modal-admin-config UI (OBS-062, OBS-063, OBS-065, OBS-084)
-- **Files** (15):
-  - `dashboard/static/index.html`
-  - `dashboard/static/partials/tabs/live.html`
-  - `dashboard/static/video_scrubber.js`
-  - `docs/architecture/CURRENT_ARCHITECTURE.md`
-  - `dashboard/static/css/admin_modal.css`
-  - `dashboard/static/css/live_dvr.css`
-  - `dashboard/static/js/admin_config_modal.js`
-  - `dashboard/static/js/auth_session.js`
-  - ... (+7 more)
-- **Verification**: tests/test_step5_dvr_timeshift_and_rbac.py (8/8), sphinx -W, surface --verify --strict (0 mismatches)

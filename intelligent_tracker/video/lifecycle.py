@@ -47,6 +47,7 @@ class CaptureLifecycleMixin:
             if self._running:
                 return self
             self._running = True
+            self._eof = False
             self._is_paused = False
             self._stop_event.clear()
             self._pause_event.set()

@@ -104,7 +104,7 @@ class TestStreamManagerLeasedSubscribers(unittest.TestCase):
 
         # Artificially age the subscriber lease beyond 3.0s
         with self.sm._subscriber_lock:
-            self.sm._subscribers["stale_client"] = time.time() - 5.0
+            self.sm._subscribers["stale_client"] = time.monotonic() - 5.0
 
         # subscriber_count property must automatically prune expired lease
         count = self.sm.subscriber_count

@@ -56,24 +56,24 @@
 ---
 
 ## Milestone 3: PC Suspend/Wake RTSP Recovery, H.264 Decoder Recycle, Lock-Free Snapshots, Static Hygiene & Seam Probe (`OBS-178`, `AUD-29`, `AUD-31`)
-- [ ] **dashboard/services/stream_subscribers.py**: Switch lease expiration from `time.time()` to `time.monotonic()` so OS sleep wall-clock jumps never mass-expire active viewers into hibernation (`OBS-178`).
-- [ ] **intelligent_tracker/video/lifecycle.py**: Reset `self._eof = False` in `CaptureLifecycleMixin.start()` so previously exhausted streams can cleanly reopen on retry or recovery (`OBS-178`).
-- [ ] **intelligent_tracker/video/capture_helpers.py**: Add pure helpers for safe RTSP FFmpeg option building (`stimeout`/`rw_timeout`, lock-guarded `os.environ` update without logging secrets) and corrupt/frozen/stale frame decode-stall detection so `capture_worker.py` stays `<= 343L`.
-- [ ] **intelligent_tracker/video/capture_worker.py**: Wire FFmpeg `stimeout`/`rw_timeout` helper on open, trigger clean `cv2.VideoCapture` recycle on sustained corrupt/frozen frames or post-sleep monotonic jump (instead of resetting failure counters on every corrupted `ret=True` frame), and avoid unsafe cross-thread `cap.release()` during active reads.
-- [ ] **dashboard/services/rtsp_recovery_watcher.py**: Create bounded exponential-backoff recovery watcher (`< 180L`, wired into `CameraPool` alongside `HardwareWatcher`) that probes network/RTSP cameras stuck in `RTSP_TIMEOUT` / `NO_FRAMES_DECODED` (or after detected sleep jump) outside `pool._lock` and calls `retry_camera_connection` on recovery.
-- [ ] **dashboard/static/js/processing_mode.js**: Re-sync `active_tab` immediately on browser wake/online/`visibilitychange` so `active_tab="hidden"` does not linger after OS suspend/resume.
-- [ ] **intelligent_tracker/video/dvr_ring.py**: Move `output_path.exists()`/`stat()` outside `self._lock` in `RollingDvrWriter.snapshot()` and attach `weakref.finalize` cleanup so discarded writers cannot leak FFmpeg subprocesses (`AUD-29`, keeping file `<= 350L`).
-- [ ] **intelligent_tracker/video/writers.py**: Move `os.path.exists()`/`os.path.getsize()` outside `self._lock` in `PipelineVideoWriter.snapshot()` (`AUD-29`).
-- [ ] **dashboard/services/stream_media.py**: Snapshot state under `self._lock` and execute `render_bev_minimap()` + `cv2.imencode()` outside `self._lock` in `get_bev_minimap_jpeg()` (`AUD-29`).
-- [ ] **intelligent_tracker/camera_device.py**: Avoid holding `cls._device_lock` across uninterruptible `time.sleep()` settle waits (`AUD-29`).
-- [ ] **intelligent_tracker/camera_device_enum.py**: Avoid holding caller device locks across warmup `time.sleep()` waits (`AUD-29`).
-- [ ] **dashboard/services/admin_wipe_service.py**: Narrow `db._lock` hold window around `VACUUM` / `wal_checkpoint(TRUNCATE)` where safe (`AUD-29`).
-- [ ] **dashboard/routers/videos.py**: Fix `mypy` `[func-returns-value]` at line 115 by replacing `lambda: os.path.exists(dest_path) and os.remove(dest_path)` with a proper helper returning `None` (`AUD-31`).
-- [ ] **dashboard/services/admin_config_service.py**: Remove unused `WIPE_SCOPES` import (`AUD-31`).
-- [ ] **intelligent_tracker/geometry/tripwire.py**: Remove unused `typing.List` import (`AUD-31`).
-- [ ] **intelligent_tracker/memory/_event_formatters.py**: Remove unused `CANONICAL_SEVERITIES` import (`AUD-31`).
-- [ ] **.diagnostics/probes/credential_redaction_and_recovery_probe.py**: Add workspace seam probe verifying (a) zero plaintext passwords across APIs, error JPEGs, `WorldGraph`, and logs/traces with intact masked-URI edit round-trip, (b) monotonic `StreamSubscriberRegistry` leases across simulated wall-clock jump, (c) `_eof` reset + RTSP backoff recovery after exhaustion, and (d) lock-free DVR/BEV snapshots.
-- [ ] **tests/test_step1_session9_suspend_recovery_and_locks.py**: Add isolated unit tests covering monotonic leases, `_eof` reset, FFmpeg timeout options, corrupt/stale frame recycle trigger, `rtsp_recovery_watcher` backoff, `RollingDvrWriter`/`PipelineVideoWriter` lock-free snapshots + finalizer, and BEV encode outside lock.
+- [x] **dashboard/services/stream_subscribers.py**: Switch lease expiration from `time.time()` to `time.monotonic()` so OS sleep wall-clock jumps never mass-expire active viewers into hibernation (`OBS-178`).
+- [x] **intelligent_tracker/video/lifecycle.py**: Reset `self._eof = False` in `CaptureLifecycleMixin.start()` so previously exhausted streams can cleanly reopen on retry or recovery (`OBS-178`).
+- [x] **intelligent_tracker/video/capture_helpers.py**: Add pure helpers for safe RTSP FFmpeg option building (`stimeout`/`rw_timeout`, lock-guarded `os.environ` update without logging secrets) and corrupt/frozen/stale frame decode-stall detection so `capture_worker.py` stays `<= 343L`.
+- [x] **intelligent_tracker/video/capture_worker.py**: Wire FFmpeg `stimeout`/`rw_timeout` helper on open, trigger clean `cv2.VideoCapture` recycle on sustained corrupt/frozen frames or post-sleep monotonic jump (instead of resetting failure counters on every corrupted `ret=True` frame), and avoid unsafe cross-thread `cap.release()` during active reads.
+- [x] **dashboard/services/rtsp_recovery_watcher.py**: Create bounded exponential-backoff recovery watcher (`< 180L`, wired into `CameraPool` alongside `HardwareWatcher`) that probes network/RTSP cameras stuck in `RTSP_TIMEOUT` / `NO_FRAMES_DECODED` (or after detected sleep jump) outside `pool._lock` and calls `retry_camera_connection` on recovery.
+- [x] **dashboard/static/js/processing_mode.js**: Re-sync `active_tab` immediately on browser wake/online/`visibilitychange` so `active_tab="hidden"` does not linger after OS suspend/resume.
+- [x] **intelligent_tracker/video/dvr_ring.py**: Move `output_path.exists()`/`stat()` outside `self._lock` in `RollingDvrWriter.snapshot()` and attach `weakref.finalize` cleanup so discarded writers cannot leak FFmpeg subprocesses (`AUD-29`, keeping file `<= 350L`).
+- [x] **intelligent_tracker/video/writers.py**: Move `os.path.exists()`/`os.path.getsize()` outside `self._lock` in `PipelineVideoWriter.snapshot()` (`AUD-29`).
+- [x] **dashboard/services/stream_media.py**: Snapshot state under `self._lock` and execute `render_bev_minimap()` + `cv2.imencode()` outside `self._lock` in `get_bev_minimap_jpeg()` (`AUD-29`).
+- [x] **intelligent_tracker/camera_device.py**: Avoid holding `cls._device_lock` across uninterruptible `time.sleep()` settle waits (`AUD-29`).
+- [x] **intelligent_tracker/camera_device_enum.py**: Avoid holding caller device locks across warmup `time.sleep()` waits (`AUD-29`).
+- [x] **dashboard/services/admin_wipe_service.py**: Narrow `db._lock` hold window around `VACUUM` / `wal_checkpoint(TRUNCATE)` where safe (`AUD-29`).
+- [x] **dashboard/routers/videos.py**: Fix `mypy` `[func-returns-value]` at line 115 by replacing `lambda: os.path.exists(dest_path) and os.remove(dest_path)` with a proper helper returning `None` (`AUD-31`).
+- [x] **dashboard/services/admin_config_service.py**: Remove unused `WIPE_SCOPES` import (`AUD-31`).
+- [x] **intelligent_tracker/geometry/tripwire.py**: Remove unused `typing.List` import (`AUD-31`).
+- [x] **intelligent_tracker/memory/_event_formatters.py**: Remove unused `CANONICAL_SEVERITIES` import (`AUD-31`).
+- [x] **.diagnostics/probes/credential_redaction_and_recovery_probe.py**: Add workspace seam probe verifying (a) zero plaintext passwords across APIs, error JPEGs, `WorldGraph`, and logs/traces with intact masked-URI edit round-trip, (b) monotonic `StreamSubscriberRegistry` leases across simulated wall-clock jump, (c) `_eof` reset + RTSP backoff recovery after exhaustion, and (d) lock-free DVR/BEV snapshots.
+- [x] **tests/test_step1_session9_suspend_recovery_and_locks.py**: Add isolated unit tests covering monotonic leases, `_eof` reset, FFmpeg timeout options, corrupt/stale frame recycle trigger, `rtsp_recovery_watcher` backoff, `RollingDvrWriter`/`PipelineVideoWriter` lock-free snapshots + finalizer, and BEV encode outside lock.
 
 ---
 

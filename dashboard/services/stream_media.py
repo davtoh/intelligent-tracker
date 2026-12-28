@@ -123,11 +123,15 @@ class StreamMediaMixin:
     def get_bev_minimap_jpeg(self) -> bytes:
         """Render and encode real-time 2D Bird's-Eye-View (BEV) minimap image."""
         with self._lock:
-            tracks = self.tracker.tracks if self.tracker and hasattr(self.tracker, "tracks") else {}
-            zones = self.analytics.zones if self.analytics else {}
-            bev = self.homography.render_bev_minimap(tracks, zones=zones)
-            ret, buf = cv2.imencode(".jpg", bev, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-            return buf.tobytes() if ret else b""
+            homography = self.homography
+            tracks = dict(self.tracker.tracks) if self.tracker and hasattr(self.tracker, "tracks") else {}
+            zones = dict(self.analytics.zones) if self.analytics else {}
+        if homography is None:
+            return b""
+        # Render and JPEG-encode outside self._lock to avoid blocking frame readers.
+        bev = homography.render_bev_minimap(tracks, zones=zones)
+        ret, buf = cv2.imencode(".jpg", bev, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        return buf.tobytes() if ret else b""
 
     def get_latest_frame_jpeg(
         self,

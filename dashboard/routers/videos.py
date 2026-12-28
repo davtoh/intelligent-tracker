@@ -102,6 +102,11 @@ def _write_upload_chunk(path: str, chunk: bytes, mode: str) -> None:
         fh.write(chunk)
 
 
+def _cleanup_partial_upload(path: str) -> None:
+    if os.path.exists(path):
+        os.remove(path)
+
+
 async def _stream_upload_to_disk(file: UploadFile, dest_path: str, chunk_size: int = 1024 * 1024) -> None:
     """Stream an UploadFile to disk in chunks without blocking the asyncio event loop."""
     first = True
@@ -112,7 +117,7 @@ async def _stream_upload_to_disk(file: UploadFile, dest_path: str, chunk_size: i
         if first:
             await asyncio.to_thread(_write_upload_chunk, dest_path, b"", "wb")
     except Exception:
-        await asyncio.to_thread(lambda: os.path.exists(dest_path) and os.remove(dest_path))
+        await asyncio.to_thread(_cleanup_partial_upload, dest_path)
         raise
 
 

@@ -150,17 +150,23 @@ def _clear_tables_in_transaction(db: Any, cur: sqlite3.Cursor) -> tuple[int, lis
     return total_deleted, cleared
 
 
-def _post_wipe_compact(db: Any, conn: sqlite3.Connection) -> None:
+def _post_wipe_compact(db: Any) -> None:
     """Best-effort WAL checkpoint and VACUUM after committing an in-place table wipe."""
     db_path = getattr(db, "db_path", "")
     is_memory = not db_path or SQLiteConnectionCoordinator.is_memory_path(str(db_path))
     if not is_memory:
         try:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            with db._lock:
+                conn = getattr(db, "_conn", None)
+                if conn is not None:
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         except sqlite3.Error as exc:
             logger.warning("Post-wipe WAL checkpoint skipped for %s: %s", db_path, exc)
     try:
-        conn.execute("VACUUM;")
+        with db._lock:
+            conn = getattr(db, "_conn", None)
+            if conn is not None:
+                conn.execute("VACUUM;")
     except sqlite3.Error as exc:
         logger.warning("Post-wipe VACUUM skipped for %s: %s", db_path, exc)
 
@@ -191,7 +197,7 @@ def _wipe_db_scope(target_path: Path, explicit_db: Any = None) -> dict[str, Any]
                 return {"scope": "db", "status": "error", "removed_count": 0, "errors": errors}
             finally:
                 cur.close()
-            _post_wipe_compact(db, conn)
+        _post_wipe_compact(db)
     finally:
         if owned:
             db.close()

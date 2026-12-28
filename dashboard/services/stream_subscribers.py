@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 def _prune_expired_and_count(registry: "StreamSubscriberRegistry") -> int:
     """Prune expired subscriber leases (caller must hold registry._lock) and return count."""
-    now = time.time()
+    now = time.monotonic()
     expired = [sid for sid, last_seen in registry._subscribers.items() if (now - last_seen) > registry.lease_ttl]
     for sid in expired:
         registry._subscribers.pop(sid, None)
@@ -65,7 +65,7 @@ class StreamSubscriberRegistry:
     ) -> str:
         """Register an active client subscriber (MJPEG, WS, or thumbnail-only lease)."""
         token = str(sub_id) if sub_id else uuid.uuid4().hex
-        now = time.time()
+        now = time.monotonic()
         with self._lock:
             self._subscribers[token] = now
             self._subscriber_modes[token] = "thumbnail" if thumbnail_only else bool(annotated)
@@ -83,9 +83,9 @@ class StreamSubscriberRegistry:
         should_resume = False
         with self._lock:
             if sub_id in self._subscribers:
-                self._subscribers[sub_id] = time.time()
+                self._subscribers[sub_id] = time.monotonic()
             elif sub_id in self._expired_modes:
-                self._subscribers[sub_id] = time.time()
+                self._subscribers[sub_id] = time.monotonic()
                 self._subscriber_modes[sub_id] = self._expired_modes.pop(sub_id)
                 should_resume = True
         if should_resume and self.resume_callback is not None:

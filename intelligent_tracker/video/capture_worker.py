@@ -10,15 +10,9 @@ import numpy as np
 
 from intelligent_tracker.camera_device import CameraDeviceHandler
 from intelligent_tracker.video.capture_helpers import (
-    can_retry_reconnect,
-    compute_capture_timing,
-    compute_reconnect_backoff,
-    handle_file_eof,
-    mark_reconnect_exhausted,
-    probe_capture_dimensions,
-    requires_physical_camera,
-    resolve_physical_webcam_index,
-    rewind_or_reopen_loop_video,
+    DecodeStallState, can_retry_reconnect, compute_capture_timing, compute_reconnect_backoff,
+    handle_file_eof, mark_reconnect_exhausted, open_rtsp_ffmpeg_capture, probe_capture_dimensions,
+    process_frame_stall, requires_physical_camera, resolve_physical_webcam_index, rewind_or_reopen_loop_video,
 )
 from intelligent_tracker.video.frame_timing import advance_frame_deadline, read_media_time_s
 from intelligent_tracker.video.seek_helper import apply_pending_seek, compute_video_duration_s
@@ -51,7 +45,11 @@ def _step_capture_iteration(
     if not ret or frame is None:
         keep, consecutive_empty, reconnect_attempts = worker._handle_read_failure(guard, consecutive_empty, reconnect_attempts)
         return keep, next_deadline, consecutive_empty, reconnect_attempts
-    worker._needs_warmup, consecutive_empty, reconnect_attempts = False, 0, 0
+    keep, recycled, consecutive_empty, reconnect_attempts = process_frame_stall(
+        worker, guard, frame, loop_start, consecutive_empty, reconnect_attempts,
+    )
+    if recycled:
+        return keep, next_deadline, consecutive_empty, reconnect_attempts
     media_t = read_media_time_s(worker._cap, worker.is_file, effective_fps)
     deadline = advance_frame_deadline(next_deadline, min_frame_time)
     next_deadline = deadline if deadline is not None else next_deadline
@@ -140,8 +138,7 @@ class CaptureWorkerMixin:
                 return cv2.VideoCapture(0, backend)
             return cap
         if self.is_rtsp:
-            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|buffer_size;102400"
-            return cv2.VideoCapture(str(self.source), cv2.CAP_FFMPEG)
+            return open_rtsp_ffmpeg_capture(str(self.source), timeout_s=max(2.0, float(getattr(self, "read_timeout", 2.0)) * 2.5))
         if self.is_webcam:
             logical, dev_name = getattr(self, "logical_source", None), getattr(self, "device_name", None)
             target = resolve_physical_webcam_index(self.source, logical, dev_name)
@@ -317,11 +314,13 @@ class CaptureWorkerMixin:
         reconnect_attempts, consecutive_empty = 0, 0
         effective_fps, min_frame_time = compute_capture_timing(self)
         guard, next_deadline = self._get_read_guard(), time.monotonic()
+        self._stall_state = DecodeStallState()
         try:
             while self._running:
                 if self._is_paused:
                     self._pause_event.wait(timeout=0.25)
                     self._last_frame_time = None
+                    self._stall_state.last_iter_mono = None
                     next_deadline = time.monotonic()
                     continue
                 ok, next_deadline, consecutive_empty, reconnect_attempts = _step_capture_iteration(

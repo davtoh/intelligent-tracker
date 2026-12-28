@@ -156,8 +156,10 @@ def read_warmup_frame(
     validate_fn: Callable[[Any], bool],
     max_frames: int = 8,
     max_wait_s: float = 2.0,
+    stop_event: threading.Event | None = None,
 ) -> bool:
     """Drain up to max_frames black warmup frames (bounded by max_wait_s) from a USB sensor."""
+    wait_evt = stop_event if stop_event is not None else threading.Event()
     deadline = time.monotonic() + max(0.05, float(max_wait_s))
     for attempt in range(max(1, int(max_frames))):
         ret, frame = cap.read()
@@ -167,7 +169,8 @@ def read_warmup_frame(
             return True
         if attempt + 1 >= max_frames or time.monotonic() >= deadline:
             break
-        time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+        if wait_evt.wait(min(0.02, max(0.0, deadline - time.monotonic()))):
+            return False
     return False
 
 

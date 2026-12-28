@@ -159,9 +159,9 @@ class PipelineVideoWriter:
         with self._lock:
             end_mono = self._stop_mono if self._stop_mono is not None else time.monotonic()
             elapsed = max(0.0, round(end_mono - self._start_mono, 3))
-            size_bytes = os.path.getsize(self.output_path) if os.path.exists(self.output_path) else 0
-            return {
-                "output_path": self.output_path,
+            out_path = self.output_path
+            snap: dict[str, Any] = {
+                "output_path": out_path,
                 "codec": self.codec,
                 "fps": self.fps,
                 "width": self.width,
@@ -169,11 +169,13 @@ class PipelineVideoWriter:
                 "frames_written": self.frames_written,
                 "started_at": self.started_at,
                 "elapsed_s": elapsed,
-                "size_bytes": size_bytes,
                 "is_open": not self._released and self._writer is not None,
                 "max_frames": self.max_frames,
                 "max_duration_s": self.max_duration_s,
             }
+        # Perform disk stat outside self._lock so writers/readers never stall on I/O.
+        snap["size_bytes"] = os.path.getsize(out_path) if os.path.exists(out_path) else 0
+        return snap
 
     def __enter__(self) -> "PipelineVideoWriter":
         return self

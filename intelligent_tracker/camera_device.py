@@ -12,7 +12,6 @@ import logging
 import os
 import sys
 import threading
-import time
 from collections.abc import Collection
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -107,10 +106,12 @@ class CameraDeviceHandler:
         Safely release a cv2.VideoCapture instance and wait for OS driver graph unbind.
         DirectShow COM on Windows requires ~0.25s to teardown before a device can be re-opened.
         """
+        should_settle = False
         acquired = cls._device_lock.acquire(timeout=2.0)
         try:
             if cap is None:
                 return
+            should_settle = sys.platform.startswith("win") and settle_delay > 0
             try:
                 if hasattr(cap, "isOpened") and cap.isOpened():
                     cap.release()
@@ -118,12 +119,11 @@ class CameraDeviceHandler:
                     cap.release()
             except Exception as e:
                 logger.debug("Exception while releasing capture: %s", e)
-            finally:
-                if sys.platform.startswith("win") and settle_delay > 0:
-                    time.sleep(settle_delay)
         finally:
             if acquired:
                 cls._device_lock.release()
+        if should_settle:
+            threading.Event().wait(settle_delay)
 
     @classmethod
     def validate_frame(cls, frame: Optional[np.ndarray], min_std: float = 0.5) -> bool:
@@ -276,8 +276,8 @@ class CameraDeviceHandler:
                 dev_info = cls.probe_device(idx)
                 if dev_info:
                     discovered.append(dev_info)
-                if sys.platform.startswith("win"):
-                    time.sleep(0.1)
+            if sys.platform.startswith("win"):
+                threading.Event().wait(0.1)
             return discovered
 
     @classmethod
@@ -300,23 +300,23 @@ class CameraDeviceHandler:
                 else []
             )
             candidates = list(dict.fromkeys([*physical_first, *range(max_devices)]))
-        with bounded_device_lock(cls._device_lock) as acquired:
-            if not acquired:
-                return None
-            for pos, idx in enumerate(candidates):
-                if idx in skip:
-                    entry = _lookup_device_info(infos, idx)
-                    if entry is not None and (not prefer_physical or not entry.get("is_virtual", False)):
-                        logger.info("Selected camera #%d (%s)", idx, entry.get("name", ""))
-                        return idx
-                    continue
+        for pos, idx in enumerate(candidates):
+            if idx in skip:
+                entry = _lookup_device_info(infos, idx)
+                if entry is not None and (not prefer_physical or not entry.get("is_virtual", False)):
+                    logger.info("Selected camera #%d (%s)", idx, entry.get("name", ""))
+                    return idx
+                continue
+            with bounded_device_lock(cls._device_lock) as acquired:
+                if not acquired:
+                    return None
                 dev_info = cls.probe_device(idx)
-                if dev_info and (not prefer_physical or not dev_info.get("is_virtual", False)):
-                    logger.info("Selected camera #%d (%s)", dev_info.get("index"), dev_info.get("name"))
-                    return dev_info.get("index")
-                if sys.platform.startswith("win") and pos + 1 < len(candidates):
-                    time.sleep(0.1)
-            return None
+            if dev_info and (not prefer_physical or not dev_info.get("is_virtual", False)):
+                logger.info("Selected camera #%d (%s)", dev_info.get("index"), dev_info.get("name"))
+                return dev_info.get("index")
+            if sys.platform.startswith("win") and pos + 1 < len(candidates):
+                threading.Event().wait(0.1)
+        return None
 
     @classmethod
     def resolve_source(

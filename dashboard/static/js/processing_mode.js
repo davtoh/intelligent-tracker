@@ -183,9 +183,10 @@
     if (camSel?.value && isValidCameraId(camSel.value)) state.focusedCameraId = camSel.value;
 
     if (!state.initialized) {
+      const onWake = () => { if (typeof document === 'undefined' || !document.hidden) syncVisibility(); };
       window.addEventListener('tab-changed', (e) => { if (e?.detail?.activeTab) syncTabChange(e.detail.activeTab); });
-      document.addEventListener('visibilitychange', () => { syncVisibility(); });
-      window.addEventListener('focus', () => { if (typeof document === 'undefined' || !document.hidden) syncVisibility(); });
+      document.addEventListener('visibilitychange', () => syncVisibility());
+      ['focus', 'online', 'pageshow'].forEach((ev) => window.addEventListener(ev, onWake));
     }
   }
 
