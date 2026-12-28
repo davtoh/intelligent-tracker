@@ -42,6 +42,15 @@ def _build_vendor_path(preset: str, channel: int, stream: str) -> str:
     if preset in ("dahua", "imou"):
         subtype = 0 if stream.lower() == "main" else 1
         return f"/cam/realmonitor?channel={channel}&subtype={subtype}"
+    if preset in ("xmeye", "hisilicon", "netip"):
+        idx = 0 if stream.lower() == "main" else 1
+        return f"/stream{idx}"
+    if preset in ("openipc", "majestic"):
+        idx = 0 if stream.lower() == "main" else 1
+        return f"/stream={idx}"
+    if preset in ("thingino", "prudynt"):
+        idx = 0 if stream.lower() == "main" else 1
+        return f"/ch{idx}"
     return "/live"
 
 
@@ -112,6 +121,27 @@ CAMERA_PRESETS: List[Dict[str, Any]] = [
         "default_port": 554,
         "template": "rtsp://{user}:{pass}@{ip}:554/cam/realmonitor?channel={channel}&subtype=0",
         "notes": "subtype=0 for main stream, subtype=1 for sub stream.",
+    },
+    {
+        "id": "xmeye",
+        "name": "XMeye / HiSilicon (NetIP)",
+        "default_port": 554,
+        "template": "rtsp://{user}:{pass}@{ip}:554/stream0",
+        "notes": "Standard authority RTSP path (/stream0 main, /stream1 sub) for unified credential redaction.",
+    },
+    {
+        "id": "openipc",
+        "name": "OpenIPC (Majestic Firmware)",
+        "default_port": 554,
+        "template": "rtsp://{user}:{pass}@{ip}:554/stream=0",
+        "notes": "Open-source IP camera firmware: /stream=0 main, /stream=1 sub.",
+    },
+    {
+        "id": "thingino",
+        "name": "Thingino (Ingenic Open Firmware)",
+        "default_port": 554,
+        "template": "rtsp://{user}:{pass}@{ip}:554/ch0",
+        "notes": "Open-source Ingenic camera firmware: /ch0 main, /ch1 sub.",
     },
     {
         "id": "generic",

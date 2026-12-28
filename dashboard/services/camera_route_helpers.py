@@ -47,7 +47,13 @@ def update_camera_from_request(pool: Any, camera_id: str, req: Any) -> bool:
     ))
 
 
-def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, include_lan_rtsp: bool) -> list[dict]:
+def discover_cameras_sync(
+    pool: Any,
+    include_usb: bool,
+    include_onvif: bool,
+    include_lan_rtsp: bool,
+    include_vendor_beacons: bool = True,
+) -> list[dict]:
     """Run hardware/network discovery with bounded USB probing so a wedged driver never hangs Scan."""
     from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
 
@@ -61,6 +67,7 @@ def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, inc
                 include_usb=True,
                 include_onvif=False,
                 include_lan_rtsp=False,
+                include_vendor_beacons=False,
                 mock_fallback=False,
                 active_indices=active_indices,
                 active_devices=active_devices,
@@ -72,6 +79,7 @@ def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, inc
         include_usb=False,
         include_onvif=include_onvif,
         include_lan_rtsp=include_lan_rtsp,
+        include_vendor_beacons=include_vendor_beacons,
         mock_fallback=not usb_cams,
         active_indices=active_indices,
         active_devices=active_devices,

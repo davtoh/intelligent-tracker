@@ -70,6 +70,9 @@
       return `rtsp://${netlocEz}/h264/ch${cleanChan}/${cleanStream}`;
     }
     if (preset === 'dahua') return `rtsp://${netloc}/cam/realmonitor?channel=${cleanChan}&subtype=${cleanStream === 'main' ? '0' : '1'}`;
+    if (preset === 'xmeye') return `rtsp://${netloc}/stream${cleanStream === 'main' ? '0' : '1'}`;
+    if (preset === 'openipc') return `rtsp://${netloc}/stream=${cleanStream === 'main' ? '0' : '1'}`;
+    if (preset === 'thingino') return `rtsp://${netloc}/ch${cleanStream === 'main' ? '0' : '1'}`;
     return `rtsp://${netloc}/live`;
   }
 

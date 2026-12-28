@@ -44,7 +44,9 @@ from intelligent_tracker.discovery import CAMERA_PRESETS
 
 logger = logging.getLogger("intelligent_tracker.dashboard.routers.cameras")
 
+from dashboard.routers.camera_discovery import router as camera_discovery_router
 router = APIRouter(tags=["Cameras & VMS"])
+router.include_router(camera_discovery_router)
 
 
 @router.get("/cameras")

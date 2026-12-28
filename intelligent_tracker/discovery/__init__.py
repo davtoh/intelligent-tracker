@@ -12,11 +12,14 @@ import logging
 from intelligent_tracker.discovery.connection import test_camera_connection
 from intelligent_tracker.discovery.network import check_port_open, get_local_subnet_ips
 from intelligent_tracker.discovery.onvif import (
+    WS_DISCOVERY_ACTION,
     WS_DISCOVERY_MULTICAST_GROUP,
     WS_DISCOVERY_PORT,
     WS_DISCOVERY_PROBE_XML,
+    build_ws_discovery_probe_xml,
     probe_onvif_devices,
 )
+from intelligent_tracker.discovery.onvif_soap import probe_onvif_device_details
 from intelligent_tracker.discovery.presets import (
     CAMERA_PRESETS,
     build_preset_rtsp_url,
@@ -25,6 +28,7 @@ from intelligent_tracker.discovery.rtsp import discover_rtsp_devices
 from intelligent_tracker.discovery.scanner import discover_all_cameras
 from intelligent_tracker.discovery.types import DiscoveredCamera
 from intelligent_tracker.discovery.usb import find_physical_cameras
+from intelligent_tracker.discovery.vendor_beacons import probe_vendor_beacons
 
 logger = logging.getLogger("intelligent_tracker.discovery")
 
@@ -32,6 +36,10 @@ __all__ = [
     "DiscoveredCamera",
     "find_physical_cameras",
     "probe_onvif_devices",
+    "probe_onvif_device_details",
+    "probe_vendor_beacons",
+    "build_ws_discovery_probe_xml",
+    "WS_DISCOVERY_ACTION",
     "WS_DISCOVERY_PROBE_XML",
     "WS_DISCOVERY_MULTICAST_GROUP",
     "WS_DISCOVERY_PORT",

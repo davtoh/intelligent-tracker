@@ -1,5 +1,18 @@
 # Changelog
 
+## [2026-12-28] refactor: Add discovery already-added badges, opt-in video customization promotion, and stdlib ONVIF/vendor LAN discovery
+- **Type**: refactor
+- **Files** (15):
+  - `dashboard/routers/cameras.py`
+  - `dashboard/services/camera_route_helpers.py`
+  - `dashboard/static/js/camera_discovery.js`
+  - `dashboard/static/js/camera_form_helpers.js`
+  - `dashboard/static/partials/modals/camera_modals.html`
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+  - `intelligent_tracker/discovery/__init__.py`
+  - `intelligent_tracker/discovery/onvif.py`
+  - ... (+7 more)
+
 ## [2026-12-28] feat: Session 9 Step 1: Zero-leak credentials, suspend/wake RTSP recovery, cross-tab sync & lock hardening
 - **Type**: feat
 - **Summary**: Completed URI redaction SSOT and local secret store, masked URI UI with password eye toggle and cross-tab camera dropdown sync, monotonic subscriber leases, _eof reset on start, FFmpeg RTSP timeouts with decode-stall/sleep-jump recycle (capture_stall.py), RtspRecoveryWatcher with exponential backoff, wake resync in processing_mode.js, lock-free DVR/writer/BEV/device snapshots, AUD-31 static hygiene fixes, and seam probe/tests (OBS-174/175/176/178, AUD-29, AUD-31).
@@ -124,20 +137,6 @@
   - `dashboard/static/js/dvr_library_bridge.js`
   - `dashboard/static/js/dvr_mse_player.js`
   - ... (+15 more)
-
-## [2026-12-04] feat: Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording (OBS-125, OBS-126)
-- **Type**: feat
-- **Summary**: Implemented bounded BEV minimap trails and Trails overlay toggles across #live and #videos, and decoupled burned-in MP4 overlays (annotated) from interactive canvas-layer metadata capture (record_layers) on live_capture runs.
-- **Files** (17):
-  - `dashboard/schemas_recording.py`
-  - `dashboard/schemas.py`
-  - `dashboard/services/live_recording_metadata.py`
-  - `dashboard/services/stream_recording.py`
-  - `dashboard/services/stream_worker.py`
-  - `dashboard/services/stream_telemetry.py`
-  - `dashboard/stream_manager.py`
-  - `dashboard/routers/camera_recording.py`
-  - ... (+9 more)
 
 ## [2026-12-04] feat: Step 2: Real-time wall-clock timestamps ground truth (OBS-127)
 - **Type**: feat
