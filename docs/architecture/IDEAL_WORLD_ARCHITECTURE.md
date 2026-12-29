@@ -41,17 +41,17 @@
 
 ## 2. Verified Current Baseline vs. Target State
 
-*Baseline captured via `diagnose.py arch-map` (490 source files, 92,495 lines, 175 FastAPI routes):*
+*Baseline captured via `diagnose.py arch-map` (548 source files, 106,565 lines, 183 FastAPI routes; refreshed post-Session 9 follow-ups M1–M16):*
 
 ### Current Structural Friction
 1. **Legacy CLI Forms Boundary (`--gui forms`)**:
    - `intelligent_tracker/cli/pipeline_builder.py` and `dashboard/services/pipeline_factory.py` both delegate to unified `PipelineEngine`, while `intelligent_tracker/cli/runner.py` and `intelligent_tracker/interactive.py` retain legacy `--gui forms` (`high_objects.World`) for backward compatibility.
 2. **Legacy `Space` / `Object` Modules & Unwired `WorldPolicy`**:
    - `intelligent_tracker/core/spaces.py` (`Space`, `MetaSpace`) and `intelligent_tracker/high_objects.py` (`World`, `Scene`, `Area`, `Line`) remain as legacy compatibility modules alongside runtime `WorldGraph`.
-   - `WorldPolicy` (`intelligent_tracker/world/nodes.py`) and `EventBus.set_write_through_handler` (`events/bus.py`) remain unwired in production until `ADR-23` Step 2.
+   - `WorldPolicy` (`intelligent_tracker/world/nodes.py:187-202`) remains unwired in production; `EventBus.set_write_through_handler` (`events/bus.py`) is wired via `EventFTSIndex` and `video_analytics_service.py`.
 3. **Active Modularity Overruns**:
    - **Hard Ceiling (>= 500L)**: `intelligent_tracker/high_objects.py` (`523L`).
-   - **Warning (350–499L) & Heavy Classes (> 12 methods)**: `dashboard/static/js/video_library.js` (`471L`), `intelligent_tracker/interactive.py` (`451L`), `scripts/cdp_inspect.py` (`436L`), `intelligent_tracker/rsac.py` (`402L`, `RSACManager` `14` methods), `intelligent_tracker/memory/_event_formatters.py` (`351L`), `dashboard/routers/video_jobs.py` (`350L`), `high_objects.py` (`Scene` `25` methods), `core/tails.py` (`TailItem` `20` methods), `core/groups.py` (`Group` `19` methods), `forms.py` (`EventFigure` `19` methods), `core/group_mutations.py` (`GroupMutationMixin` `15` methods), `repositories/spatial_repo.py` (`SpatialMixin` `12` methods), `world/entity_bridge.py` (`WorldEntityBridge` `11` methods). *(Near-cap watchlist: `cameras.py` `348L`, `studio.js` `349L`, `scrubber_library_bridge.js` `349L`, `app.js` `339L`, `video_scrubber.js` `339L`, `live_player.js` `339L`.)*
+   - **Warning (350–499L) & Heavy Classes (> 12 methods)**: `dashboard/static/js/video_library.js` (`471L`), `intelligent_tracker/interactive.py` (`451L`), `scripts/cdp_inspect.py` (`436L`), `intelligent_tracker/rsac.py` (`402L`, `RSACManager` `14` methods), `high_objects.py` (`Scene` `25` methods), `core/tails.py` (`TailItem` `20` methods), `core/groups.py` (`Group` `19` methods), `forms.py` (`EventFigure` `19` methods), `core/group_mutations.py` (`GroupMutationMixin` `15` methods), `world/entity_bridge.py` (`WorldEntityBridge` `11` methods). *(Trimmed below WARN: `memory/_event_formatters.py` `268L`, `dashboard/routers/video_jobs.py` `293L`. Near-cap watchlist: `cameras.py` `327L`, `studio.js` `348L`, `scrubber_library_bridge.js` `347L`, `app.js` `339L`, `video_scrubber.js` `339L`, `live_player.js` `340L`.)*
 4. **Coupling, Concurrency & Packaging Gaps**:
    - `dashboard/dependencies.py` relies on mutable module globals and `sys.modules.get("dashboard.app")` inspection for test overrides.
    - Multiple threads and routers open independent `TrackerDB` connections, risking SQLite write-lock contention under multi-camera load.

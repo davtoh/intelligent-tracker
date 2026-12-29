@@ -164,10 +164,10 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: Docs & Rule Parity
 
-- [ ] Sync stale line counts, branch/HEAD metadata, `arch-map` file/route counts, and resolved `videos.py:115` mypy note (`RA-S9-SWEEP-LOW`):
-  - `AGENTS.md`: refresh near-limit line counts (`cameras.py`, `video/dvr_ring.py`, `camera_diagnostics.py`, `capture_worker.py`, `memory/_event_formatters.py`).
-  - `docs/architecture/CURRENT_ARCHITECTURE.md`: update branch/HEAD metadata, `arch-map` file/route totals, `WorldPolicy` line range, §3 table, and remove resolved `videos.py:115` mypy error.
-  - `docs/architecture/IDEAL_WORLD_ARCHITECTURE.md`: refresh historical baseline notes where contradicted by current module sizes.
-  - `CHANGELOG.md`: fix Step 2 file count summary to match committed diff.
+- [x] Sync stale line counts, branch/HEAD metadata, `arch-map` file/route counts, and resolved `videos.py:115` mypy note (`RA-S9-SWEEP-LOW`):
+  - [x] `AGENTS.md`: refresh near-limit line counts (`cameras.py`, `video/dvr_ring.py`, `camera_diagnostics.py`, `capture_worker.py`, `memory/_event_formatters.py`).
+  - [x] `docs/architecture/CURRENT_ARCHITECTURE.md`: update branch/HEAD metadata, `arch-map` file/route totals, `WorldPolicy` line range, §3 table, and remove resolved `videos.py:115` mypy error.
+  - [x] `docs/architecture/IDEAL_WORLD_ARCHITECTURE.md`: refresh historical baseline notes where contradicted by current module sizes.
+  - [x] `CHANGELOG.md`: fix Step 2 file count summary to match committed diff.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`

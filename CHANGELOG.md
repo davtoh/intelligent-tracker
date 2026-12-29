@@ -2,7 +2,7 @@
 
 ## [2026-12-28] refactor: Add discovery already-added badges, opt-in video customization promotion, and stdlib ONVIF/vendor LAN discovery
 - **Type**: refactor
-- **Files** (15):
+- **Files** (17 in `7300fbf`; 28 across Step 2 `79157ec..7300fbf`, excl. `CHANGELOG.md`):
   - `dashboard/routers/cameras.py`
   - `dashboard/services/camera_route_helpers.py`
   - `dashboard/static/js/camera_discovery.js`
@@ -11,7 +11,7 @@
   - `docs/architecture/CURRENT_ARCHITECTURE.md`
   - `intelligent_tracker/discovery/__init__.py`
   - `intelligent_tracker/discovery/onvif.py`
-  - ... (+7 more)
+  - ... (+9 more)
 
 ## [2026-12-28] feat: Session 9 Step 1: Zero-leak credentials, suspend/wake RTSP recovery, cross-tab sync & lock hardening
 - **Type**: feat
