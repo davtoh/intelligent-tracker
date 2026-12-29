@@ -209,7 +209,7 @@
             <div class="dev-sub">
               ${primaryBadge}${alreadyBadge}${extraTags}<span>#${escapeHtml(String(dev.source))}</span>
               ${dev.resolution ? `<span>${escapeHtml(dev.resolution)}</span>` : ''}
-              ${dev.fps ? `<span>${dev.fps} FPS</span>` : ''}
+              ${dev.fps ? `<span>${escapeHtml(String(dev.fps))} FPS</span>` : ''}
             </div>
             ${bridgeNote}
           </div>

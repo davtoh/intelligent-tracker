@@ -148,7 +148,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **dashboard/static/css/modals.css**: Add `flex-wrap: wrap` to `.dev-sub` (`L249-256`), `min-width: 0` to `.dev-info`, and `escapeHtml` around `dev.fps` in `dashboard/static/js/camera_discovery.js` (`L184-188`) (`RA-S9-DISCOVERY-CSS`); add UI contract test in `tests/test_step2_session9_discovery_matching.py`.
+- [x] **dashboard/static/css/modals.css**: Add `flex-wrap: wrap` to `.dev-sub` (`L249-256`), `min-width: 0` to `.dev-info`, and `escapeHtml` around `dev.fps` in `dashboard/static/js/camera_discovery.js` (`L184-188`) (`RA-S9-DISCOVERY-CSS`); add UI contract test in `tests/test_step2_session9_discovery_matching.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

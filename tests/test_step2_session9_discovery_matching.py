@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -199,6 +200,43 @@ vm.runInContext({json.dumps(js_src)}, sandbox);
         self.assertIn(".badge-already-added", css)
         self.assertIn(".badge-p2p", css)
         self.assertNotIn("!important", css)
+
+    def test_modals_css_wraps_dev_sub_and_constrains_dev_info(self) -> None:
+        css = (CSS_DIR / "modals.css").read_text(encoding="utf-8")
+        dev_info = re.search(r"\.dev-info\s*\{([^}]*)\}", css)
+        dev_sub = re.search(r"\.dev-sub\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(dev_info)
+        self.assertIsNotNone(dev_sub)
+        assert dev_info is not None and dev_sub is not None
+        self.assertRegex(dev_info.group(1), r"min-width\s*:\s*0\b")
+        self.assertRegex(dev_sub.group(1), r"flex-wrap\s*:\s*wrap\b")
+        self.assertNotIn("!important", css)
+
+    def test_renders_escaped_dev_fps_in_discovery_cards(self) -> None:
+        js_src = (JS_DIR / "camera_discovery.js").read_text(encoding="utf-8")
+        script = f"""
+const vm = require('vm');
+const listEl = {{ innerHTML: '', querySelectorAll: () => [] }};
+const devices = [
+  {{ id: 'd1', name: 'Cam 1', source: 'rtsp://192.168.1.50/live', type: 'onvif', fps: '30<img src=x onerror=alert(1)>' }},
+  {{ id: 'd2', name: 'Cam 2', source: 0, type: 'usb', fps: 25 }},
+];
+const sandbox = {{
+  window: {{}}, console,
+  document: {{ getElementById: (id) => (id === 'discovered-devices-list' ? listEl : (id === 'btn-scan-devices' ? {{}} : null)) }},
+  fetch: async () => ({{ json: async () => devices }}),
+}};
+vm.createContext(sandbox);
+vm.runInContext({json.dumps(js_src)}, sandbox);
+(async () => {{
+  await sandbox.window.CameraDiscovery.scanDevices();
+  console.log(JSON.stringify({{ html: listEl.innerHTML }}));
+}})();
+"""
+        html = _run_node(script)["html"]
+        self.assertNotIn("<img src=x", html)
+        self.assertIn("30&lt;img src=x onerror=alert(1)&gt; FPS", html)
+        self.assertIn("25 FPS", html)
 
 
 if __name__ == "__main__":

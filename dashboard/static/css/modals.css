@@ -239,6 +239,10 @@
   font-size: 0.8rem;
 }
 
+.dev-info {
+  min-width: 0;
+}
+
 .dev-title {
   font-weight: 600;
 }
@@ -247,6 +251,7 @@
   font-size: 0.72rem;
   color: var(--text-subtle);
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   margin-top: 2px;
