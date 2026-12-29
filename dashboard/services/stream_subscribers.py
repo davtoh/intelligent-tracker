@@ -44,21 +44,9 @@ class StreamSubscriberRegistry:
         self._expired_modes: Dict[str, Any] = {}
         self._ws_subscribers: List[Any] = []
         self._lock = threading.Lock()
-        self._is_hibernating: bool = False
+        self.is_hibernating: bool = False
         self.resume_callback = resume_callback
         self.lease_ttl = lease_ttl
-
-    @property
-    def is_hibernating(self) -> bool:
-        """Return whether the stream is currently hibernating (thread-safe)."""
-        with self._lock:
-            return self._is_hibernating
-
-    @is_hibernating.setter
-    def is_hibernating(self, val: bool) -> None:
-        """Update hibernation flag under the registry leaf lock."""
-        with self._lock:
-            self._is_hibernating = bool(val)
 
     def add_subscriber(
         self, sub_id: Optional[str] = None, annotated: bool = True, *, thumbnail_only: bool = False,

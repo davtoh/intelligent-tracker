@@ -82,9 +82,13 @@ def _get_local_ipv4_interfaces() -> list[str]:
 def _create_multicast_socket(timeout: float) -> socket.socket:
     """Create and configure a UDP multicast socket for WS-Discovery."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
-    sock.settimeout(timeout)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        sock.settimeout(timeout)
+    except Exception:
+        sock.close()
+        raise
     return sock
 
 

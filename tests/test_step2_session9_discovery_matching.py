@@ -131,12 +131,27 @@ class TestAnnotateDiscoveredCameras(unittest.TestCase):
         devices: list[dict[str, Any]] = [
             {"id": "syn", "name": "Synthetic", "source": "synthetic", "type": "synthetic"},
             {"id": "bool_dev", "name": "Bool", "source": True, "type": "usb"},
+            {"id": "docker_notice", "name": "Docker Notice", "source": "synthetic", "type": "synthetic"},
         ]
         res = annotate_discovered_cameras(devices, pool)
         self.assertEqual((res[0]["already_added"], res[0]["matched_camera_id"]), (True, "cam_syn"))
         self.assertFalse(res[1]["already_added"])
+        self.assertEqual((res[2]["already_added"], res[2]["matched_camera_id"]), (False, None))
         unmatched = annotate_discovered_cameras(devices[:1], None)
         self.assertEqual((unmatched[0]["already_added"], unmatched[0]["matched_camera_id"], unmatched[0]["matched_camera_name"]), (False, None, None))
+
+    def test_rejects_shifted_usb_index_when_device_name_conflicts(self) -> None:
+        pool = _make_pool_stub({
+            "cam_logi": {"name": "Logi Desk", "source": 0, "type": "usb", "device_name": "Logitech C920"},
+        })
+        devices = [
+            {"id": "usb_0", "name": "Built-in", "source": 0, "type": "usb", "details": {"device_name": "Integrated Webcam"}},
+            {"id": "usb_1", "name": "Logitech", "source": 1, "type": "usb", "details": {"device_name": "Logitech C920"}},
+            {"id": "usb_0_anon", "name": "USB 0", "source": 0, "type": "usb"},
+        ]
+        res = annotate_discovered_cameras(devices, pool)
+        self.assertEqual([r["matched_camera_id"] for r in res], [None, "cam_logi", "cam_logi"])
+        self.assertEqual([r["already_added"] for r in res], [False, True, True])
 
     def test_api_discover_route_annotates_already_added_metadata(self) -> None:
         tmpdir = tempfile.TemporaryDirectory()

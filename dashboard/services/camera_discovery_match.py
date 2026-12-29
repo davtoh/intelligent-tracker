@@ -50,6 +50,10 @@ def _normalized_device_name(entry: dict[str, Any]) -> str | None:
     return raw.strip().lower() or None if isinstance(raw, str) else None
 
 
+def _is_docker_notice(entry: dict[str, Any]) -> bool:
+    return str(entry.get("id") or "").strip().lower() == "docker_notice"
+
+
 def _is_synthetic(entry: dict[str, Any]) -> bool:
     return (
         str(entry.get("source") or "").strip().lower() == "synthetic"
@@ -76,14 +80,20 @@ def _snapshot_pool_state(pool: Any) -> tuple[dict[str, dict[str, Any]], dict[str
 
 def _build_pool_index(
     configs: dict[str, dict[str, Any]], streams: dict[str, Any],
-) -> tuple[dict[tuple[str, int], _CameraMatch], dict[int, _CameraMatch], dict[str, _CameraMatch], _CameraMatch | None]:
+) -> tuple[
+    dict[tuple[str, int], _CameraMatch],
+    dict[int, tuple[_CameraMatch, str | None]],
+    dict[str, _CameraMatch],
+    _CameraMatch | None,
+]:
     """Index configured cameras by endpoint, USB index, device_name, and synthetic fallback."""
     by_ep: dict[tuple[str, int], _CameraMatch] = {}
-    by_usb: dict[int, _CameraMatch] = {}
+    by_usb: dict[int, tuple[_CameraMatch, str | None]] = {}
     by_dev: dict[str, _CameraMatch] = {}
     synthetic: _CameraMatch | None = None
     for cam_id, cfg in configs.items():
         match: _CameraMatch = (str(cam_id), str(cfg.get("name") or cam_id))
+        dev_name = _normalized_device_name(cfg)
         mgr = streams.get(cam_id)
         vs = getattr(mgr, "video_source", None) if mgr is not None else None
         for src in (
@@ -97,8 +107,7 @@ def _build_pool_index(
                 by_ep.setdefault(ep, match)
             usb_idx = _parse_usb_index(src)
             if usb_idx is not None:
-                by_usb.setdefault(usb_idx, match)
-        dev_name = _normalized_device_name(cfg)
+                by_usb.setdefault(usb_idx, (match, dev_name))
         if dev_name is not None:
             by_dev.setdefault(dev_name, match)
         if synthetic is None and _is_synthetic(cfg):
@@ -127,14 +136,20 @@ def annotate_discovered_cameras(devices: list[dict[str, Any]], pool: Any) -> lis
         ep = _device_endpoint(dev)
         if ep is not None:
             match = by_ep.get(ep)
+        elif _is_docker_notice(dev):
+            match = None
         elif _is_synthetic(dev):
             match = synthetic
         else:
             usb_idx = _parse_usb_index(dev.get("source"))
-            match = by_usb.get(usb_idx) if usb_idx is not None else None
-            if match is None:
-                dev_name = _normalized_device_name(dev)
-                match = by_dev.get(dev_name) if dev_name is not None else None
+            dev_name = _normalized_device_name(dev)
+            usb_hit = by_usb.get(usb_idx) if usb_idx is not None else None
+            if usb_hit is not None:
+                cand_match, cand_dev = usb_hit
+                if not (dev_name and cand_dev and dev_name != cand_dev):
+                    match = cand_match
+            if match is None and dev_name is not None:
+                match = by_dev.get(dev_name)
         annotated.append({
             **dev,
             "already_added": match is not None,

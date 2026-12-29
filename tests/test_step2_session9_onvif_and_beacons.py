@@ -25,6 +25,7 @@ from intelligent_tracker.discovery import (
 )
 from intelligent_tracker.discovery.onvif import (
     _collect_onvif_responses,
+    _create_multicast_socket,
     _parse_onvif_packet,
     _send_multinic_probes,
 )
@@ -102,6 +103,14 @@ class TestOnvifWsDiscovery(unittest.TestCase):
         id1 = next(e.text for e in r1.iter() if e.tag.endswith("MessageID"))
         id2 = next(e.text for e in r2.iter() if e.tag.endswith("MessageID"))
         self.assertNotEqual(id1, id2)
+
+    def test_create_multicast_socket_closes_on_setsockopt_error(self) -> None:
+        sock = MagicMock()
+        sock.setsockopt.side_effect = OSError("setsockopt denied")
+        with patch("intelligent_tracker.discovery.onvif.socket.socket", return_value=sock):
+            with self.assertRaises(OSError):
+                _create_multicast_socket(1.0)
+        sock.close.assert_called_once()
 
     def test_multinic_probes_fallback_on_oserror(self) -> None:
         sock = MagicMock()

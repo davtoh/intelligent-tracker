@@ -39,18 +39,25 @@ def _test_synthetic_source(source: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
+_DEFAULT_PROBE_PORTS = {"rtsp": 554, "rtsps": 322, "http": 80, "https": 443}
+
+
 def _check_network_reachability(source: Any, timeout: float) -> Optional[Dict[str, Any]]:
-    """Fast reachability check for RTSP/HTTP streams to prevent FFmpeg 30s block."""
-    if isinstance(source, str) and (source.startswith("rtsp://") or source.startswith("http://")):
+    """Fast reachability check for RTSP/HTTP streams (IPv4/IPv6) to prevent FFmpeg 30s block."""
+    if not isinstance(source, str):
+        return None
+    lower_src = source.strip().lower()
+    if lower_src.startswith(("rtsp://", "rtsps://", "http://", "https://")):
         try:
-            parsed = urllib.parse.urlparse(source)
+            parsed = urllib.parse.urlparse(source.strip())
             host = parsed.hostname
-            port = parsed.port or (554 if source.startswith("rtsp://") else 80)
+            port = parsed.port or _DEFAULT_PROBE_PORTS.get(parsed.scheme.lower(), 80)
             if host and not check_port_open(host, port, timeout=min(timeout, 0.4)):
+                display_host = f"[{host}]" if ":" in host else host
                 return {
                     "success": False,
                     "source": redact_source_uri(source),
-                    "error": f"Network camera {host}:{port} is unreachable (port closed or host offline)",
+                    "error": f"Network camera {display_host}:{port} is unreachable (port closed or host offline)",
                 }
         except Exception:
             pass

@@ -297,6 +297,25 @@ class TestSuspendRecoveryAndLocks(unittest.TestCase):
             CameraDeviceHandler.safe_release(cap, settle_delay=0.05)
         self.assertEqual(unlocked_during_wait, [True])
 
+    def test_probe_discover_and_find_release_device_lock_before_settle(self) -> None:
+        cap = MagicMock()
+        cap.isOpened.return_value = True
+        cap.get.side_effect = lambda prop: 640 if prop == 3 else (480 if prop == 4 else 30.0)
+        unlocked: list[bool] = []
+        orig_release = CameraDeviceHandler.safe_release
+
+        def _spy_release(c: object, settle_delay: float = 0.25) -> None:
+            unlocked.append(_can_acquire_from_other_thread(CameraDeviceHandler._device_lock))
+            orig_release(c, settle_delay=0.0)
+
+        with patch.object(CameraDeviceHandler, "open_camera", return_value=(cap, "DSHOW")), \
+                patch.object(CameraDeviceHandler, "get_device_infos", return_value=[{"index": 0, "name": "Cam0", "is_virtual": False}]), \
+                patch.object(CameraDeviceHandler, "safe_release", side_effect=_spy_release):
+            self.assertIsNotNone(CameraDeviceHandler.probe_device(0))
+            self.assertEqual(len(CameraDeviceHandler.discover_usb_cameras(max_devices=1)), 1)
+            self.assertEqual(CameraDeviceHandler.find_first_working_camera(max_devices=1), 0)
+        self.assertEqual(unlocked, [True, True, True])
+
     def test_admin_wipe_compacts_in_narrow_lock_scopes(self) -> None:
         with tempfile.TemporaryDirectory(prefix="it_m3_wipe_") as tmp:
             db_path = Path(tmp) / "data" / "tracker.db"

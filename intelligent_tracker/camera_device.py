@@ -215,14 +215,16 @@ class CameraDeviceHandler:
 
     @classmethod
     def probe_device(cls, index: int) -> Optional[Dict[str, Any]]:
-        """Probe a single camera index safely without driver locking."""
-        with bounded_device_lock(cls._device_lock) as acquired:
-            if not acquired:
-                return None
-            cap, backend_name = cls.open_camera(index, test_read=True)
-            if not cap or not cap.isOpened():
-                return None
-            try:
+        """Probe a single camera index safely without driver locking across settle waits."""
+        cap = None
+        result: Optional[Dict[str, Any]] = None
+        try:
+            with bounded_device_lock(cls._device_lock) as acquired:
+                if not acquired:
+                    return None
+                cap, backend_name = cls.open_camera(index, test_read=True)
+                if not cap or not cap.isOpened():
+                    return None
                 w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 640), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 480)
                 fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
                 fps = 30.0 if (fps <= 0.0 or np.isnan(fps)) else fps
@@ -230,13 +232,15 @@ class CameraDeviceHandler:
                 friendly_name = str(entry["name"]) if entry and entry.get("name") else cls.get_friendly_name(index)
                 device_path = str(entry.get("device_path", "")) if entry else ""
                 is_virt = bool(entry["is_virtual"]) if (entry and "is_virtual" in entry) else cls.is_virtual_device(friendly_name, device_path)
-                return {
+                result = {
                     "index": index, "name": friendly_name, "device_name": friendly_name, "device_path": device_path,
                     "resolution": f"{w}x{h}", "width": w, "height": h, "fps": round(fps, 1),
                     "backend": backend_name, "valid": True, "is_virtual": is_virt,
                 }
-            finally:
+        finally:
+            if cap is not None:
                 cls.safe_release(cap, settle_delay=0.25)
+        return result
 
     @classmethod
     def discover_usb_cameras(
@@ -251,34 +255,31 @@ class CameraDeviceHandler:
             skip.update(active_devices.keys())
         backend_default = _default_backend_name()
         infos = cls.get_device_infos()
-        with bounded_device_lock(cls._device_lock) as acquired:
-            discovered = []
-            for idx in range(max_devices):
-                if idx in skip:
-                    meta = dict((active_devices or {}).get(idx) or {})
-                    entry = _lookup_device_info(infos, idx)
-                    name = meta.get("device_name") or meta.get("name") or cls.get_friendly_name(idx)
-                    dev_path = meta.get("device_path") or (entry.get("device_path", "") if entry else "")
-                    is_virt = meta["is_virtual"] if "is_virtual" in meta else (
-                        bool(entry["is_virtual"]) if (entry and "is_virtual" in entry) else cls.is_virtual_device(name, dev_path)
-                    )
-                    discovered.append({
-                        "index": idx, "name": name, "device_name": meta.get("device_name") or name,
-                        "device_path": dev_path,
-                        "resolution": meta.get("resolution", "640x480"), "width": meta.get("width", 640),
-                        "height": meta.get("height", 480), "fps": meta.get("fps", 30.0),
-                        "backend": meta.get("backend", backend_default),
-                        "valid": True, "in_use": True, "is_virtual": is_virt,
-                    })
-                    continue
-                if not acquired:
-                    continue
-                dev_info = cls.probe_device(idx)
-                if dev_info:
-                    discovered.append(dev_info)
-            if sys.platform.startswith("win"):
-                threading.Event().wait(0.1)
-            return discovered
+        discovered = []
+        for idx in range(max_devices):
+            if idx in skip:
+                meta = dict((active_devices or {}).get(idx) or {})
+                entry = _lookup_device_info(infos, idx)
+                name = meta.get("device_name") or meta.get("name") or cls.get_friendly_name(idx)
+                dev_path = meta.get("device_path") or (entry.get("device_path", "") if entry else "")
+                is_virt = meta["is_virtual"] if "is_virtual" in meta else (
+                    bool(entry["is_virtual"]) if (entry and "is_virtual" in entry) else cls.is_virtual_device(name, dev_path)
+                )
+                discovered.append({
+                    "index": idx, "name": name, "device_name": meta.get("device_name") or name,
+                    "device_path": dev_path,
+                    "resolution": meta.get("resolution", "640x480"), "width": meta.get("width", 640),
+                    "height": meta.get("height", 480), "fps": meta.get("fps", 30.0),
+                    "backend": meta.get("backend", backend_default),
+                    "valid": True, "in_use": True, "is_virtual": is_virt,
+                })
+                continue
+            dev_info = cls.probe_device(idx)
+            if dev_info:
+                discovered.append(dev_info)
+        if sys.platform.startswith("win"):
+            threading.Event().wait(0.1)
+        return discovered
 
     @classmethod
     def find_first_working_camera(
@@ -310,7 +311,7 @@ class CameraDeviceHandler:
             with bounded_device_lock(cls._device_lock) as acquired:
                 if not acquired:
                     return None
-                dev_info = cls.probe_device(idx)
+            dev_info = cls.probe_device(idx)
             if dev_info and (not prefer_physical or not dev_info.get("is_virtual", False)):
                 logger.info("Selected camera #%d (%s)", dev_info.get("index"), dev_info.get("name"))
                 return dev_info.get("index")

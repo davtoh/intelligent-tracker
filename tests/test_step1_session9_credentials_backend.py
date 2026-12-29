@@ -308,6 +308,11 @@ class TestCredentialsApiAndLogSanitization(unittest.TestCase):
         with patch("intelligent_tracker.camera_device.CameraDeviceHandler.open_camera", side_effect=RuntimeError(f"boom {RAW_RTSP}")), \
              patch("intelligent_tracker.discovery.connection.check_port_open", return_value=True):
             self.assertNotIn(SECRET, json.dumps(test_camera_connection(RAW_RTSP)))
+        with patch("intelligent_tracker.discovery.connection.check_port_open", return_value=False) as port_mock:
+            ipv6_res = test_camera_connection("RTSP://u:pw@[::1]/live")
+            port_mock.assert_called_once_with("::1", 554, timeout=0.4)
+            self.assertIn("[::1]:554", ipv6_res["error"])
+            self.assertNotIn("pw", json.dumps(ipv6_res))
         vs = VideoSource(source=RAW_RTSP, auto_reconnect=False)
         self.assertEqual(vs.get_metrics()["source"], MASKED_RTSP)
         self.assertEqual(CameraNode(camera_id="c", source=RAW_RTSP).to_dict()["source"], MASKED_RTSP)
