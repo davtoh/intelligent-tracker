@@ -312,6 +312,32 @@ class TestCredentialsApiAndLogSanitization(unittest.TestCase):
         self.assertNotIn(SECRET, json.dumps(cap_boot))
         CameraHealthManager()._reports.pop("cam_b", None)
 
+    def test_capture_worker_classifies_schemes_and_redacts_logs(self) -> None:
+        schemes = ("rtsp", "RTSP", "rtsps", "http", "https", "rtmp", "rtmps", "ws", "wss")
+        for scheme in schemes:
+            uri = f"{scheme}://admin:{SECRET}@192.0.2.10/live"
+            vs = VideoSource(source=uri, auto_reconnect=True, reconnect_delay=0.0, max_reconnect_attempts=1)
+            self.assertTrue(vs.is_rtsp, f"Expected is_rtsp=True for {scheme}")
+            with patch.object(vs, "_open_backend_capture", side_effect=RuntimeError(f"open failed {uri}")), \
+                 self.assertLogs("intelligent_tracker.video.capture_worker", level="WARNING") as cm:
+                self.assertFalse(vs._open_capture())
+            self.assertNotIn(SECRET, "\n".join(cm.output))
+            self.assertIn(MASKED_PASSWORD, "\n".join(cm.output))
+
+        vs_file = VideoSource(source=f"rtmp://admin:{SECRET}@192.0.2.10/missing.mp4", auto_reconnect=False)
+        vs_file.is_rtsp, vs_file.is_file = False, True
+        with self.assertLogs("intelligent_tracker.video.capture_worker", level="WARNING") as cm:
+            self.assertIsNone(vs_file._open_backend_capture())
+        self.assertNotIn(SECRET, "\n".join(cm.output))
+
+        vs_rec = VideoSource(source=RAW_RTSP, auto_reconnect=True, reconnect_delay=0.0, max_reconnect_attempts=2)
+        with patch.object(vs_rec, "_open_capture", return_value=True), \
+             self.assertLogs("intelligent_tracker.video.capture_worker", level="INFO") as cm:
+            self.assertEqual(vs_rec._handle_reconnection(0), (True, 0))
+        joined = "\n".join(cm.output)
+        self.assertNotIn(SECRET, joined)
+        self.assertIn(MASKED_RTSP, joined)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,7 @@ from intelligent_tracker.video.capture_helpers import (
 from intelligent_tracker.video.frame_timing import advance_frame_deadline, read_media_time_s
 from intelligent_tracker.video.seek_helper import apply_pending_seek, compute_video_duration_s
 from intelligent_tracker.video.synthetic import SyntheticFrameGenerator
+from intelligent_tracker.video.uri_redaction import is_network_uri, redact_source_uri, redact_text_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ class CaptureWorkerMixin:
         elif s.isdigit():
             self.is_webcam = True
             self.source = int(s)
-        elif s.startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        elif is_network_uri(s):
             self.is_rtsp = True
         elif os.path.exists(s):
             self.is_file = True
@@ -124,7 +125,7 @@ class CaptureWorkerMixin:
                 self.source = int(self.source)
                 self.is_webcam = True
             except (ValueError, TypeError):
-                self.is_rtsp = s.startswith("rtsp")
+                self.is_rtsp = is_network_uri(s)
 
     def _open_backend_capture(self) -> Any:
         """Instantiate cv2.VideoCapture handle for configured backend."""
@@ -149,7 +150,7 @@ class CaptureWorkerMixin:
             return cap
         if self.is_file:
             if not os.path.exists(str(self.source)):
-                logger.warning("Video file not found for capture: %s", self.source)
+                logger.warning("Video file not found for capture: %s", redact_source_uri(self.source))
                 return None
             return cv2.VideoCapture(self.source)
         return cv2.VideoCapture(self.source)
@@ -188,7 +189,7 @@ class CaptureWorkerMixin:
             self._is_connected, self._needs_warmup = True, True
             return True
         except Exception as e:
-            logger.warning("Error opening video capture '%s': %s", self.source, e)
+            logger.warning("Error opening video capture '%s': %s", redact_source_uri(self.source), redact_text_credentials(e))
             self._is_connected = False
             return False
 
@@ -204,11 +205,11 @@ class CaptureWorkerMixin:
         delay = compute_reconnect_backoff(
             reconnect_attempts, base_delay=self.reconnect_delay, max_backoff=getattr(self, "max_reconnect_backoff", 30.0),
         )
-        logger.info("VideoSource '%s': Attempting reconnect #%d in %.1fs...", self.source, reconnect_attempts, delay)
+        logger.info("VideoSource '%s': Attempting reconnect #%d in %.1fs...", redact_source_uri(self.source), reconnect_attempts, delay)
         if self._stop_event.wait(timeout=delay):
             return False, reconnect_attempts
         if self._open_capture():
-            logger.info("VideoSource '%s': Successfully reconnected.", self.source)
+            logger.info("VideoSource '%s': Successfully reconnected.", redact_source_uri(self.source))
             return True, 0
         return True, reconnect_attempts
 

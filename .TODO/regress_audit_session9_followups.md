@@ -44,7 +44,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P0 — High-Severity CI Blocker, Secret Leaks, RTSP Recovery Loop & ONVIF/Beacon Safety
 
-- [ ] **intelligent_tracker/video/capture_worker.py**: Redact `self.source` via `redact_source_uri()` / `redact_text_credentials()` in capture open, reconnect, and file-not-found logs (`L150`, `L190`, and reconnect log calls) and use case-insensitive `is_network_uri(s)` classification covering `rtsp://`, `rtsps://`, `http://`, `https://`, `rtmp://`, `rtmps://`, `ws://`, and `wss://` (`RA-S9-CAP-LOG`); add tests in `tests/test_step1_session9_credentials_backend.py`.
+- [x] **intelligent_tracker/video/capture_worker.py**: Redact `self.source` via `redact_source_uri()` / `redact_text_credentials()` in capture open, reconnect, and file-not-found logs (`L150`, `L190`, and reconnect log calls) and use case-insensitive `is_network_uri(s)` classification covering `rtsp://`, `rtsps://`, `http://`, `https://`, `rtmp://`, `rtmps://`, `ws://`, and `wss://` (`RA-S9-CAP-LOG`); add tests in `tests/test_step1_session9_credentials_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 
