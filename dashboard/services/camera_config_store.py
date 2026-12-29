@@ -146,13 +146,13 @@ class CameraConfigStore:
         pw_changed = bool(password and password != "****")
         secret_meta: dict[str, Any] = {}
         if updates.get("source") is not None or pw_changed:
-            updates["source"], secret_meta = self.secret_store.prepare_entry_source(camera_id, src_in, password=password, is_update=True)
+            updates["source"], secret_meta = self.secret_store.prepare_entry_source(camera_id, src_in, password=password, is_update=True, previous_source=cur_src)
         with self._lock:
             if camera_id not in self.camera_configs:
                 return False, False, None
             cfg = self.camera_configs[camera_id]
             restart_keys = ("source", "enabled", "device_name", "detector", "tracker", "confidence", "classes", "tracked_categories", "agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold")
-            nullable_keys = {"classes", "tracked_categories"}
+            nullable_keys = {"classes", "tracked_categories", "source_username"}
             needs_restart = bool(force_restart or pw_changed) or any((k in updates and (updates[k] is not None or k in nullable_keys)) and updates[k] != cfg.get(k) for k in restart_keys)
             for key, val in {**updates, **secret_meta}.items():
                 if val is None and key not in nullable_keys:

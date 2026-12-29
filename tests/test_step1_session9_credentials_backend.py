@@ -165,6 +165,56 @@ class TestCameraSecretStoreAndConfig(unittest.TestCase):
         self.assertEqual(sanitized["source"], MASKED_RTSP)
         self.assertTrue(sanitized["has_password"])
 
+    def test_secret_lifecycle_switch_host_clear_user_and_orphan_masked(self) -> None:
+        store = CameraConfigStore(config_file=str(self.config_file))
+        sec = store.secret_store
+
+        # 1. Switching to USB, file, or ${ENV} deletes stored secret and clears stale username
+        for new_src, exp_has_pw, exp_user in (("0", False, None), ("videos/clip.mp4", False, None), (ENV_RTSP, True, "admin")):
+            store.build_and_store_entry("cam_sw", "Cam", RAW_RTSP, enabled=False)
+            self.assertIsNotNone(sec.get_camera_secret("cam_sw"))
+            found, _, cfg = store.update_entry("cam_sw", source=new_src)
+            assert cfg is not None
+            self.assertTrue(found)
+            self.assertIsNone(sec.get_camera_secret("cam_sw"))
+            self.assertEqual(cfg["has_password"], exp_has_pw)
+            self.assertEqual(cfg["source_username"], exp_user)
+
+        # 2. Host change without credentials never re-injects old secret (via config_store & direct call)
+        store.build_and_store_entry("cam_hc", "HostCam", RAW_RTSP, enabled=False)
+        _, _, cfg = store.update_entry("cam_hc", source="rtsp://192.0.2.99:554/ch1")
+        assert cfg is not None
+        self.assertEqual(cfg["source"], "rtsp://192.0.2.99:554/ch1")
+        self.assertFalse(cfg["has_password"])
+        self.assertIsNone(cfg["source_username"])
+        self.assertIsNone(sec.get_camera_secret("cam_hc"))
+        self.assertNotIn(SECRET, sec.resolve_camera_source("cam_hc", cfg["source"]))
+
+        sec.prepare_entry_source("cam_hc2", RAW_RTSP)
+        direct_src, direct_meta = sec.prepare_entry_source("cam_hc2", "rtsp://other@192.0.2.99:554/ch1", is_update=True)
+        self.assertEqual(direct_src, "rtsp://other@192.0.2.99:554/ch1")
+        self.assertEqual(direct_meta, {"has_password": False, "source_username": "other"})
+        self.assertIsNone(sec.get_camera_secret("cam_hc2"))
+
+        # 3. Explicit empty username (rtsp://:****@host) clears stored username while keeping password
+        store.build_and_store_entry("cam_cu", "UserCam", RAW_RTSP, enabled=False)
+        _, _, cfg = store.update_entry("cam_cu", source="rtsp://:****@192.0.2.10:554/stream1")
+        assert cfg is not None
+        self.assertEqual(cfg["source"], "rtsp://:****@192.0.2.10:554/stream1")
+        self.assertTrue(cfg["has_password"])
+        self.assertIsNone(cfg["source_username"])
+        saved = sec.get_camera_secret("cam_cu")
+        assert saved is not None
+        self.assertNotIn("username", saved)
+        self.assertEqual(saved["password"], SECRET)
+        self.assertEqual(extract_uri_credentials(sec.resolve_camera_source("cam_cu", cfg["source"])), (None, SECRET))
+
+        # 4. Submitting **** with is_update=True and no stored secret returns has_password=False & strips ****
+        orphan_src, orphan_meta = sec.prepare_entry_source("cam_missing", MASKED_RTSP, is_update=True)
+        self.assertEqual(orphan_src, "rtsp://admin@192.0.2.10:554/stream1")
+        self.assertEqual(orphan_meta, {"has_password": False, "source_username": "admin"})
+        self.assertFalse(sec.get_secret_metadata("cam_missing", orphan_src)["has_password"])
+
 
 class TestCredentialsApiAndLogSanitization(unittest.TestCase):
     """TestClient & component tests ensuring zero plaintext leaks across endpoints, JPEGs, and logs."""

@@ -7,6 +7,7 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from intelligent_tracker.video.uri_redaction import (
     MASKED_PASSWORD,
@@ -40,8 +41,41 @@ def _chmod_owner_only(path: Path) -> None:
             pass
 
 
+_DEFAULT_PORTS = {
+    "rtsp": 554, "rtsps": 322, "http": 80, "https": 443,
+    "rtmp": 1935, "rtmps": 443, "ws": 80, "wss": 443,
+}
+
+
 def _is_usable_password(password: str | None) -> bool:
     return bool(password and not is_masked_password(password))
+
+
+def _extract_hostport(source: Any) -> str | None:
+    """Return normalized ``host:port`` for host-change checks, or ``None`` if unavailable."""
+    if not is_network_uri(source):
+        return None
+    try:
+        parts = urlsplit(str(source).strip())
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if not host:
+        return None
+    host_fmt = f"[{host}]" if ":" in host else host
+    eff_port = port if port is not None else _DEFAULT_PORTS.get(parts.scheme.lower())
+    return f"{host_fmt}:{eff_port}" if eff_port is not None else host_fmt
+
+
+def _has_userinfo_at(source: Any) -> bool:
+    """Return True when a network URI netloc explicitly includes an ``@`` userinfo separator."""
+    if not is_network_uri(source):
+        return False
+    try:
+        return "@" in urlsplit(str(source).strip()).netloc
+    except ValueError:
+        return False
 
 
 class CameraSecretStore:
@@ -94,11 +128,14 @@ class CameraSecretStore:
         eff_pass = password if _is_usable_password(password) else (src_pass if _is_usable_password(src_pass) else None)
         if not eff_pass:
             return
+        host = _extract_hostport(source) if source else None
         with self._lock:
             data = self._load_all()
             entry: dict[str, str] = {"password": eff_pass}
             if eff_user:
                 entry["username"] = eff_user
+            if host:
+                entry["host"] = host
             data[camera_id] = entry
             self._save_all(data)
 
@@ -143,30 +180,59 @@ class CameraSecretStore:
         return {"has_password": has_pw, "source_username": username}
 
     def prepare_entry_source(
-        self, camera_id: str, source: Any, *, password: str | None = None, is_update: bool = False
+        self,
+        camera_id: str,
+        source: Any,
+        *,
+        password: str | None = None,
+        is_update: bool = False,
+        previous_source: Any = None,
     ) -> tuple[Any, dict[str, Any]]:
         """Extract/persist secrets outside pool locks and return ``(redacted_source, metadata)``."""
         if not is_network_uri(source):
+            self.delete_camera_secret(camera_id)
             return source, {"has_password": False, "source_username": None}
         uri_user, uri_pass = extract_uri_credentials(source)
         if _is_usable_password(password):
-            self.store_camera_secret(camera_id, username=uri_user, password=password)
+            self.store_camera_secret(camera_id, username=uri_user, password=password, source=source)
             redacted = inject_uri_credentials(source, username=uri_user, password=MASKED_PASSWORD)
             return redacted, {"has_password": True, "source_username": uri_user}
         if has_plaintext_password(source):
-            self.store_camera_secret(camera_id, username=uri_user, password=uri_pass)
+            self.store_camera_secret(camera_id, username=uri_user, password=uri_pass, source=source)
             return redact_source_uri(source), {"has_password": True, "source_username": uri_user}
         if is_env_token(uri_pass):
+            self.delete_camera_secret(camera_id)
             return source, {"has_password": True, "source_username": uri_user}
+        return self._prepare_existing_or_masked(camera_id, source, uri_user, uri_pass, password=password, is_update=is_update, previous_source=previous_source)
+
+    def _prepare_existing_or_masked(
+        self,
+        camera_id: str,
+        source: Any,
+        uri_user: str | None,
+        uri_pass: str | None,
+        *,
+        password: str | None = None,
+        is_update: bool = False,
+        previous_source: Any = None,
+    ) -> tuple[Any, dict[str, Any]]:
+        """Preserve, clear username, drop on host change, or strip orphan ``****`` when no new secret is supplied."""
         existing = self.get_camera_secret(camera_id)
         if existing and existing.get("password"):
-            eff_user = uri_user or existing.get("username")
-            if uri_user and uri_user != existing.get("username"):
-                self.store_camera_secret(camera_id, username=uri_user, password=existing["password"])
+            new_host = _extract_hostport(source)
+            prev_host = _extract_hostport(previous_source) or existing.get("host")
+            has_masked = is_masked_password(uri_pass) or is_masked_password(password)
+            if prev_host and new_host and prev_host != new_host and not has_masked:
+                self.delete_camera_secret(camera_id)
+                return redact_source_uri(source), {"has_password": False, "source_username": uri_user}
+            eff_user = None if (_has_userinfo_at(source) and not uri_user) else (uri_user or existing.get("username"))
+            if eff_user != existing.get("username") or (new_host and new_host != existing.get("host")):
+                self.store_camera_secret(camera_id, username=eff_user, password=existing["password"], source=source)
             masked = inject_uri_credentials(source, username=eff_user, password=MASKED_PASSWORD)
             return masked, {"has_password": True, "source_username": eff_user}
-        if is_update and is_masked_password(uri_pass):
-            return source, {"has_password": True, "source_username": uri_user}
+        if is_masked_password(uri_pass):
+            stripped = inject_uri_credentials(source, username=uri_user, password="")
+            return stripped, {"has_password": False, "source_username": uri_user}
         return redact_source_uri(source), {"has_password": has_embedded_password(source), "source_username": uri_user}
 
     def migrate_inline_secrets(self, configs: dict[str, dict[str, Any]] | list[dict[str, Any]]) -> bool:
@@ -182,7 +248,7 @@ class CameraSecretStore:
                 continue
             if has_plaintext_password(src):
                 uri_user, uri_pass = extract_uri_credentials(src)
-                self.store_camera_secret(cam_id, username=uri_user, password=uri_pass)
+                self.store_camera_secret(cam_id, username=uri_user, password=uri_pass, source=src)
                 entry["source"] = redact_source_uri(src)
                 entry["has_password"] = True
                 entry["source_username"] = uri_user
@@ -191,7 +257,7 @@ class CameraSecretStore:
                 raw_pw = entry.pop("password", None)
                 if _is_usable_password(raw_pw):
                     uri_user, _ = extract_uri_credentials(src)
-                    self.store_camera_secret(cam_id, username=uri_user, password=str(raw_pw))
+                    self.store_camera_secret(cam_id, username=uri_user, password=str(raw_pw), source=src)
                     entry["source"] = inject_uri_credentials(str(src), username=uri_user, password=MASKED_PASSWORD)
                     entry["has_password"] = True
                     entry["source_username"] = uri_user

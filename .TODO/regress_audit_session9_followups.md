@@ -84,7 +84,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **dashboard/services/camera_secret_store.py**: Fix secret lifecycle edge cases in `prepare_entry_source` (`L145-166`) — delete stored secret when switching a camera to USB/file/`${ENV}`, avoid re-injecting the old secret when the RTSP host changes without credentials, allow clearing username explicitly, and stop returning `has_password: True` when `is_update=True` submits `****` with no stored secret (`RA-S9-SECRET-LIFECYCLE`); add tests in `tests/test_step1_session9_credentials_backend.py`.
+- [x] **dashboard/services/camera_secret_store.py**: Fix secret lifecycle edge cases in `prepare_entry_source` (`L145-166`) — delete stored secret when switching a camera to USB/file/`${ENV}`, avoid re-injecting the old secret when the RTSP host changes without credentials, allow clearing username explicitly, and stop returning `has_password: True` when `is_update=True` submits `****` with no stored secret (`RA-S9-SECRET-LIFECYCLE`); add tests in `tests/test_step1_session9_credentials_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 
