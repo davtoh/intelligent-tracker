@@ -60,7 +60,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P0 — High-Severity CI Blocker, Secret Leaks, RTSP Recovery Loop & ONVIF/Beacon Safety
 
-- [ ] **dashboard/services/rtsp_recovery_watcher.py**: Stop clearing backoff prematurely when `bootstrap_camera_stream` (`dashboard/services/camera_source_bootstrap.py:234-235`) sets health `"online"` before any frame decodes — track pending recovery until a frame is decoded or health stays clear past a grace window so open-TCP / failing-RTSP cameras honor `max_retries` and exponential backoff (`RA-S9-RTSP-LOOP`); add tests in `tests/test_step1_session9_suspend_recovery_and_locks.py`.
+- [x] **dashboard/services/rtsp_recovery_watcher.py**: Stop clearing backoff prematurely when `bootstrap_camera_stream` (`dashboard/services/camera_source_bootstrap.py:234-235`) sets health `"online"` before any frame decodes — track pending recovery until a frame is decoded or health stays clear past a grace window so open-TCP / failing-RTSP cameras honor `max_retries` and exponential backoff (`RA-S9-RTSP-LOOP`); add tests in `tests/test_step1_session9_suspend_recovery_and_locks.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

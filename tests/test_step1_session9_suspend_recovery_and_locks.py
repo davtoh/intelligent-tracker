@@ -173,6 +173,47 @@ class TestSuspendRecoveryAndLocks(unittest.TestCase):
         now[0] = 140.0
         self.assertEqual(w.tick(), ["rtsp_m3"])
 
+    def test_rtsp_recovery_watcher_retains_backoff_until_decoded_or_grace(self) -> None:
+        cid, now, health = "rtsp_m3", [100.0], CameraHealthManager()
+        pool = MagicMock(_lock=threading.RLock())
+        pool.camera_configs = {cid: {"source": "rtsp://u:p@192.0.2.9/live", "enabled": True}}
+        old_mgr = MagicMock(video_source=MagicMock(_first_frame_read=True), _latest_telemetry={"frame_count": 5})
+        new_mgr = MagicMock(video_source=MagicMock(_first_frame_read=False), _latest_telemetry={"frame_count": 0})
+        cur: list[object] = [old_mgr]
+        pool.get_stream.side_effect = lambda _c: cur[0]
+
+        def _retry(_p: object, _cid: str) -> None:
+            cur[0] = new_mgr
+            health.set_online(cid)  # mimics bootstrap before any frame decodes
+
+        w = RtspRecoveryWatcher(
+            pool, probe_fn=lambda _s: True, retry_fn=_retry, clock=lambda: now[0],
+            base_backoff_s=5.0, max_backoff_s=20.0, max_retries=2, sleep_jump_s=100.0, recovery_grace_s=30.0,
+        )
+        for t_now, expected, set_err in (
+            (100.0, [cid], True), (102.0, [], False), (103.0, [], True),
+            (105.0, [cid], False), (110.0, [], False), (120.0, [], True),
+        ):
+            if set_err:
+                health.set_error(cid, "timeout", error_code="RTSP_TIMEOUT")
+            now[0] = t_now
+            self.assertEqual((w.tick(), cid in w._backoff), (expected, True))
+        w._pending_recovery[cid] = (105.0, None, 0)
+        new_mgr.video_source._first_frame_read = True
+        health.set_online(cid, fps=0.0)
+        self.assertEqual((w.tick(), cid in w._backoff, cid in w._pending_recovery), ([], False, False))
+        new_mgr.video_source._first_frame_read = False
+        for action, t_next in (
+            (lambda: None, 151.0),  # grace window elapsed
+            (lambda: health.set_online(cid, fps=12.5), 152.0),  # positive FPS confirms recovery
+            (lambda: pool.camera_configs[cid].__setitem__("enabled", False), 153.0),  # disabled clears
+        ):
+            health.set_error(cid, "timeout", error_code="RTSP_TIMEOUT")
+            self.assertEqual(w.tick(), [cid])
+            action()
+            now[0] = t_next
+            self.assertEqual((w.tick(), cid in w._backoff, cid in w._pending_recovery), ([], False, False))
+
     def test_dvr_and_writer_snapshots_and_finalizer(self) -> None:
         with tempfile.TemporaryDirectory(prefix="it_m3_dvr_") as tmp:
             out_mp4 = Path(tmp) / "w.mp4"
