@@ -108,7 +108,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **dashboard/static/js/camera_discovery.js**: Pass `camera_id` when testing an existing camera with a stored password (resolving via `secret_store` in `dashboard/services/camera_diagnostics.py:273-276` instead of sending literal `****`), and avoid letting `req.preset`/`req.ip` silently overwrite a manually edited `req.source` (`L129-138`) (`RA-S9-TEST-CONN`); add tests in `tests/test_step1_session9_credentials_and_sync_ui.py` and `tests/test_step1_session9_credentials_backend.py`.
+- [x] **dashboard/static/js/camera_discovery.js**: Pass `camera_id` when testing an existing camera with a stored password (resolving via `secret_store` in `dashboard/services/camera_diagnostics.py:273-276` instead of sending literal `****`), and avoid letting `req.preset`/`req.ip` silently overwrite a manually edited `req.source` (`L129-138`) (`RA-S9-TEST-CONN`); add tests in `tests/test_step1_session9_credentials_and_sync_ui.py` and `tests/test_step1_session9_credentials_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

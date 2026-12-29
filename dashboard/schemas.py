@@ -121,6 +121,7 @@ class VideoAddAsCameraRequest(BaseModel):
 
 
 class CameraTestRequest(BaseModel):
+    camera_id: Optional[str] = None
     source: Optional[Any] = None
     device_name: Optional[str] = None
     preset: Optional[str] = None

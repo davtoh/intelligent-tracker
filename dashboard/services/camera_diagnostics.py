@@ -265,17 +265,14 @@ def probe_camera_test_request(
 ) -> Dict[str, Any]:
     """Probe a candidate camera source or reuse an active pool stream snapshot."""
     from dashboard.services.camera_route_helpers import run_bounded_hw_call
+    from dashboard.services.camera_secret_store import resolve_preset_or_source, resolve_test_source
     from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError
     from intelligent_tracker.discovery import build_preset_rtsp_url, test_camera_connection
 
     req_device = device_name if device_name is not None else getattr(req, "device_name", None)
-    target_source = req.source
-    if req.preset and req.ip:
-        target_source = build_preset_rtsp_url(
-            preset=req.preset, ip=req.ip, port=req.port or 554, username=req.username or "",
-            password=req.password or "", channel=req.channel or 1, stream=req.stream or "main",
-        )
-    requested_source = target_source = "synthetic" if target_source in (None, "") else target_source
+    requested_source = resolve_preset_or_source(req, build_preset_rtsp_url)
+    sec_store = getattr(getattr(pool, "_config_store", None), "secret_store", None)
+    target_source = resolve_test_source(sec_store, getattr(req, "camera_id", None), requested_source, getattr(pool, "camera_configs", None))
     if isinstance(target_source, str) and target_source.isdigit():
         target_source = int(target_source)
     target_source, resolved_device_name, err_resp = _resolve_test_target(target_source, requested_source, req_device, pool)

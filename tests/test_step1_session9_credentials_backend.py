@@ -415,6 +415,40 @@ class TestCredentialsApiAndLogSanitization(unittest.TestCase):
         self.assertIn(MASKED_RTSP, stored)
         self.assertIn("data/videos/a.mp4", stored)
 
+    def test_camera_test_resolves_stored_secret_and_respects_manual_source(self) -> None:
+        self._create_camera_via_api()
+        seen: list[Any] = []
+
+        def _fake_probe(src: Any) -> dict[str, Any]:
+            seen.append(src)
+            return {"success": False, "source": src, "error": f"fail {src}"}
+
+        with patch("intelligent_tracker.discovery.test_camera_connection", side_effect=_fake_probe):
+            r_same = self.client.post("/api/cameras/test", json={"camera_id": "cam_api", "source": MASKED_RTSP})
+            r_diff = self.client.post("/api/cameras/test", json={"camera_id": "cam_api", "source": "rtsp://admin:****@192.0.2.99:554/stream1"})
+            r_man = self.client.post(
+                "/api/cameras/test",
+                json={"source": "rtsp://u:custom@192.0.2.77/live", "preset": "hikvision", "ip": "192.0.2.10", "username": "admin", "password": "ignored"},
+            )
+            r_mask_pw = self.client.post(
+                "/api/cameras/test",
+                json={"camera_id": "cam_api", "source": MASKED_RTSP, "preset": "generic", "ip": "192.0.2.10", "username": "admin", "password": MASKED_PASSWORD},
+            )
+            r_preset_match = self.client.post(
+                "/api/cameras/test",
+                json={"source": "rtsp://admin:****@192.0.2.10/Streaming/Channels/101", "preset": "hikvision", "ip": "192.0.2.10", "username": "admin", "password": "NewPw!"},
+            )
+        self.assertEqual(extract_uri_credentials(seen[0]), ("admin", SECRET))
+        self.assertNotIn(SECRET, r_same.text)
+        self.assertEqual(seen[1], "rtsp://admin:****@192.0.2.99:554/stream1")
+        self.assertNotIn(SECRET, r_diff.text)
+        self.assertEqual(seen[2], "rtsp://u:custom@192.0.2.77/live")
+        self.assertNotIn("custom", r_man.text)
+        self.assertEqual(extract_uri_credentials(seen[3]), ("admin", SECRET))
+        self.assertNotIn(SECRET, r_mask_pw.text)
+        self.assertEqual(seen[4], "rtsp://admin:NewPw%21@192.0.2.10/Streaming/Channels/101")
+        self.assertNotIn("NewPw", r_preset_match.text)
+
 
 if __name__ == "__main__":
     unittest.main()

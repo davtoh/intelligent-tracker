@@ -265,6 +265,44 @@ class CameraSecretStore:
         return changed
 
 
+def resolve_preset_or_source(req: Any, build_url: Any) -> Any:
+    """Build preset URL only when source is empty or matches preset (keep manual edits)."""
+    src, raw_pw = req.source, getattr(req, "password", "") or ""
+    if req.preset and req.ip and not is_masked_password(raw_pw):
+        built = build_url(
+            preset=req.preset, ip=req.ip, port=getattr(req, "port", 554) or 554,
+            username=getattr(req, "username", "") or "", password=raw_pw,
+            channel=getattr(req, "channel", 1) or 1, stream=getattr(req, "stream", "main") or "main",
+        )
+        if not src or redact_source_uri(src) == redact_source_uri(built):
+            src = built
+    return "synthetic" if src in (None, "") else src
+
+
+def resolve_test_source(
+    secret_store: CameraSecretStore | None,
+    camera_id: str | None,
+    source: Any,
+    camera_configs: dict[str, dict[str, Any]] | None = None,
+) -> Any:
+    """Resolve stored credentials for test probes only when the target host matches."""
+    cid = str(camera_id or "").strip()
+    if not cid or secret_store is None or not is_network_uri(source) or has_plaintext_password(source):
+        return source
+    _, uri_pass = extract_uri_credentials(source)
+    if is_env_token(uri_pass):
+        return source
+    secret = secret_store.get_camera_secret(cid)
+    if not secret or not secret.get("password"):
+        return source
+    new_host = _extract_hostport(source)
+    cfg_src = (camera_configs or {}).get(cid, {}).get("source")
+    allowed_host = secret.get("host") or _extract_hostport(cfg_src)
+    if allowed_host and new_host and allowed_host != new_host:
+        return source
+    return secret_store.resolve_camera_source(cid, source)
+
+
 def sanitize_camera_payload(
     cfg: dict[str, Any] | None, secret_store: CameraSecretStore | None = None
 ) -> dict[str, Any] | None:

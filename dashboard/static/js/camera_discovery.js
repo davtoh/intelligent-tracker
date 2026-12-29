@@ -56,6 +56,19 @@
     return String(text).replace(/\b((?:rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\/)([^:/\s@'"<>]*):([^\s/'"<>]+)@/gi, (full, s, u, p) => (p === '****' || /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(p) ? full : `${s}${u}:****@`));
   }
 
+  function previewPresetUrl(opts) {
+    if (window.CameraFormHelpers?.buildMaskedPreviewUri) {
+      return window.CameraFormHelpers.buildMaskedPreviewUri(opts);
+    }
+    const { preset, ip, port, user, pass, hasPassword, channel, stream } = opts;
+    const isEnv = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(pass);
+    const userEnc = user ? encodeURIComponent(user) : '';
+    const passToken = pass ? (isEnv ? pass : '****') : (hasPassword ? '****' : '');
+    const prefix = (userEnc && passToken) ? `${userEnc}:${passToken}@` : (passToken ? `:${passToken}@` : (userEnc ? `${userEnc}@` : ''));
+    const netloc = (port && port !== '554') ? `${prefix}${ip}:${port}` : `${prefix}${ip}`;
+    return buildRtspUrl(preset, netloc, ip, port, { prefix, passEnc: passToken }, channel, stream);
+  }
+
   function updatePresetUrl() {
     const preset = document.getElementById('cam-preset-select')?.value || 'generic';
     const ip = (document.getElementById('cam-ip-input')?.value || '').trim();
@@ -69,16 +82,7 @@
     const stream = document.getElementById('cam-stream-select')?.value || 'main';
     const inputCamSource = document.getElementById('cam-source-input');
     if (!inputCamSource) return;
-    if (window.CameraFormHelpers?.buildMaskedPreviewUri) {
-      inputCamSource.value = window.CameraFormHelpers.buildMaskedPreviewUri({ preset, ip, port, user, pass, hasPassword, channel, stream });
-      return;
-    }
-    const isEnv = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(pass);
-    const userEnc = user ? encodeURIComponent(user) : '';
-    const passToken = pass ? (isEnv ? pass : '****') : (hasPassword ? '****' : '');
-    const prefix = (userEnc && passToken) ? `${userEnc}:${passToken}@` : (passToken ? `:${passToken}@` : (userEnc ? `${userEnc}@` : ''));
-    const netloc = (port && port !== '554') ? `${prefix}${ip}:${port}` : `${prefix}${ip}`;
-    inputCamSource.value = buildRtspUrl(preset, netloc, ip, port, { prefix, passEnc: passToken }, channel, stream);
+    inputCamSource.value = previewPresetUrl({ preset, ip, port, user, pass, hasPassword, channel, stream });
   }
 
   function renderTestPreview(data, errMsg = '') {
@@ -126,16 +130,30 @@
     );
     const payload = resolvedDeviceName ? { source, device_name: resolvedDeviceName } : { source };
     const isNetSrc = /^(?:rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\//i.test(source);
+    const camIdEl = document.getElementById('cam-id-input');
+    const camId = (camIdEl?.value || '').trim();
+    const passEl = document.getElementById('cam-pass-input');
+    const rawPass = passEl?.value || '';
+    const hasPassword = Boolean(passEl?.dataset?.hasPassword === '1' || camIdEl?.disabled);
     const ip = (document.getElementById('cam-ip-input')?.value || '').trim();
-    const rawPass = document.getElementById('cam-pass-input')?.value || '';
+    const preset = document.getElementById('cam-preset-select')?.value || 'generic';
+    const port = (document.getElementById('cam-port-input')?.value || '554').trim();
+    const user = (document.getElementById('cam-user-input')?.value || '').trim();
+    const channel = (document.getElementById('cam-channel-input')?.value || '1').trim() || '1';
+    const stream = document.getElementById('cam-stream-select')?.value || 'main';
     if (isNetSrc && ip && rawPass && rawPass !== '****') {
-      payload.preset = document.getElementById('cam-preset-select')?.value || 'generic';
-      payload.ip = ip;
-      payload.port = parseInt(document.getElementById('cam-port-input')?.value || '554', 10) || 554;
-      payload.username = (document.getElementById('cam-user-input')?.value || '').trim();
-      payload.password = rawPass;
-      payload.channel = parseInt(document.getElementById('cam-channel-input')?.value || '1', 10) || 1;
-      payload.stream = document.getElementById('cam-stream-select')?.value || 'main';
+      const generated = previewPresetUrl({ preset, ip, port, user, pass: rawPass, hasPassword, channel, stream });
+      if (source === generated) {
+        payload.preset = preset;
+        payload.ip = ip;
+        payload.port = parseInt(port, 10) || 554;
+        payload.username = user;
+        payload.password = rawPass;
+        payload.channel = parseInt(channel, 10) || 1;
+        payload.stream = stream;
+      }
+    } else if (isNetSrc && camId && hasPassword && (!rawPass || rawPass === '****')) {
+      payload.camera_id = camId;
     }
     if (btnTest) { btnTest.disabled = true; btnTest.textContent = '⏳ Testing...'; }
     if (meta) meta.textContent = 'Connecting to video source...';

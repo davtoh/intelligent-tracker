@@ -154,6 +154,43 @@ class TestStep1Session9CredentialsAndSyncUI(unittest.TestCase):
         self.assertNotIn("ip", res["usbSent"])
         self.assertNotIn("SuperSecret!9", res["meta"])
 
+    def test_discovery_passes_camera_id_and_preserves_manual_source(self) -> None:
+        body = """
+        const els = {
+          'cam-id-input': makeEl('cam-id-input', { value: 'cam_edit', disabled: true }),
+          'cam-preset-select': makeEl('cam-preset-select', { value: 'hikvision' }),
+          'cam-ip-input': makeEl('cam-ip-input', { value: '192.168.1.50' }),
+          'cam-port-input': makeEl('cam-port-input', { value: '554' }),
+          'cam-user-input': makeEl('cam-user-input', { value: 'admin' }),
+          'cam-pass-input': makeEl('cam-pass-input', { value: '', dataset: { hasPassword: '1' } }),
+          'cam-channel-input': makeEl('cam-channel-input', { value: '1' }),
+          'cam-stream-select': makeEl('cam-stream-select', { value: 'main' }),
+          'cam-source-input': makeEl('cam-source-input', { value: 'rtsp://admin:****@192.168.1.50/Streaming/Channels/101' }),
+          'btn-test-connection': makeEl('btn-test-connection'),
+          'test-preview-meta': makeEl('test-preview-meta'),
+          'test-preview-img': makeEl('test-preview-img'),
+        };
+        const sent = [];
+        const fetchImpl = async (_u, opts) => { sent.push(JSON.parse(opts.body)); return { ok: true, json: async () => ({ success: false, error: 'err' }) }; };
+        const { win, ctx } = makeEnv(els, fetchImpl);
+        vm.runInContext(fs.readFileSync(HELPERS, 'utf8'), ctx);
+        vm.runInContext(fs.readFileSync(DISC, 'utf8'), ctx);
+        await win.CameraDiscovery.testConnection();
+        els['cam-id-input'].disabled = false;
+        els['cam-pass-input'].dataset.hasPassword = '';
+        els['cam-pass-input'].value = 'TypedPw1';
+        els['cam-source-input'].value = 'rtsp://other:manual@10.0.0.99/custom';
+        await win.CameraDiscovery.testConnection();
+        console.log(JSON.stringify({ existing: sent[0], manual: sent[1] }));
+        """.replace("HELPERS", json.dumps(str(JS_DIR / "camera_form_helpers.js"))).replace("DISC", json.dumps(str(JS_DIR / "camera_discovery.js")))
+        res = _run_node([], body)
+        self.assertEqual(res["existing"]["camera_id"], "cam_edit")
+        self.assertNotIn("password", res["existing"])
+        self.assertEqual(res["manual"]["source"], "rtsp://other:manual@10.0.0.99/custom")
+        self.assertNotIn("preset", res["manual"])
+        self.assertNotIn("ip", res["manual"])
+        self.assertNotIn("password", res["manual"])
+
     def test_camera_manager_redaction_save_and_event(self) -> None:
         body = """
         const els = {
