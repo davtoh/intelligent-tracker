@@ -35,7 +35,10 @@ from dashboard.services.video_library_metadata import (
     enrich_video_entry,
     probe_video_cached,
 )
-from dashboard.services.video_promotion_service import register_video_with_customizations
+from dashboard.services.video_promotion_service import (
+    CameraIdConflictError,
+    register_video_with_customizations,
+)
 from dashboard.services.video_transcoder import VideoTranscodeService
 from intelligent_tracker.camera_resolver import CameraPathResolver
 from intelligent_tracker.database import TrackerDB
@@ -290,14 +293,17 @@ async def add_video_as_camera(
     cam_id, cam_name, det, trk, conf, target_classes, target_cats = _parse_video_camera_params(
         safe_name, camera_id, name, detector, tracker, confidence, classes, req, tracked_categories
     )
-    counts = await asyncio.to_thread(
-        register_video_with_customizations, pool, db, sm,
-        safe_name=safe_name, camera_id=cam_id, name=cam_name,
-        source=CameraPathResolver.normalize_source_path(path),
-        detector=det, tracker=trk, confidence=conf,
-        classes=target_classes, tracked_categories=target_cats,
-        copy_hubs=bool(req and req.copy_hubs), copy_scenarios=bool(req and req.copy_scenarios),
-    )
+    try:
+        counts = await asyncio.to_thread(
+            register_video_with_customizations, pool, db, sm,
+            safe_name=safe_name, camera_id=cam_id, name=cam_name,
+            source=CameraPathResolver.normalize_source_path(path),
+            detector=det, tracker=trk, confidence=conf,
+            classes=target_classes, tracked_categories=target_cats,
+            copy_hubs=bool(req and req.copy_hubs), copy_scenarios=bool(req and req.copy_scenarios),
+        )
+    except CameraIdConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {
         "status": "success", "camera_id": cam_id, "name": cam_name, "detector": det,
         "confidence": conf, "classes": target_classes, "tracked_categories": target_cats, **counts,

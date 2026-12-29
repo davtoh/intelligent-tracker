@@ -15,6 +15,10 @@ from intelligent_tracker.repositories.video_schema import safe_video_basename
 logger = logging.getLogger("intelligent_tracker.dashboard.video_promotion")
 
 
+class CameraIdConflictError(ValueError):
+    """Raised when promoting a video would overwrite an existing camera ID."""
+
+
 def _parse_json_value(value: Any, fallback: Any) -> Any:
     """Parse JSON strings defensively; pass through already-decoded containers."""
     if isinstance(value, str):
@@ -165,6 +169,42 @@ def map_video_tripwire_to_live(tw: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _rollback_promoted_scenarios(
+    scenario_mgr: Any,
+    camera_id: str,
+    saved_zones: list[str],
+    saved_tripwires: list[str],
+) -> None:
+    """Best-effort compensating cleanup for partially promoted zones and tripwires."""
+    if hasattr(scenario_mgr, "delete_tripwire"):
+        for name in reversed(list(dict.fromkeys(saved_tripwires))):
+            try:
+                scenario_mgr.delete_tripwire(camera_id, name)
+            except Exception as exc:
+                logger.warning("Failed to roll back tripwire '%s' for [%s]: %s", name, camera_id, exc)
+    if hasattr(scenario_mgr, "delete_zone"):
+        for name in reversed(list(dict.fromkeys(saved_zones))):
+            try:
+                scenario_mgr.delete_zone(camera_id, name)
+            except Exception as exc:
+                logger.warning("Failed to roll back zone '%s' for [%s]: %s", name, camera_id, exc)
+
+
+def _ensure_camera_id_available(pool: Any, camera_id: str) -> None:
+    """Raise ``CameraIdConflictError`` when ``camera_id`` already exists in ``pool``."""
+    existing_cfgs = getattr(pool, "camera_configs", None)
+    if not isinstance(existing_cfgs, dict):
+        return
+    lock = getattr(pool, "_lock", None)
+    if lock is not None and hasattr(lock, "__enter__"):
+        with lock:
+            exists = camera_id in existing_cfgs
+    else:
+        exists = camera_id in existing_cfgs
+    if exists:
+        raise CameraIdConflictError(f"Camera ID '{camera_id}' already exists")
+
+
 def promote_video_scenarios_to_camera(
     record: dict[str, Any] | None,
     scenario_mgr: Any,
@@ -176,21 +216,35 @@ def promote_video_scenarios_to_camera(
         return 0, 0
     raw_zones = _parse_json_value(record.get("zones", record.get("zones_json")), [])
     raw_tws = _parse_json_value(record.get("tripwires", record.get("tripwires_json")), [])
-    zones_copied = 0
-    for zone in (raw_zones if isinstance(raw_zones, list) else []):
-        mapped = map_video_zone_to_live(zone)
-        if mapped is not None:
-            scenario_mgr.save_zone(camera_id=camera_id, **mapped)
-            zones_copied += 1
-    tripwires_copied = 0
-    for tw in (raw_tws if isinstance(raw_tws, list) else []):
-        mapped = map_video_tripwire_to_live(tw)
-        if mapped is not None:
-            scenario_mgr.save_tripwire(camera_id=camera_id, **mapped)
-            tripwires_copied += 1
-    if (zones_copied > 0 or tripwires_copied > 0) and stream_mgr is not None:
-        scenario_mgr.apply_to_stream_manager(stream_mgr)
-    return zones_copied, tripwires_copied
+    saved_zones: list[str] = []
+    saved_tws: list[str] = []
+    try:
+        for zone in (raw_zones if isinstance(raw_zones, list) else []):
+            mapped = map_video_zone_to_live(zone)
+            if mapped is not None:
+                scenario_mgr.save_zone(camera_id=camera_id, **mapped)
+                saved_zones.append(mapped["name"])
+        for tw in (raw_tws if isinstance(raw_tws, list) else []):
+            mapped = map_video_tripwire_to_live(tw)
+            if mapped is not None:
+                scenario_mgr.save_tripwire(camera_id=camera_id, **mapped)
+                saved_tws.append(mapped["name"])
+        if (saved_zones or saved_tws) and stream_mgr is not None:
+            scenario_mgr.apply_to_stream_manager(stream_mgr)
+    except Exception:
+        _rollback_promoted_scenarios(scenario_mgr, camera_id, saved_zones, saved_tws)
+        raise
+    return len(saved_zones), len(saved_tws)
+
+
+def _rollback_camera_registration(pool: Any, camera_id: str) -> None:
+    """Best-effort removal of a newly registered camera after promotion fails."""
+    if not hasattr(pool, "remove_camera"):
+        return
+    try:
+        pool.remove_camera(camera_id)
+    except Exception as exc:
+        logger.warning("Failed to roll back promoted camera [%s]: %s", camera_id, exc)
 
 
 def register_video_with_customizations(
@@ -211,6 +265,7 @@ def register_video_with_customizations(
     copy_scenarios: bool,
 ) -> dict[str, int]:
     """Register a video camera on ``pool`` and optionally promote saved HUBs/scenarios."""
+    _ensure_camera_id_available(pool, camera_id)
     record = load_video_promotion_record(db, safe_name) if (copy_hubs or copy_scenarios) else None
     overlays = resolve_video_hubs_for_live(record) if copy_hubs else None
     mgr = pool.add_camera(
@@ -218,10 +273,14 @@ def register_video_with_customizations(
         detector=detector, tracker=tracker, confidence=confidence,
         classes=classes, tracked_categories=tracked_categories, enabled=True, overlays=overlays,
     )
-    copied_zones, copied_tripwires = (
-        promote_video_scenarios_to_camera(record, scenario_mgr, camera_id, mgr)
-        if copy_scenarios and scenario_mgr is not None else (0, 0)
-    )
+    try:
+        copied_zones, copied_tripwires = (
+            promote_video_scenarios_to_camera(record, scenario_mgr, camera_id, mgr)
+            if copy_scenarios and scenario_mgr is not None else (0, 0)
+        )
+    except Exception:
+        _rollback_camera_registration(pool, camera_id)
+        raise
     return {
         "copied_hubs_count": len(overlays["hubs"]) if overlays else 0,
         "copied_zones_count": copied_zones,

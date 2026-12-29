@@ -106,9 +106,9 @@ class VideoAnalyzeRequest(BaseModel):
 class VideoAddAsCameraRequest(BaseModel):
     camera_id: Optional[str] = Field(None, description="Optional custom camera ID")
     name: Optional[str] = Field(None, description="Optional display label")
-    detector: Optional[str] = Field("yolov8", description="Detector model name")
-    tracker: Optional[str] = Field("centroid", description="Tracker algorithm")
-    confidence: Optional[float] = Field(0.40, ge=0.01, le=1.0, description="Detection confidence threshold")
+    detector: Optional[str] = Field(None, description="Detector model name")
+    tracker: Optional[str] = Field(None, description="Tracker algorithm")
+    confidence: Optional[float] = Field(None, ge=0.01, le=1.0, description="Detection confidence threshold")
     classes: Optional[Union[List[str], str]] = Field(None, description="Target class filter list")
     tracked_categories: Optional[Union[List[str], str]] = Field(None, description="Allowed gallery semantic categories filter")
     copy_hubs: bool = Field(False, description="Copy saved video HUB overlays to the live camera")

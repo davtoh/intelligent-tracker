@@ -140,7 +140,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **dashboard/services/video_promotion_service.py**: Add compensating rollback if `promote_video_scenarios_to_camera` fails mid-way (`L216-224`), guard `camera_id` collisions, and default `VideoAddAsCameraRequest` override fields in `dashboard/schemas.py` to `None` so partial JSON bodies do not clobber query params in `dashboard/routers/videos.py` (`L251-253`) (`RA-S9-PROMOTE-ROLLBACK`); add tests in `tests/test_step2_session9_video_promotion.py`.
+- [x] **dashboard/services/video_promotion_service.py**: Add compensating rollback if `promote_video_scenarios_to_camera` fails mid-way (`L216-224`), guard `camera_id` collisions, and default `VideoAddAsCameraRequest` override fields in `dashboard/schemas.py` to `None` so partial JSON bodies do not clobber query params in `dashboard/routers/videos.py` (`L251-253`) (`RA-S9-PROMOTE-ROLLBACK`); add tests in `tests/test_step2_session9_video_promotion.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

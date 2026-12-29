@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+from typing import Any
 from unittest.mock import patch
 
 import cv2
@@ -19,6 +20,7 @@ from dashboard.dependencies import bind_app_state, clear_app_state
 from dashboard.services.video_promotion_service import (
     map_video_tripwire_to_live,
     map_video_zone_to_live,
+    register_video_with_customizations,
     resolve_video_hubs_for_live,
 )
 from intelligent_tracker.database import TrackerDB
@@ -236,6 +238,71 @@ class TestVideoPromotionAPI(unittest.TestCase):
         self.assertEqual(len(mgr.analytics.zones), 2)
         self.assertEqual(len(mgr.analytics.tripwires), 2)
         self.assertFalse(self.sm.cameras["vid_promo_01"]["tripwires"]["OneWay Exit"].bidirectional)
+
+    def test_add_as_camera_partial_json_preserves_query_params(self) -> None:
+        resp = self.client.post(
+            f"/api/videos/{self.filename}/add_as_camera?detector=mock&tracker=sort&confidence=0.8",
+            json={"camera_id": "vid_partial_01", "copy_hubs": True},
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["detector"], "mock")
+        self.assertEqual(body["confidence"], 0.8)
+        self.assertEqual(body["copied_hubs_count"], 2)
+        saved = self.pool.camera_configs["vid_partial_01"]
+        self.assertEqual(saved["detector"], "mock")
+        self.assertEqual(saved["tracker"], "sort")
+        self.assertEqual(saved["confidence"], 0.8)
+
+    def test_add_as_camera_body_overrides_query_params(self) -> None:
+        resp = self.client.post(
+            f"/api/videos/{self.filename}/add_as_camera?detector=mock&tracker=sort&confidence=0.8",
+            json={"camera_id": "vid_override_01", "tracker": "centroid", "confidence": 0.55},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["confidence"], 0.55)
+        self.assertEqual(self.pool.camera_configs["vid_override_01"]["tracker"], "centroid")
+
+    def test_add_as_camera_rejects_duplicate_camera_id_with_409(self) -> None:
+        first = self.client.post(
+            f"/api/videos/{self.filename}/add_as_camera",
+            json={"camera_id": "vid_dup_01", "name": "Original", "detector": "mock"},
+        )
+        self.assertEqual(first.status_code, 200)
+        dup = self.client.post(
+            f"/api/videos/{self.filename}/add_as_camera",
+            json={"camera_id": "vid_dup_01", "name": "Overwrite", "detector": "mock"},
+        )
+        self.assertEqual(dup.status_code, 409)
+        self.assertEqual(self.pool.camera_configs["vid_dup_01"]["name"], "Original")
+
+    def test_register_rolls_back_camera_and_scenarios_on_midway_failure(self) -> None:
+        orig_save_tw = self.sm.save_tripwire
+        calls = {"count": 0}
+
+        def _fail_second_tw(**kwargs: Any) -> Any:
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("tripwire persistence failure")
+            return orig_save_tw(**kwargs)
+
+        with patch.object(self.sm, "save_tripwire", side_effect=_fail_second_tw):
+            with self.assertRaisesRegex(RuntimeError, "tripwire persistence failure"):
+                register_video_with_customizations(
+                    self.pool, self.db, self.sm,
+                    safe_name=self.filename, camera_id="vid_rollback_01",
+                    name="Rollback Test", source=os.path.join(self.videos_dir, self.filename),
+                    detector="mock", tracker="centroid", confidence=0.4,
+                    classes=None, tracked_categories=None, copy_hubs=True, copy_scenarios=True,
+                )
+
+        self.assertNotIn("vid_rollback_01", self.pool.camera_configs)
+        self.assertIsNone(self.pool.get_stream("vid_rollback_01"))
+        cam_entry = self.sm.cameras.get("vid_rollback_01", {})
+        self.assertEqual(cam_entry.get("zones", {}), {})
+        self.assertEqual(cam_entry.get("tripwires", {}), {})
+        self.assertEqual(self.db.get_zones("vid_rollback_01"), [])
+        self.assertEqual(self.db.get_tripwires("vid_rollback_01"), [])
 
 
 class TestVideoFeedModalVM(unittest.TestCase):
