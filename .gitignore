@@ -74,3 +74,4 @@ crops/
 # Runtime dynamic camera configuration
 configs/cameras.json
 configs/.camera_secrets.json
+configs/.camera_secrets_*.tmp

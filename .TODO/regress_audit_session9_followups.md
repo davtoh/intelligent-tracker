@@ -124,7 +124,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **.gitignore**: Add `configs/.camera_secrets_*.tmp` alongside `configs/.camera_secrets.json` (`L74-76`) so crash/lock-interrupted atomic temp files from `dashboard/services/camera_secret_store.py:66-68` are never staged or committed (`RA-S9-GITIGNORE-TMP`).
+- [x] **.gitignore**: Add `configs/.camera_secrets_*.tmp` alongside `configs/.camera_secrets.json` (`L74-76`) so crash/lock-interrupted atomic temp files from `dashboard/services/camera_secret_store.py:66-68` are never staged or committed (`RA-S9-GITIGNORE-TMP`).
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 
