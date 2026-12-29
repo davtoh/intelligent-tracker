@@ -100,7 +100,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **intelligent_tracker/video/capture_stall.py**: Reset `DecodeStallState.last_iter_mono = None` in `reset()` (`L24-28`) or on capture open/reconnect in `intelligent_tracker/video/capture_worker.py` so `>= 20s` RTSP reconnect backoff does not immediately trigger a false sleep-jump recycle (`L92-95`) (`RA-S9-STALL-RECONNECT`); add test in `tests/test_step1_session9_suspend_recovery_and_locks.py`.
+- [x] **intelligent_tracker/video/capture_stall.py**: Reset `DecodeStallState.last_iter_mono = None` in `reset()` (`L24-28`) or on capture open/reconnect in `intelligent_tracker/video/capture_worker.py` so `>= 20s` RTSP reconnect backoff does not immediately trigger a false sleep-jump recycle (`L92-95`) (`RA-S9-STALL-RECONNECT`); add test in `tests/test_step1_session9_suspend_recovery_and_locks.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

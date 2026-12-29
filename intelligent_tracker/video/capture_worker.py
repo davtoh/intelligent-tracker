@@ -187,6 +187,8 @@ class CaptureWorkerMixin:
             self._configure_capture_dimensions()
             self._duration_s = compute_video_duration_s(self._cap, self.source_fps, self.is_file)
             self._is_connected, self._needs_warmup = True, True
+            if getattr(self, "_stall_state", None) is not None:
+                self._stall_state.reset()
             return True
         except Exception as e:
             logger.warning("Error opening video capture '%s': %s", redact_source_uri(self.source), redact_text_credentials(e))

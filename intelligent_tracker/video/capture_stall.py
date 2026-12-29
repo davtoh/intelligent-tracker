@@ -27,6 +27,7 @@ class DecodeStallState:
         self.frozen_frames = 0
         self.last_sig = None
         self.stall_since_mono = None
+        self.last_iter_mono = None
 
 
 def build_rtsp_ffmpeg_options(

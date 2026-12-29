@@ -136,11 +136,12 @@ class TestSuspendRecoveryAndLocks(unittest.TestCase):
         self.assertEqual((empty, reconn), (4, 2))
         self.assertTrue(worker._needs_warmup)
 
-        # Post-sleep monotonic jump triggers immediate recycle
+        # Post-sleep monotonic jump triggers immediate recycle and clears last_iter_mono
         jump_state = DecodeStallState()
         varied = np.arange(32 * 32 * 3, dtype=np.uint8).reshape((32, 32, 3))
         evaluate_frame_stall(jump_state, varied, 1.0, is_rtsp=True)
         self.assertEqual(evaluate_frame_stall(jump_state, varied, 30.0, is_rtsp=True, sleep_jump_s=20.0), (True, True))
+        self.assertIsNone(jump_state.last_iter_mono)
 
     def test_rtsp_recovery_watcher_backoff_and_sleep_reset(self) -> None:
         self.assertEqual(parse_network_endpoint("rtsp://user:pw@192.0.2.8/live"), ("192.0.2.8", 554))
@@ -379,6 +380,38 @@ class TestCameraPoolLockHygiene(unittest.TestCase):
                 self.assertIsNone(sec.get_camera_secret("cam_rm"))
             finally:
                 pool.stop_all()
+
+
+class TestStallStateReconnect(unittest.TestCase):
+    """Verify DecodeStallState.last_iter_mono resets across reconnect backoff."""
+
+    def test_stall_state_reset_clears_last_iter_after_reconnect_backoff(self) -> None:
+        from intelligent_tracker.video.capture_worker import CaptureWorkerMixin
+
+        state = DecodeStallState()
+        varied = np.arange(32 * 32 * 3, dtype=np.uint8).reshape((32, 32, 3))
+        self.assertEqual(evaluate_frame_stall(state, varied, 10.0, is_rtsp=True), (False, False))
+        state.reset()
+        self.assertIsNone(state.last_iter_mono)
+        self.assertEqual(evaluate_frame_stall(state, varied, 40.0, is_rtsp=True, sleep_jump_s=20.0), (False, False))
+
+        class _DummyWorker(CaptureWorkerMixin):
+            def __init__(self) -> None:
+                self.is_synthetic, self.is_file, self.source_fps = False, False, 15.0
+                self.target_width, self.target_height, self.width, self.height = None, None, 0, 0
+                self._stall_state = DecodeStallState(last_iter_mono=10.0, bad_frames=5)
+
+            def _open_backend_capture(self) -> MagicMock:
+                return MagicMock(isOpened=lambda: True)
+
+            def _configure_capture_dimensions(self) -> None:
+                pass
+
+        worker = _DummyWorker()
+        self.assertTrue(worker._open_capture())
+        self.assertIsNone(worker._stall_state.last_iter_mono)
+        self.assertEqual(worker._stall_state.bad_frames, 0)
+        self.assertEqual(evaluate_frame_stall(worker._stall_state, varied, 45.0, is_rtsp=True, sleep_jump_s=20.0), (False, False))
 
 
 if __name__ == "__main__":
