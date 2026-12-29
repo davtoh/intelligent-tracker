@@ -36,7 +36,7 @@ MPLBACKEND=Agg python -m unittest tests/test_camera_probe_guard.py tests/test_st
 
 Section: P0 — High-Severity CI Blocker, Secret Leaks, RTSP Recovery Loop & ONVIF/Beacon Safety
 
-- [ ] **dashboard/services/camera_source_bootstrap.py**: Only call `secret_store.resolve_camera_source(camera_id, raw_source)` in `_resolve_connect_source` (`L189-191`) when `isinstance(raw_source, str) and is_network_uri(raw_source)` (`RA-STILL-FAILING-6e4e7d` / PR #24 CI blocker). Set `coordinator.secret_store = None` in `tests/test_camera_probe_guard.py` (`L90`) and add a regression test ensuring non-network `"real"` is never mangled by `secret_store`.
+- [x] **dashboard/services/camera_source_bootstrap.py**: Only call `secret_store.resolve_camera_source(camera_id, raw_source)` in `_resolve_connect_source` (`L189-191`) when `isinstance(raw_source, str) and is_network_uri(raw_source)` (`RA-STILL-FAILING-6e4e7d` / PR #24 CI blocker). Set `coordinator.secret_store = None` in `tests/test_camera_probe_guard.py` (`L90`) and add a regression test ensuring non-network `"real"` is never mangled by `secret_store`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

@@ -21,7 +21,12 @@ from intelligent_tracker.camera_probe_guard import (
     run_bounded_camera_probe,
 )
 from intelligent_tracker.camera_resolver import CameraPathResolver
-from intelligent_tracker.video.uri_redaction import expand_env_tokens, redact_source_uri, redact_text_credentials
+from intelligent_tracker.video.uri_redaction import (
+    expand_env_tokens,
+    is_network_uri,
+    redact_source_uri,
+    redact_text_credentials,
+)
 
 logger = logging.getLogger("intelligent_tracker.camera_source_bootstrap")
 
@@ -185,14 +190,15 @@ def _construct_manager_safely(
 
 def _resolve_connect_source(coordinator: Any, camera_id: str, raw_source: Any) -> tuple[Any, Any]:
     """Return ``(connect_source, safe_logical_source)`` with secrets resolved strictly internally."""
+    if not (isinstance(raw_source, str) and is_network_uri(raw_source)):
+        return raw_source, raw_source
     secret_store = getattr(coordinator, "secret_store", None)
     connect_source = (
         secret_store.resolve_camera_source(camera_id, raw_source)
         if secret_store is not None
-        else (expand_env_tokens(raw_source) if isinstance(raw_source, str) else raw_source)
+        else expand_env_tokens(raw_source)
     )
-    safe_logical = redact_source_uri(raw_source) if isinstance(raw_source, str) else raw_source
-    return connect_source, safe_logical
+    return connect_source, redact_source_uri(raw_source)
 
 
 def bootstrap_camera_stream(
