@@ -305,6 +305,64 @@ class TestStep1Session9CredentialsAndSyncUI(unittest.TestCase):
         self.assertIn(".btn-toggle-password:not(:disabled):hover", css)
         self.assertNotIn("!important", css)
 
+    def test_consecutive_edit_resets_user_ip_and_port(self) -> None:
+        body = """
+        const els = {
+          'modal-camera-manager': makeEl('modal-camera-manager'), 'camera-config-form': makeEl('camera-config-form'),
+          'cam-id-input': makeEl('cam-id-input'), 'cam-name-input': makeEl('cam-name-input'),
+          'cam-source-input': makeEl('cam-source-input'), 'cam-type-select': makeEl('cam-type-select', { value: 'rtsp' }),
+          'cam-user-input': makeEl('cam-user-input'), 'cam-ip-input': makeEl('cam-ip-input', { value: '10.0.0.5' }),
+          'cam-port-input': makeEl('cam-port-input', { value: '8554' }), 'cam-pass-input': makeEl('cam-pass-input', { type: 'password' }),
+        };
+        const cams = [
+          { id: 'c1', name: 'A', source: 'rtsp://admin:pw@10.0.0.5/s', type: 'rtsp', status: 'online', fps: 15, enabled: true, source_username: 'admin' },
+          { id: 'c2', name: 'B', source: '0', type: 'usb', status: 'online', fps: 15, enabled: true },
+        ];
+        const fetchImpl = async (u) => ({ ok: true, json: async () => (u === '/api/cameras' ? cams : []) });
+        const { win, ctx } = makeEnv(els, fetchImpl);
+        vm.runInContext(fs.readFileSync(HELPERS, 'utf8'), ctx); vm.runInContext(fs.readFileSync(MGR, 'utf8'), ctx);
+        await new Promise(r => setTimeout(r, 15));
+        await win.CameraManager.editCamera('c1');
+        const s1 = { u: els['cam-user-input'].value, ip: els['cam-ip-input'].value, p: els['cam-port-input'].value };
+        els['cam-ip-input'].value = '192.168.1.99'; els['cam-port-input'].value = '5554';
+        await win.CameraManager.editCamera('c2');
+        console.log(JSON.stringify({ s1, s2: { u: els['cam-user-input'].value, ip: els['cam-ip-input'].value, p: els['cam-port-input'].value } }));
+        """.replace("HELPERS", json.dumps(str(JS_DIR / "camera_form_helpers.js"))).replace("MGR", json.dumps(str(STATIC_DIR / "camera_manager.js")))
+        res = _run_node([], body)
+        self.assertEqual(res["s1"], {"u": "admin", "ip": "", "p": "554"})
+        self.assertEqual(res["s2"], {"u": "", "ip": "", "p": "554"})
+
+    def test_studio_media_resyncs_and_clears_live_img_on_camera_update(self) -> None:
+        body = """
+        const tab = makeEl('tab-studio'), sel = makeEl('studio-camera-select', { value: 'c2' });
+        tab.classList.add('active');
+        const img = makeEl('studio-live-img', { src: '/stream/c2?annotated=false', dataset: { activeStreamSrc: '/stream/c2' } });
+        img.removeAttribute = function (k) { delete this.attrs[k]; if (k === 'src') this.src = ''; };
+        const { win, ctx } = makeEnv({ 'tab-studio': tab, 'studio-camera-select': sel, 'studio-live-img': img });
+        vm.runInContext(fs.readFileSync(STUDIO_M, 'utf8'), ctx);
+        win.dispatchEvent(new win.CustomEvent('cameras-updated', { detail: { cameras: [{ id: 'c3', name: 'Three' }] } }));
+        const switched = { val: sel.value, base: img.dataset.activeStreamSrc, src: img.src };
+        win.dispatchEvent(new win.CustomEvent('cameras-updated', { detail: { cameras: [] } }));
+        const cleared = { val: sel.value, base: img.dataset.activeStreamSrc || '', src: img.src };
+        tab.classList.remove('active'); sel.value = 'c3'; img.src = '/stream/c3?annotated=false'; img.dataset.activeStreamSrc = '/stream/c3';
+        win.dispatchEvent(new win.CustomEvent('cameras-updated', { detail: { cameras: [{ id: 'c4', name: 'Four' }] } }));
+        const hiddenSw = { val: sel.value, base: img.dataset.activeStreamSrc, src: img.src };
+        tab.classList.add('active'); let st = { activeCamera: 'c4', isVideo: false };
+        win.Studio = { getState: () => ({ ...st }), loadStudioChannels: async () => { st = { activeCamera: 'c5', isVideo: false }; } };
+        await win.StudioMedia.syncStudioCameras();
+        const chSw = { base: img.dataset.activeStreamSrc, src: img.src };
+        win.Studio.loadStudioChannels = async () => { st = { activeCamera: null, isVideo: false }; };
+        await win.StudioMedia.syncStudioCameras();
+        console.log(JSON.stringify({ switched, cleared, hiddenSw, chSw, chClr: { base: img.dataset.activeStreamSrc || '', src: img.src } }));
+        """.replace("STUDIO_M", json.dumps(str(JS_DIR / "studio_media.js")))
+        res = _run_node([], body)
+        self.assertEqual((res["switched"]["val"], res["switched"]["base"]), ("c3", "/stream/c3"))
+        self.assertTrue(res["switched"]["src"].startswith("/stream/c3?annotated=false&t="))
+        self.assertEqual(res["cleared"], {"val": "", "base": "", "src": ""})
+        self.assertEqual(res["hiddenSw"], {"val": "c4", "base": "/stream/c4", "src": ""})
+        self.assertTrue(res["chSw"]["src"].startswith("/stream/c5?annotated=false&t="))
+        self.assertEqual(res["chClr"], {"base": "", "src": ""})
+
 
 if __name__ == "__main__":
     unittest.main()

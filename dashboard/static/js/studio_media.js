@@ -11,9 +11,7 @@
 
   function resolveStudioMediaElement() {
     const vid = document.getElementById('studio-video-player');
-    if (vid && vid.style?.display !== 'none' && (vid.currentSrc || vid.src || vid.getAttribute?.('src'))) {
-      return vid;
-    }
+    if (vid && vid.style?.display !== 'none' && (vid.currentSrc || vid.src || vid.getAttribute?.('src'))) return vid;
     return document.getElementById('studio-live-img') || null;
   }
 
@@ -100,9 +98,7 @@
         if (window.MediaEmptyState) window.MediaEmptyState.setSource(img, streamUrl);
         else { if (img.style) img.style.display = 'block'; img.src = streamUrl; }
       }
-    } else if (img && !targetId && window.MediaEmptyState) {
-      window.MediaEmptyState.showEmpty(img, 'No Active Camera Feed', 'Select a camera or recorded video.');
-    }
+    } else if (img && !targetId) clearStudioLiveImage();
   }
 
   function detachStudioMedia() {
@@ -112,12 +108,20 @@
 
   let telemetryRedrawBound = false;
   function syncStudioCameras(ev) {
-    if (window.Studio?.loadStudioChannels) { window.Studio.loadStudioChannels(); return; }
-    const sel = document.getElementById('studio-camera-select'), cams = ev?.detail?.cameras;
-    if (!sel || !Array.isArray(cams)) return;
+    const active = Boolean(document.getElementById('tab-studio')?.classList?.contains('active'));
+    const syncImg = (p, n, v = false, pv = false) => {
+      if (n === p && v === pv) return; if (!n) return clearStudioLiveImage();
+      if (!active) document.getElementById('studio-live-img')?.removeAttribute?.('src');
+      attachStudioMedia(n, v, active); if (!v && active) syncStudioCameraTelemetry(n);
+    };
+    if (window.Studio?.loadStudioChannels) {
+      const s0 = window.Studio.getState?.(), pId = s0?.activeCamera || '', pVid = Boolean(s0?.isVideo);
+      return Promise.resolve(window.Studio.loadStudioChannels()).then(() => { const s1 = window.Studio.getState?.(); if (s1) syncImg(pId, s1.activeCamera || '', Boolean(s1.isVideo), pVid); });
+    }
+    const sel = document.getElementById('studio-camera-select'), cams = ev?.detail?.cameras; if (!sel || !Array.isArray(cams)) return;
     const prev = sel.value || '', esc = (s) => String(s ?? '').replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
     sel.innerHTML = cams.length ? cams.map((c) => `<option value="${esc(c.id)}">${esc(c.name ? `${c.name} (${c.id})` : c.id)}</option>`).join('') : '<option value="">No cameras available</option>';
-    sel.value = prev && cams.some((c) => c.id === prev) ? prev : (cams[0]?.id || '');
+    sel.value = prev && cams.some((c) => c.id === prev) ? prev : (cams[0]?.id || ''); syncImg(prev, sel.value);
   }
   function bindTelemetryRedraw() {
     if (telemetryRedrawBound || typeof window.addEventListener !== 'function') return;

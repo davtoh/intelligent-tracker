@@ -196,7 +196,9 @@
     if (inputCamId) { inputCamId.value = cam.id; inputCamId.disabled = true; }
     if (inputCamName) inputCamName.value = cam.name || '';
     if (inputCamSource) inputCamSource.value = maskSource(cam.source || '');
-    if (inputCamUser && cam.source_username) inputCamUser.value = cam.source_username;
+    if (inputCamUser) inputCamUser.value = cam.source_username || '';
+    if (inputCamIp) inputCamIp.value = '';
+    if (inputCamPort) inputCamPort.value = '554';
     if (inputCamPass) {
       inputCamPass.value = '';
       if (inputCamPass.dataset) inputCamPass.dataset.hasPassword = cam.has_password ? '1' : '';

@@ -116,7 +116,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **dashboard/static/camera_manager.js**: Reset `cam-user-input`, `cam-ip-input`, and `cam-port-input` across consecutive `editCamera` calls (`L194-200`), and update `dashboard/static/js/studio_media.js` (`L112-113`) so `cameras-updated` re-attaches or clears `#studio-live-img` when the active Studio camera changes or is removed (`RA-S9-FORM-STUDIO-SYNC`); add tests in `tests/test_step1_session9_credentials_and_sync_ui.py`.
+- [x] **dashboard/static/camera_manager.js**: Reset `cam-user-input`, `cam-ip-input`, and `cam-port-input` across consecutive `editCamera` calls (`L194-200`), and update `dashboard/static/js/studio_media.js` (`L112-113`) so `cameras-updated` re-attaches or clears `#studio-live-img` when the active Studio camera changes or is removed (`RA-S9-FORM-STUDIO-SYNC`); add tests in `tests/test_step1_session9_credentials_and_sync_ui.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 
