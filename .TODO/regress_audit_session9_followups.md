@@ -68,7 +68,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P0 — High-Severity CI Blocker, Secret Leaks, RTSP Recovery Loop & ONVIF/Beacon Safety
 
-- [ ] **intelligent_tracker/discovery/vendor_beacons.py**: Fix `parse_dahua_beacon_packet` (`L114-117`) so missing, `None`, or empty `IPv4Address` falls back cleanly to `addr[0]` instead of producing `"{}"` (`RA-S9-DAHUA-IP`); add regression test in `tests/test_step2_session9_onvif_and_beacons.py`.
+- [x] **intelligent_tracker/discovery/vendor_beacons.py**: Fix `parse_dahua_beacon_packet` (`L114-117`) so missing, `None`, or empty `IPv4Address` falls back cleanly to `addr[0]` instead of producing `"{}"` (`RA-S9-DAHUA-IP`); add regression test in `tests/test_step2_session9_onvif_and_beacons.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

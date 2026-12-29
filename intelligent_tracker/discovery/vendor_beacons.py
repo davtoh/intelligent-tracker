@@ -113,9 +113,11 @@ def parse_dahua_beacon_packet(data: bytes, addr: tuple[str, int]) -> Optional[Di
         info = payload if any(k in payload for k in ("DeviceType", "SerialNo", "MachineName")) else None
     if not isinstance(info, dict):
         return None
-    ip = str(info.get("IPv4Address") or {}).strip()
-    if isinstance(info.get("IPv4Address"), dict):
-        ip = str(info["IPv4Address"].get("IPAddress") or "").strip()
+    raw_ipv4 = info.get("IPv4Address")
+    if isinstance(raw_ipv4, dict):
+        ip = str(raw_ipv4.get("IPAddress") or "").strip()
+    else:
+        ip = raw_ipv4.strip() if isinstance(raw_ipv4, str) else ""
     ip = ip or addr[0]
     model = str(info.get("DeviceType") or info.get("MachineName") or "").strip()
     serial = str(info.get("SerialNo") or "").strip()

@@ -217,6 +217,7 @@ class TestVendorBeaconsAndPresets(unittest.TestCase):
         dahua = parse_dahua_beacon_packet(b"\x00" * 32 + dahua_body, ("192.168.1.71", 37810))
         assert dahua is not None
         self.assertEqual((dahua.details["vendor"], dahua.details["preset"]), ("dahua", "dahua"))
+        self.assertEqual(dahua.ip, "192.168.1.71")
 
         xm_hdr = struct.pack("<BBHIIII", 0xFF, 0x00, 0x00, 0, 0, 0, 0)
         xm = parse_xmeye_beacon_packet(xm_hdr + json.dumps({"NetWork.NetCommon": {"SN": "XM77", "DeviceName": "HI3516"}}).encode(), ("192.168.1.72", 34569))
@@ -235,6 +236,31 @@ class TestVendorBeaconsAndPresets(unittest.TestCase):
         assert v380 is not None
         self.assertTrue(v380.details["p2p_only"])
         self.assertIn("OpenIPC", v380.details["bridge_guidance"])
+
+    def test_dahua_beacon_ipv4_address_fallbacks(self) -> None:
+        fallback_cases: list[tuple[str, dict[str, object]]] = [
+            ("missing", {"DeviceType": "IPC-HDW"}),
+            ("none", {"DeviceType": "IPC-HDW", "IPv4Address": None}),
+            ("empty_str", {"DeviceType": "IPC-HDW", "IPv4Address": ""}),
+            ("whitespace_str", {"DeviceType": "IPC-HDW", "IPv4Address": "   "}),
+            ("empty_dict", {"DeviceType": "IPC-HDW", "IPv4Address": {}}),
+            ("dict_none_ip", {"DeviceType": "IPC-HDW", "IPv4Address": {"IPAddress": None}}),
+            ("non_str_value", {"DeviceType": "IPC-HDW", "IPv4Address": 12345}),
+        ]
+        for label, info in fallback_cases:
+            with self.subTest(case=label):
+                body = json.dumps({"params": {"deviceInfo": info}}).encode("utf-8")
+                cam = parse_dahua_beacon_packet(b"\x00" * 32 + body, ("192.168.1.88", 37810))
+                assert cam is not None
+                self.assertEqual(cam.ip, "192.168.1.88")
+                self.assertEqual(cam.id, "dahua_192_168_1_88")
+                self.assertNotIn("{}", cam.source)
+                self.assertIn("rtsp://192.168.1.88:554/", cam.source)
+
+        str_body = json.dumps({"params": {"deviceInfo": {"DeviceType": "IPC-HDW", "IPv4Address": " 192.168.1.91 "}}}).encode("utf-8")
+        str_cam = parse_dahua_beacon_packet(b"\x00" * 32 + str_body, ("192.168.1.88", 37810))
+        assert str_cam is not None
+        self.assertEqual(str_cam.ip, "192.168.1.91")
 
     def test_probe_vendor_beacons_handles_oserror_and_scanner_merges_by_ip(self) -> None:
         with patch("intelligent_tracker.discovery.vendor_beacons.socket.socket", side_effect=OSError("port blocked")):
