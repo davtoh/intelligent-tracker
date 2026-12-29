@@ -149,6 +149,9 @@ def _parse_onvif_packet(data: bytes, addr: tuple[str, int]) -> Optional[Discover
     except ET.ParseError:
         return None
     xaddrs, scopes_raw = _extract_probe_fields(root)
+    has_probe_match = any(_local_tag(elem.tag) == "ProbeMatch" for elem in root.iter())
+    if not has_probe_match and not xaddrs:
+        return None
     safe_xaddrs = [redact_source_uri(u) for u in xaddrs]
     xaddr = safe_xaddrs[0] if safe_xaddrs else ""
     scopes, scope_meta = _parse_scopes(scopes_raw)

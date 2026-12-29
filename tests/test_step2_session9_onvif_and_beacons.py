@@ -132,6 +132,27 @@ class TestOnvifWsDiscovery(unittest.TestCase):
         self.assertEqual(cams[0].details["model"], "IPC-200")
         self.assertIsNone(_parse_onvif_packet(b"not xml at all", ("192.168.1.99", 3702)))
 
+    def test_parse_onvif_packet_requires_probe_match_or_xaddrs(self) -> None:
+        addr = ("192.168.1.99", 3702)
+        for noise in (
+            b"<foo><bar>hello</bar></foo>",
+            b'<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body><Probe/></env:Body></env:Envelope>',
+            b'<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body><Fault/></env:Body></env:Envelope>',
+            b'<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body><XAddrs>   </XAddrs></env:Body></env:Envelope>',
+        ):
+            with self.subTest(payload=noise[:40]):
+                self.assertIsNone(_parse_onvif_packet(noise, addr))
+
+        probe_only = b'<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"><s:Body><d:ProbeMatch/></s:Body></s:Envelope>'
+        cam_pm = _parse_onvif_packet(probe_only, addr)
+        assert cam_pm is not None
+        self.assertEqual(cam_pm.details["onvif_service"], "http://192.168.1.99/onvif/device_service")
+
+        xaddr_only = b'<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"><s:Body><d:ResolveMatch><d:XAddrs>http://192.168.1.99/onvif/device_service</d:XAddrs></d:ResolveMatch></s:Body></s:Envelope>'
+        cam_xa = _parse_onvif_packet(xaddr_only, addr)
+        assert cam_xa is not None
+        self.assertEqual(cam_xa.details["xaddr"], "http://192.168.1.99/onvif/device_service")
+
 
 class TestOnvifSoapClient(unittest.TestCase):
     def test_ssrf_url_validation(self) -> None:

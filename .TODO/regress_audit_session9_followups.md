@@ -132,7 +132,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **intelligent_tracker/discovery/onvif.py**: Require `<ProbeMatch>` or `<XAddrs>` in `_parse_onvif_packet` (`L155-177`) before emitting a `DiscoveredCamera` so unrelated UDP 3702 XML traffic never creates phantom entries (`RA-S9-ONVIF-PHANTOM`); add test in `tests/test_step2_session9_onvif_and_beacons.py`.
+- [x] **intelligent_tracker/discovery/onvif.py**: Require `<ProbeMatch>` or `<XAddrs>` in `_parse_onvif_packet` (`L155-177`) before emitting a `DiscoveredCamera` so unrelated UDP 3702 XML traffic never creates phantom entries (`RA-S9-ONVIF-PHANTOM`); add test in `tests/test_step2_session9_onvif_and_beacons.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 
