@@ -18,6 +18,7 @@ from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.services.diagnostic_bridge import capture_runtime_exception
 from dashboard.services.recording_transcode_helper import get_active_recording_provenance
 from dashboard.services.stream_worker_io import sync_profiler_sources
+from intelligent_tracker.video.uri_redaction import redact_text_credentials
 
 logger = logging.getLogger("intelligent_tracker.dashboard.worker.recovery")
 
@@ -56,7 +57,7 @@ def publish_error_placeholders(
             manager._latest_telemetry["status"] = "error"
             manager._latest_telemetry["fps"] = 0.0
             manager._latest_telemetry["error_code"] = err_code
-            manager._latest_telemetry["error_msg"] = err_msg
+            manager._latest_telemetry["error_msg"] = redact_text_credentials(err_msg)
 
 
 def handle_worker_exception(
@@ -70,14 +71,16 @@ def handle_worker_exception(
     """Record a transient worker exception without crashing the StreamWorker thread."""
     consecutive_errors += 1
     camera_id = getattr(manager, "camera_id", "unknown")
+    safe_exc = redact_text_credentials(exc)
+    logged_exc: BaseException = exc if safe_exc == str(exc) else RuntimeError(safe_exc).with_traceback(exc.__traceback__)
     capture_runtime_exception(
-        exc,
-        context={"thread_name": "StreamManagerWorker", "camera_id": camera_id, "stage": stage},
+        logged_exc,
+        context={"thread_name": "StreamManagerWorker", "camera_id": camera_id, "stage": stage, "error_msg": safe_exc},
     )
-    err_msg = f"Pipeline {stage} error: {exc}"
+    err_msg = f"Pipeline {stage} error: {safe_exc}"
     logger.warning(
         "StreamWorker [%s] transient error #%d (%s): %s",
-        camera_id, consecutive_errors, stage, exc,
+        camera_id, consecutive_errors, stage, safe_exc,
     )
     CameraHealthManager().set_error(camera_id, err_msg, error_code="PIPELINE_ERROR")
     if consecutive_errors > error_threshold or getattr(manager, "_latest_jpeg", None) is None:

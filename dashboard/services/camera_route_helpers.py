@@ -4,6 +4,8 @@ import logging
 from typing import Any
 
 from dashboard.services.camera_diagnostics import collect_active_usb_metadata
+from dashboard.services.camera_discovery_match import annotate_discovered_cameras
+from dashboard.services.camera_secret_store import sanitize_camera_payload
 from intelligent_tracker.discovery import discover_all_cameras
 
 logger = logging.getLogger("intelligent_tracker.dashboard.services.camera_route_helpers")
@@ -16,16 +18,22 @@ def split_csv(value: Any) -> Any:
     return value
 
 
+def _pool_secret_store(pool: Any) -> Any:
+    cfg_store = getattr(pool, "_config_store", None)
+    return getattr(cfg_store, "secret_store", None)
+
+
 def add_camera_from_request(pool: Any, req: Any) -> Any:
-    """Register ``req`` in ``pool`` (blocking: may open capture hardware) and return its config."""
+    """Register ``req`` in ``pool`` (blocking: may open capture hardware) and return its redacted config."""
     pool.add_camera(
         camera_id=req.id, name=req.name, source=req.source, cam_type=req.type or "rtsp",
         detector=req.detector, tracker=req.tracker, confidence=req.confidence,
         classes=split_csv(req.classes), tracked_categories=split_csv(req.tracked_categories),
         enabled=req.enabled if req.enabled is not None else True, autostart=True,
         details=req.details, armed=bool(req.armed), agnostic_nms=req.agnostic_nms,
+        password=getattr(req, "password", None),
     )
-    return pool.camera_configs.get(req.id)
+    return sanitize_camera_payload(pool.camera_configs.get(req.id), _pool_secret_store(pool))
 
 
 def update_camera_from_request(pool: Any, camera_id: str, req: Any) -> bool:
@@ -35,11 +43,17 @@ def update_camera_from_request(pool: Any, camera_id: str, req: Any) -> bool:
         enabled=req.enabled, detector=req.detector, tracker=req.tracker,
         confidence=req.confidence, classes=split_csv(req.classes),
         tracked_categories=split_csv(req.tracked_categories), armed=req.armed,
-        agnostic_nms=req.agnostic_nms,
+        agnostic_nms=req.agnostic_nms, password=getattr(req, "password", None),
     ))
 
 
-def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, include_lan_rtsp: bool) -> list[dict]:
+def discover_cameras_sync(
+    pool: Any,
+    include_usb: bool,
+    include_onvif: bool,
+    include_lan_rtsp: bool,
+    include_vendor_beacons: bool = True,
+) -> list[dict]:
     """Run hardware/network discovery with bounded USB probing so a wedged driver never hangs Scan."""
     from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
 
@@ -53,6 +67,7 @@ def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, inc
                 include_usb=True,
                 include_onvif=False,
                 include_lan_rtsp=False,
+                include_vendor_beacons=False,
                 mock_fallback=False,
                 active_indices=active_indices,
                 active_devices=active_devices,
@@ -64,11 +79,13 @@ def discover_cameras_sync(pool: Any, include_usb: bool, include_onvif: bool, inc
         include_usb=False,
         include_onvif=include_onvif,
         include_lan_rtsp=include_lan_rtsp,
+        include_vendor_beacons=include_vendor_beacons,
         mock_fallback=not usb_cams,
         active_indices=active_indices,
         active_devices=active_devices,
     )
-    return [c.to_dict() for c in [*usb_cams, *net_cams]]
+    payload = [c.to_dict() for c in [*usb_cams, *net_cams]]
+    return annotate_discovered_cameras(payload, pool)
 
 
 def release_camera_handles() -> dict[str, Any]:
@@ -93,7 +110,7 @@ def run_bounded_hw_call(source: Any, label: str, fn: Any, *args: Any, **kwargs: 
 
 def build_update_response(pool: Any, camera_id: str, success: bool) -> tuple[int, dict[str, Any]]:
     """Map ``update_camera`` outcome to (HTTP status, body); failed restarts are explicit/degraded."""
-    camera = pool.camera_configs.get(camera_id)
+    camera = sanitize_camera_payload(pool.camera_configs.get(camera_id), _pool_secret_store(pool))
     if success:
         return 200, {"status": "success", "camera": camera}
     return 502, {

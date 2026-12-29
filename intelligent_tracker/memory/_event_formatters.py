@@ -17,7 +17,6 @@ from intelligent_tracker.events.types import (
     ZoneEvent,
 )
 from intelligent_tracker.memory._event_format_helpers import (
-    CANONICAL_SEVERITIES,
     _append_severity_tag,
     _attach_media_provenance,
     _format_dwell_window,

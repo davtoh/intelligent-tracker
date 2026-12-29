@@ -10,19 +10,14 @@ import numpy as np
 
 from intelligent_tracker.camera_device import CameraDeviceHandler
 from intelligent_tracker.video.capture_helpers import (
-    can_retry_reconnect,
-    compute_capture_timing,
-    compute_reconnect_backoff,
-    handle_file_eof,
-    mark_reconnect_exhausted,
-    probe_capture_dimensions,
-    requires_physical_camera,
-    resolve_physical_webcam_index,
-    rewind_or_reopen_loop_video,
+    DecodeStallState, can_retry_reconnect, compute_capture_timing, compute_reconnect_backoff,
+    handle_file_eof, mark_reconnect_exhausted, open_rtsp_ffmpeg_capture, probe_capture_dimensions,
+    process_frame_stall, requires_physical_camera, resolve_physical_webcam_index, rewind_or_reopen_loop_video,
 )
 from intelligent_tracker.video.frame_timing import advance_frame_deadline, read_media_time_s
 from intelligent_tracker.video.seek_helper import apply_pending_seek, compute_video_duration_s
 from intelligent_tracker.video.synthetic import SyntheticFrameGenerator
+from intelligent_tracker.video.uri_redaction import is_network_uri, redact_source_uri, redact_text_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +46,11 @@ def _step_capture_iteration(
     if not ret or frame is None:
         keep, consecutive_empty, reconnect_attempts = worker._handle_read_failure(guard, consecutive_empty, reconnect_attempts)
         return keep, next_deadline, consecutive_empty, reconnect_attempts
-    worker._needs_warmup, consecutive_empty, reconnect_attempts = False, 0, 0
+    keep, recycled, consecutive_empty, reconnect_attempts = process_frame_stall(
+        worker, guard, frame, loop_start, consecutive_empty, reconnect_attempts,
+    )
+    if recycled:
+        return keep, next_deadline, consecutive_empty, reconnect_attempts
     media_t = read_media_time_s(worker._cap, worker.is_file, effective_fps)
     deadline = advance_frame_deadline(next_deadline, min_frame_time)
     next_deadline = deadline if deadline is not None else next_deadline
@@ -104,7 +103,7 @@ class CaptureWorkerMixin:
         elif s.isdigit():
             self.is_webcam = True
             self.source = int(s)
-        elif s.startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        elif is_network_uri(s):
             self.is_rtsp = True
         elif os.path.exists(s):
             self.is_file = True
@@ -126,7 +125,7 @@ class CaptureWorkerMixin:
                 self.source = int(self.source)
                 self.is_webcam = True
             except (ValueError, TypeError):
-                self.is_rtsp = s.startswith("rtsp")
+                self.is_rtsp = is_network_uri(s)
 
     def _open_backend_capture(self) -> Any:
         """Instantiate cv2.VideoCapture handle for configured backend."""
@@ -140,8 +139,7 @@ class CaptureWorkerMixin:
                 return cv2.VideoCapture(0, backend)
             return cap
         if self.is_rtsp:
-            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|buffer_size;102400"
-            return cv2.VideoCapture(str(self.source), cv2.CAP_FFMPEG)
+            return open_rtsp_ffmpeg_capture(str(self.source), timeout_s=max(2.0, float(getattr(self, "read_timeout", 2.0)) * 2.5))
         if self.is_webcam:
             logical, dev_name = getattr(self, "logical_source", None), getattr(self, "device_name", None)
             target = resolve_physical_webcam_index(self.source, logical, dev_name)
@@ -152,7 +150,7 @@ class CaptureWorkerMixin:
             return cap
         if self.is_file:
             if not os.path.exists(str(self.source)):
-                logger.warning("Video file not found for capture: %s", self.source)
+                logger.warning("Video file not found for capture: %s", redact_source_uri(self.source))
                 return None
             return cv2.VideoCapture(self.source)
         return cv2.VideoCapture(self.source)
@@ -189,9 +187,11 @@ class CaptureWorkerMixin:
             self._configure_capture_dimensions()
             self._duration_s = compute_video_duration_s(self._cap, self.source_fps, self.is_file)
             self._is_connected, self._needs_warmup = True, True
+            if getattr(self, "_stall_state", None) is not None:
+                self._stall_state.reset()
             return True
         except Exception as e:
-            logger.warning("Error opening video capture '%s': %s", self.source, e)
+            logger.warning("Error opening video capture '%s': %s", redact_source_uri(self.source), redact_text_credentials(e))
             self._is_connected = False
             return False
 
@@ -207,11 +207,11 @@ class CaptureWorkerMixin:
         delay = compute_reconnect_backoff(
             reconnect_attempts, base_delay=self.reconnect_delay, max_backoff=getattr(self, "max_reconnect_backoff", 30.0),
         )
-        logger.info("VideoSource '%s': Attempting reconnect #%d in %.1fs...", self.source, reconnect_attempts, delay)
+        logger.info("VideoSource '%s': Attempting reconnect #%d in %.1fs...", redact_source_uri(self.source), reconnect_attempts, delay)
         if self._stop_event.wait(timeout=delay):
             return False, reconnect_attempts
         if self._open_capture():
-            logger.info("VideoSource '%s': Successfully reconnected.", self.source)
+            logger.info("VideoSource '%s': Successfully reconnected.", redact_source_uri(self.source))
             return True, 0
         return True, reconnect_attempts
 
@@ -317,11 +317,13 @@ class CaptureWorkerMixin:
         reconnect_attempts, consecutive_empty = 0, 0
         effective_fps, min_frame_time = compute_capture_timing(self)
         guard, next_deadline = self._get_read_guard(), time.monotonic()
+        self._stall_state = DecodeStallState()
         try:
             while self._running:
                 if self._is_paused:
                     self._pause_event.wait(timeout=0.25)
                     self._last_frame_time = None
+                    self._stall_state.last_iter_mono = None
                     next_deadline = time.monotonic()
                     continue
                 ok, next_deadline, consecutive_empty, reconnect_attempts = _step_capture_iteration(

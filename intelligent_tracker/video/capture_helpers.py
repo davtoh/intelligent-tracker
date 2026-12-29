@@ -5,6 +5,15 @@ from typing import Any
 import cv2
 import numpy as np
 
+from intelligent_tracker.video.capture_stall import (
+    DecodeStallState,
+    build_rtsp_ffmpeg_options,
+    evaluate_frame_stall,
+    is_corrupt_decoded_frame,
+    open_rtsp_ffmpeg_capture,
+    process_frame_stall,
+    recycle_stalled_capture,
+)
 from intelligent_tracker.video.frame_timing import resolve_effective_fps
 
 logger = logging.getLogger(__name__)
@@ -131,7 +140,9 @@ def can_retry_reconnect(worker: Any, reconnect_attempts: int) -> bool:
 
 def mark_reconnect_exhausted(worker: Any, message: str = "Stream closed and reconnect exhausted.") -> None:
     """Stop worker, mark EOF, and enqueue None sentinel when reconnect attempts are exhausted."""
-    logger.error("VideoSource '%s': %s", worker.source, message)
+    from intelligent_tracker.video.uri_redaction import redact_source_uri, redact_text_credentials
+
+    logger.error("VideoSource '%s': %s", redact_source_uri(worker.source), redact_text_credentials(message))
     worker._running = False
     worker._eof = True
     q = getattr(worker, "_queue", None)
@@ -208,14 +219,21 @@ def handle_read_failure_helper(
 
 
 __all__ = [
+    "DecodeStallState",
+    "build_rtsp_ffmpeg_options",
     "can_retry_reconnect",
     "compute_aspect_bounds",
     "compute_capture_timing",
     "compute_reconnect_backoff",
+    "evaluate_frame_stall",
     "handle_file_eof",
     "handle_read_failure_helper",
+    "is_corrupt_decoded_frame",
     "mark_reconnect_exhausted",
+    "open_rtsp_ffmpeg_capture",
     "probe_capture_dimensions",
+    "process_frame_stall",
+    "recycle_stalled_capture",
     "requires_physical_camera",
     "resolve_physical_webcam_index",
     "rewind_or_reopen_loop_video",

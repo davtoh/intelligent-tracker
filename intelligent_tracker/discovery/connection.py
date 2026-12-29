@@ -13,6 +13,7 @@ import numpy as np
 from intelligent_tracker.camera_device import CameraDeviceHandler
 from intelligent_tracker.discovery.network import check_port_open
 from intelligent_tracker.events import frame_to_base64
+from intelligent_tracker.video.uri_redaction import redact_source_uri, redact_text_credentials
 
 
 def _test_synthetic_source(source: Any) -> Optional[Dict[str, Any]]:
@@ -38,18 +39,25 @@ def _test_synthetic_source(source: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
+_DEFAULT_PROBE_PORTS = {"rtsp": 554, "rtsps": 322, "http": 80, "https": 443}
+
+
 def _check_network_reachability(source: Any, timeout: float) -> Optional[Dict[str, Any]]:
-    """Fast reachability check for RTSP/HTTP streams to prevent FFmpeg 30s block."""
-    if isinstance(source, str) and (source.startswith("rtsp://") or source.startswith("http://")):
+    """Fast reachability check for RTSP/HTTP streams (IPv4/IPv6) to prevent FFmpeg 30s block."""
+    if not isinstance(source, str):
+        return None
+    lower_src = source.strip().lower()
+    if lower_src.startswith(("rtsp://", "rtsps://", "http://", "https://")):
         try:
-            parsed = urllib.parse.urlparse(source)
+            parsed = urllib.parse.urlparse(source.strip())
             host = parsed.hostname
-            port = parsed.port or (554 if source.startswith("rtsp://") else 80)
+            port = parsed.port or _DEFAULT_PROBE_PORTS.get(parsed.scheme.lower(), 80)
             if host and not check_port_open(host, port, timeout=min(timeout, 0.4)):
+                display_host = f"[{host}]" if ":" in host else host
                 return {
                     "success": False,
-                    "source": str(source),
-                    "error": f"Network camera {host}:{port} is unreachable (port closed or host offline)",
+                    "source": redact_source_uri(source),
+                    "error": f"Network camera {display_host}:{port} is unreachable (port closed or host offline)",
                 }
         except Exception:
             pass
@@ -72,7 +80,7 @@ def _format_capture_open_error(source: Any) -> str:
             f"Device #{source} ('{friendly_name}') was detected, but is currently locked by another "
             f"process or streaming session. Close other video apps or release blocked cameras."
         )
-    return f"Could not open video capture device #{source} or RTSP stream (device not present or inaccessible)."
+    return f"Could not open video capture device #{redact_source_uri(source)} or RTSP stream (device not present or inaccessible)."
 
 
 def _decode_snapshot(cap: Any, source: Any, backend_name: str) -> Dict[str, Any]:
@@ -81,7 +89,7 @@ def _decode_snapshot(cap: Any, source: Any, backend_name: str) -> Dict[str, Any]
     if not ret or not CameraDeviceHandler.validate_frame(frame):
         return {
             "success": False,
-            "source": str(source),
+            "source": redact_source_uri(source),
             "error": "Stream opened but failed to decode video frame",
         }
 
@@ -91,7 +99,7 @@ def _decode_snapshot(cap: Any, source: Any, backend_name: str) -> Dict[str, Any]
 
     return {
         "success": True,
-        "source": str(source),
+        "source": redact_source_uri(source),
         "resolution": f"{w}x{h}",
         "width": w,
         "height": h,
@@ -127,15 +135,15 @@ def test_camera_connection(source: Any, timeout: float = 3.0) -> Dict[str, Any]:
         if not cap or not cap.isOpened():
             return {
                 "success": False,
-                "source": str(source),
+                "source": redact_source_uri(source),
                 "error": _format_capture_open_error(source),
             }
         return _decode_snapshot(cap, source, backend_name)
     except Exception as e:
         return {
             "success": False,
-            "source": str(source),
-            "error": str(e),
+            "source": redact_source_uri(source),
+            "error": redact_text_credentials(e),
         }
     finally:
         CameraDeviceHandler.safe_release(cap, settle_delay=0.2)

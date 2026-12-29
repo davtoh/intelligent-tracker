@@ -49,8 +49,11 @@ class CameraNode(WorldNode):
             self.node_id = self.camera_id
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize camera node with sorted child ID lists."""
+        """Serialize camera node with redacted source and sorted child ID lists."""
+        from intelligent_tracker.video.uri_redaction import redact_source_uri
+
         data = asdict(self)
+        data["source"] = redact_source_uri(self.source)
         data["zone_ids"] = sorted(self.zone_ids)
         data["tripwire_ids"] = sorted(self.tripwire_ids)
         return data

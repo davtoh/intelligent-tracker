@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 def _prune_expired_and_count(registry: "StreamSubscriberRegistry") -> int:
     """Prune expired subscriber leases (caller must hold registry._lock) and return count."""
-    now = time.time()
+    now = time.monotonic()
     expired = [sid for sid, last_seen in registry._subscribers.items() if (now - last_seen) > registry.lease_ttl]
     for sid in expired:
         registry._subscribers.pop(sid, None)
@@ -44,28 +44,16 @@ class StreamSubscriberRegistry:
         self._expired_modes: Dict[str, Any] = {}
         self._ws_subscribers: List[Any] = []
         self._lock = threading.Lock()
-        self._is_hibernating: bool = False
+        self.is_hibernating: bool = False
         self.resume_callback = resume_callback
         self.lease_ttl = lease_ttl
-
-    @property
-    def is_hibernating(self) -> bool:
-        """Return whether the stream is currently hibernating (thread-safe)."""
-        with self._lock:
-            return self._is_hibernating
-
-    @is_hibernating.setter
-    def is_hibernating(self, val: bool) -> None:
-        """Update hibernation flag under the registry leaf lock."""
-        with self._lock:
-            self._is_hibernating = bool(val)
 
     def add_subscriber(
         self, sub_id: Optional[str] = None, annotated: bool = True, *, thumbnail_only: bool = False,
     ) -> str:
         """Register an active client subscriber (MJPEG, WS, or thumbnail-only lease)."""
         token = str(sub_id) if sub_id else uuid.uuid4().hex
-        now = time.time()
+        now = time.monotonic()
         with self._lock:
             self._subscribers[token] = now
             self._subscriber_modes[token] = "thumbnail" if thumbnail_only else bool(annotated)
@@ -83,9 +71,9 @@ class StreamSubscriberRegistry:
         should_resume = False
         with self._lock:
             if sub_id in self._subscribers:
-                self._subscribers[sub_id] = time.time()
+                self._subscribers[sub_id] = time.monotonic()
             elif sub_id in self._expired_modes:
-                self._subscribers[sub_id] = time.time()
+                self._subscribers[sub_id] = time.monotonic()
                 self._subscriber_modes[sub_id] = self._expired_modes.pop(sub_id)
                 should_resume = True
         if should_resume and self.resume_callback is not None:

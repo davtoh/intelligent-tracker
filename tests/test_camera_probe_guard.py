@@ -7,7 +7,11 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from dashboard.services.camera_diagnostics import CameraHealthManager
-from dashboard.services.camera_source_bootstrap import bootstrap_camera_stream, probe_source_readiness
+from dashboard.services.camera_source_bootstrap import (
+    _resolve_connect_source,
+    bootstrap_camera_stream,
+    probe_source_readiness,
+)
 from intelligent_tracker.camera_probe_guard import (
     CameraProbeGuard,
     CameraProbeTimeoutError,
@@ -90,6 +94,8 @@ class TestCameraProbeGuard(unittest.TestCase):
         coordinator = MagicMock()
         coordinator.streams = {}
         coordinator.world_graph = None
+        coordinator.secret_store = None
+        self.addCleanup(CameraHealthManager()._reports.pop, "usb_timeout_test", None)
         with patch("dashboard.services.camera_source_bootstrap.capture_runtime_exception") as mock_cap:
             mgr = bootstrap_camera_stream(
                 coordinator,
@@ -105,6 +111,44 @@ class TestCameraProbeGuard(unittest.TestCase):
         self.assertEqual(report.status, "error")
         self.assertEqual(report.error_code, "PROBE_TIMEOUT")
         self.assertIn("DirectShow/MSMF", report.suggested_action or "")
+
+    def test_non_network_source_skips_secret_store_and_preserves_probe_guard(self) -> None:
+        coordinator = MagicMock()
+        coordinator.streams = {}
+        coordinator.world_graph = None
+
+        for src in ("real", 0, "0", "synthetic", "videos/sample.mp4"):
+            connect_src, safe_logical = _resolve_connect_source(coordinator, "cam_hw", src)
+            self.assertEqual(connect_src, src)
+            self.assertEqual(safe_logical, src)
+            coordinator.secret_store.resolve_camera_source.assert_not_called()
+
+        masked_rtsp = "rtsp://admin:****@192.0.2.10:554/stream1"
+        resolved_rtsp = "rtsp://admin:secret@192.0.2.10:554/stream1"
+        coordinator.secret_store.resolve_camera_source.return_value = resolved_rtsp
+        connect_src, safe_logical = _resolve_connect_source(coordinator, "cam_rtsp", masked_rtsp)
+        self.assertEqual(connect_src, resolved_rtsp)
+        self.assertEqual(safe_logical, masked_rtsp)
+        coordinator.secret_store.resolve_camera_source.assert_called_once_with("cam_rtsp", masked_rtsp)
+
+        coordinator.secret_store.resolve_camera_source.reset_mock()
+        resolver = MagicMock()
+        resolver.resolve_camera_source.return_value = (
+            "real",
+            {"status": "error", "error_code": "NO_PHYSICAL_CAMERA_AVAILABLE"},
+        )
+        self.addCleanup(CameraHealthManager()._reports.pop, "usb_non_network_test", None)
+        mgr = bootstrap_camera_stream(
+            coordinator,
+            "usb_non_network_test",
+            {"name": "USB Camera", "source": "real", "enabled": True},
+            start=False,
+            resolver=resolver,
+        )
+        self.assertIsNone(mgr)
+        coordinator.secret_store.resolve_camera_source.assert_not_called()
+        resolver.resolve_camera_source.assert_called_once()
+        self.assertEqual(resolver.resolve_camera_source.call_args.args[0], "real")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Multi-Protocol Camera Discovery Aggregator.
 
 Coordinates concurrent hardware USB capture probing, ONVIF WS-Discovery,
-and LAN RTSP port sweeping into a unified device inventory.
+passive/active vendor UDP beacons, and LAN RTSP port sweeping.
 """
 
 from collections.abc import Collection
@@ -13,10 +13,35 @@ from intelligent_tracker.discovery.onvif import probe_onvif_devices
 from intelligent_tracker.discovery.rtsp import discover_rtsp_devices
 from intelligent_tracker.discovery.types import DiscoveredCamera
 from intelligent_tracker.discovery.usb import find_physical_cameras
+from intelligent_tracker.discovery.vendor_beacons import probe_vendor_beacons
+
+_MERGE_DETAIL_KEYS = (
+    "vendor", "protocol", "preset", "model", "serial", "firmware", "p2p_only", "bridge_guidance",
+)
+
+
+def _merge_discovered_by_ip(
+    existing: List[DiscoveredCamera],
+    incoming: List[DiscoveredCamera],
+) -> None:
+    """Merge vendor beacon metadata into IP-matched devices; append new devices."""
+    by_ip: Dict[str, DiscoveredCamera] = {c.ip: c for c in existing if c.ip}
+    for cam in incoming:
+        if cam.ip and cam.ip in by_ip:
+            target = by_ip[cam.ip]
+            for key in _MERGE_DETAIL_KEYS:
+                if key in cam.details and key not in target.details:
+                    target.details[key] = cam.details[key]
+            if cam.details.get("model") and target.name.startswith(("ONVIF Device", "ONVIF Camera")):
+                target.name = cam.name
+            continue
+        existing.append(cam)
+        if cam.ip:
+            by_ip[cam.ip] = cam
 
 
 def _resolve_empty_fallbacks(mock_fallback: bool) -> List[DiscoveredCamera]:
-    """Generates synthetic or Docker notice fallback camera when no devices are detected."""
+    """Generate synthetic or Docker notice fallback camera when no devices are detected."""
     if CameraDeviceHandler.is_container_environment():
         return [
             DiscoveredCamera(
@@ -56,34 +81,32 @@ def discover_all_cameras(
     mock_fallback: bool = False,
     active_indices: Optional[Collection[int]] = None,
     active_devices: Optional[Dict[int, Dict[str, Any]]] = None,
+    include_vendor_beacons: bool = True,
 ) -> List[DiscoveredCamera]:
-    """
-    Central discovery routine scanning USB webcams, ONVIF devices,
-    and open RTSP LAN ports concurrently.
-    """
+    """Scan USB webcams, ONVIF devices, vendor LAN beacons, and open RTSP LAN ports."""
     results: List[DiscoveredCamera] = []
 
     if include_usb:
-        usb_cams = find_physical_cameras(
-            active_indices=active_indices,
-            active_devices=active_devices,
+        results.extend(
+            find_physical_cameras(
+                active_indices=active_indices,
+                active_devices=active_devices,
+            )
         )
-        results.extend(usb_cams)
 
     if include_onvif:
-        onvif_cams = probe_onvif_devices(timeout=1.0)
-        results.extend(onvif_cams)
+        results.extend(probe_onvif_devices(timeout=1.0))
+
+    if include_vendor_beacons:
+        _merge_discovered_by_ip(results, probe_vendor_beacons(timeout=0.8))
 
     if include_lan_rtsp:
-        # Avoid redundant scans for already found ONVIF IPs
         existing_ips = {c.ip for c in results if c.ip}
         _, subnet_ips = get_local_subnet_ips(max_hosts=32)
         filtered_ips = [ip for ip in subnet_ips if ip not in existing_ips]
-        rtsp_cams = discover_rtsp_devices(subnet_ips=filtered_ips, timeout=0.2, max_workers=24)
-        results.extend(rtsp_cams)
+        results.extend(discover_rtsp_devices(subnet_ips=filtered_ips, timeout=0.2, max_workers=24))
 
     if not results:
         results.extend(_resolve_empty_fallbacks(mock_fallback))
 
     return results
-

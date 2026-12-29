@@ -1,12 +1,4 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-"""
-Intelligent Tracker - Persistent Camera Configuration Store.
-
-Manages thread-safe loading, saving, seeding (including legacy ``STREAM_SOURCE``
-bootstrapping), and atomic in-memory updates for ``configs/cameras.json``.
-"""
-
+"""Persistent Camera Configuration Store for ``configs/cameras.json``."""
 import json
 import logging
 import os
@@ -14,6 +6,7 @@ import threading
 import time
 from typing import Any
 
+from dashboard.services.camera_secret_store import CameraSecretStore
 from intelligent_tracker.camera_resolver import CameraPathResolver
 from intelligent_tracker.pipeline.config import is_synthetic_source
 
@@ -80,9 +73,10 @@ def _normalize_camera_payload(data: Any) -> tuple[dict[str, dict[str, Any]], boo
 class CameraConfigStore:
     """Thread-safe JSON-backed repository for camera channel configurations."""
 
-    def __init__(self, config_file: str = "configs/cameras.json", lock: Any = None) -> None:
+    def __init__(self, config_file: str = "configs/cameras.json", lock: Any = None, secrets_path: str | None = None) -> None:
         self.config_file = config_file
         self._lock = lock or threading.RLock()
+        self.secret_store = CameraSecretStore(config_file=config_file, secrets_path=secrets_path)
         self.camera_configs: dict[str, dict[str, Any]] = {}
 
     def load_cameras(self) -> tuple[dict[str, dict[str, Any]], bool]:
@@ -102,11 +96,12 @@ class CameraConfigStore:
             seeded = True
 
         healed = heal_non_synthetic_mock_cameras(loaded)
+        migrated = self.secret_store.migrate_inline_secrets(loaded)
         with self._lock:
             self.camera_configs.clear()
             self.camera_configs.update(loaded)
             result = self.camera_configs
-        if healed and configs_loaded:
+        if (healed or migrated) and configs_loaded:
             self.save_cameras()
         return result, seeded
 
@@ -126,21 +121,14 @@ class CameraConfigStore:
         detector: str | None = None, tracker: str | None = None, confidence: float | None = None,
         classes: list[str] | None = None, tracked_categories: list[str] | None = None,
         enabled: bool = True, details: dict[str, Any] | None = None,
-        device_name: str | None = None, armed: bool = False, **extra_fields: Any,
+        device_name: str | None = None, armed: bool = False, password: str | None = None, **extra_fields: Any,
     ) -> dict[str, Any]:
-        """Create or replace a camera config entry in memory under lock."""
+        """Create or replace a camera config entry in memory; persist secrets outside pool lock."""
         resolved_device_name = device_name or (details.get("device_name") if details else None)
-        norm_source = _normalize_cfg_source(source)
+        norm_source, secret_meta = self.secret_store.prepare_entry_source(camera_id, _normalize_cfg_source(source), password=password)
         is_synth = str(cam_type).lower() in ("synthetic", "mock") or str(norm_source).lower() in ("synthetic", "mock")
         det_default = "mock" if is_synth else "yolov8"
-        entry = {
-            "id": camera_id, "name": name, "source": norm_source, "type": cam_type,
-            "enabled": enabled, "armed": bool(armed),
-            "detector": detector or det_default, "tracker": tracker or "sort",
-            "confidence": float(confidence) if confidence is not None else 0.40,
-            "classes": classes, "tracked_categories": tracked_categories,
-            "details": details or {}, "device_name": resolved_device_name, "created_at": time.time(),
-        }
+        entry = {"id": camera_id, "name": name, "source": norm_source, "type": cam_type, "enabled": enabled, "armed": bool(armed), "detector": detector or det_default, "tracker": tracker or "sort", "confidence": float(confidence) if confidence is not None else 0.40, "classes": classes, "tracked_categories": tracked_categories, **secret_meta, "details": details or {}, "device_name": resolved_device_name, "created_at": time.time()}
         for key in ("agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold", "overlays", "hubs"):
             if extra_fields.get(key) is not None:
                 entry[key] = extra_fields[key]
@@ -148,29 +136,35 @@ class CameraConfigStore:
             self.camera_configs[camera_id] = entry
         return entry
 
-    def update_entry(self, camera_id: str, *, force_restart: bool = False, **updates: Any) -> tuple[bool, bool, dict[str, Any] | None]:
-        """Apply partial updates to an existing entry; returns ``(found, needs_restart, cfg)``."""
+    def update_entry(self, camera_id: str, *, force_restart: bool = False, password: str | None = None, **updates: Any) -> tuple[bool, bool, dict[str, Any] | None]:
+        """Apply partial updates to an existing entry; preserve stored secrets when omitted/masked."""
+        with self._lock:
+            if camera_id not in self.camera_configs:
+                return False, False, None
+            cur_src = self.camera_configs[camera_id].get("source")
+        src_in = _normalize_cfg_source(updates["source"]) if updates.get("source") is not None else cur_src
+        pw_changed = bool(password and password != "****")
+        secret_meta: dict[str, Any] = {}
+        if updates.get("source") is not None or pw_changed:
+            updates["source"], secret_meta = self.secret_store.prepare_entry_source(camera_id, src_in, password=password, is_update=True, previous_source=cur_src)
         with self._lock:
             if camera_id not in self.camera_configs:
                 return False, False, None
             cfg = self.camera_configs[camera_id]
-            if updates.get("source") is not None:
-                updates["source"] = _normalize_cfg_source(updates["source"])
             restart_keys = ("source", "enabled", "device_name", "detector", "tracker", "confidence", "classes", "tracked_categories", "agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold")
-            nullable_keys = {"classes", "tracked_categories"}
-            needs_restart = bool(force_restart) or any(
-                (k in updates and (updates[k] is not None or k in nullable_keys)) and updates[k] != cfg.get(k)
-                for k in restart_keys
-            )
-            field_map = {"cam_type": "type"}
-            for key, val in updates.items():
+            nullable_keys = {"classes", "tracked_categories", "source_username"}
+            needs_restart = bool(force_restart or pw_changed) or any((k in updates and (updates[k] is not None or k in nullable_keys)) and updates[k] != cfg.get(k) for k in restart_keys)
+            for key, val in {**updates, **secret_meta}.items():
                 if val is None and key not in nullable_keys:
                     continue
-                target_key = field_map.get(key, key)
+                target_key = "type" if key == "cam_type" else key
                 cfg[target_key] = float(val) if target_key == "confidence" and val is not None else val
             return True, needs_restart, cfg
 
     def remove_entry(self, camera_id: str) -> dict[str, Any] | None:
-        """Remove and return a camera config entry under lock."""
+        """Pop camera entry under lock; delete any stored secret outside lock (callers must not hold ``_lock``)."""
         with self._lock:
-            return self.camera_configs.pop(camera_id, None)
+            removed = self.camera_configs.pop(camera_id, None)
+        if removed is not None:
+            self.secret_store.delete_camera_secret(camera_id)
+        return removed

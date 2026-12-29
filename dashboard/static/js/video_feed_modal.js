@@ -30,6 +30,81 @@
     if (display) display.textContent = formatted;
   }
 
+  function applyCheckboxOption(cbId, labelId, count, activeText, emptyText) {
+    const cb = document.getElementById(cbId);
+    const label = document.getElementById(labelId);
+    const hasItems = count > 0;
+    if (cb) {
+      cb.disabled = !hasItems;
+      cb.checked = hasItems;
+    }
+    if (label) {
+      label.textContent = hasItems ? activeText : emptyText;
+    }
+  }
+
+  function resetCustomizationsUI() {
+    const badge = document.getElementById('feed-customizations-status');
+    if (badge) badge.textContent = 'Checking...';
+    applyCheckboxOption(
+      'feed-copy-hubs-checkbox', 'feed-copy-hubs-label', 0, '',
+      'Copy saved HUB overlays (Checking...)'
+    );
+    applyCheckboxOption(
+      'feed-copy-scenarios-checkbox', 'feed-copy-scenarios-label', 0, '',
+      'Copy saved zones & tripwires (Checking...)'
+    );
+  }
+
+  function countSavedHubs(data) {
+    const hubKeys = new Set();
+    if (data.has_video_metadata && data.hubs && typeof data.hubs === 'object') {
+      Object.keys(data.hubs).forEach((k) => hubKeys.add(k));
+    }
+    const timeline = Array.isArray(data.hud_timeline) ? data.hud_timeline : [];
+    timeline.forEach((entry) => {
+      if (entry && entry.hubs && typeof entry.hubs === 'object') {
+        Object.keys(entry.hubs).forEach((k) => hubKeys.add(k));
+      }
+    });
+    return hubKeys.size;
+  }
+
+  async function loadSavedCustomizations(filename) {
+    const badge = document.getElementById('feed-customizations-status');
+    try {
+      const resp = await fetch(`/api/video-scenarios/${encodeURIComponent(filename)}`);
+      if (currentPromotionFilename !== filename) return;
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (currentPromotionFilename !== filename) return;
+      const hubsCount = countSavedHubs(data);
+      const zonesCount = Array.isArray(data.zones) ? data.zones.length : 0;
+      const twCount = Array.isArray(data.tripwires) ? data.tripwires.length : 0;
+      applyCheckboxOption(
+        'feed-copy-hubs-checkbox', 'feed-copy-hubs-label', hubsCount,
+        `Copy saved HUB overlays (${hubsCount})`, 'Copy saved HUB overlays (None saved)'
+      );
+      applyCheckboxOption(
+        'feed-copy-scenarios-checkbox', 'feed-copy-scenarios-label', zonesCount + twCount,
+        `Copy saved zones & tripwires (${zonesCount} zones, ${twCount} tripwires)`,
+        'Copy saved zones & tripwires (None saved)'
+      );
+      if (badge) badge.textContent = (hubsCount > 0 || zonesCount > 0 || twCount > 0) ? 'Saved Found' : 'None saved';
+    } catch (_) {
+      if (currentPromotionFilename !== filename) return;
+      applyCheckboxOption(
+        'feed-copy-hubs-checkbox', 'feed-copy-hubs-label', 0, '',
+        'Copy saved HUB overlays (None saved)'
+      );
+      applyCheckboxOption(
+        'feed-copy-scenarios-checkbox', 'feed-copy-scenarios-label', 0, '',
+        'Copy saved zones & tripwires (None saved)'
+      );
+      if (badge) badge.textContent = 'Unavailable';
+    }
+  }
+
   function openModal(filename, videoPath) {
     if (!filename) return;
     currentPromotionFilename = filename;
@@ -85,10 +160,13 @@
       b.classList.remove('active');
     });
 
+    resetCustomizationsUI();
     modal.style.display = 'flex';
+    loadSavedCustomizations(filename);
   }
 
   function closeModal() {
+    currentPromotionFilename = null;
     const modal = document.getElementById('modal-feed-promotion');
     if (modal) modal.style.display = 'none';
   }
@@ -183,6 +261,8 @@
           : null;
         const catsRaw = (document.getElementById('feed-tracked-categories-input')?.value || '').trim();
         const tracked_categories = catsRaw ? catsRaw.split(',').map(s => s.trim()).filter(Boolean) : null;
+        const copy_hubs = Boolean(document.getElementById('feed-copy-hubs-checkbox')?.checked);
+        const copy_scenarios = Boolean(document.getElementById('feed-copy-scenarios-checkbox')?.checked);
 
         promoteVideoToCamera(currentPromotionFilename, {
           camera_id: camId,
@@ -192,6 +272,8 @@
           confidence: confidence,
           classes: classes,
           tracked_categories: tracked_categories,
+          copy_hubs: copy_hubs,
+          copy_scenarios: copy_scenarios,
         });
       });
     }

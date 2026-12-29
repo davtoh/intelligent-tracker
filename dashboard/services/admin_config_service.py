@@ -8,7 +8,7 @@ import threading
 from typing import Any
 import yaml
 
-from dashboard.services.admin_wipe_service import WIPE_SCOPES as WIPE_SCOPES, wipe_custom_data as _run_wipe_custom_data
+from dashboard.services.admin_wipe_service import wipe_custom_data as _run_wipe_custom_data
 from dashboard.services.dvr_service import get_dvr_service
 
 DEFAULT_SETTINGS_PATH = Path("configs/app_settings.yaml")

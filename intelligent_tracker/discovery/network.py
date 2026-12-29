@@ -9,16 +9,13 @@ from typing import List, Tuple
 
 
 def check_port_open(ip: str, port: int, timeout: float = 0.25) -> bool:
-    """Check if TCP port is open on specified IP address with short timeout."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(timeout)
+    """Check if TCP port is open on specified IPv4, IPv6, or hostname with short timeout."""
+    host = ip.strip().strip("[]")
     try:
-        result = sock.connect_ex((ip, port))
-        return result == 0
-    except Exception:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
         return False
-    finally:
-        sock.close()
 
 
 def _determine_local_ip() -> str:

@@ -49,11 +49,11 @@
     return !str ? '' : String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  async function init() {
-    bindEvents();
-    await loadPresets();
-    await refreshCameras();
+  function maskSource(uri) {
+    if (window.CameraFormHelpers?.maskSourceUri) return window.CameraFormHelpers.maskSourceUri(uri);
+    return uri == null ? '' : String(uri).replace(/\b((?:rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\/)([^:/\s@'"<>]*):([^\s/'"<>]+)@/gi, (f, s, u, p) => (p === '****' || /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(p) ? f : `${s}${u}:****@`));
   }
+  async function init() { bindEvents(); await loadPresets(); await refreshCameras(); }
 
   function bindDiscoveryControls() {
     if (btnScanDevices) {
@@ -107,6 +107,7 @@
     }
 
     bindDiscoveryControls();
+    window.CameraFormHelpers?.bindPasswordToggle?.(inputCamPass, document.getElementById('btn-toggle-cam-pass'));
     if (camForm) camForm.addEventListener('submit', saveCamera);
   }
 
@@ -126,13 +127,10 @@
     editingCameraId = null;
     editingCameraObj = null;
     window.CameraAIConfig?.resetValues?.();
-    if (window.CameraFormHelpers?.resetCameraFormState) {
-      window.CameraFormHelpers.resetCameraFormState({
-        camForm, inputCamId, selectCamType, inputCamPort, inputCamChannel,
-      });
-    } else if (camForm) {
-      camForm.reset();
-    }
+    if (window.CameraFormHelpers?.resetCameraFormState) window.CameraFormHelpers.resetCameraFormState({ camForm, inputCamId, inputCamPass, selectCamType, inputCamPort, inputCamChannel });
+    else if (camForm) camForm.reset();
+    if (inputCamPass) { inputCamPass.value = ''; inputCamPass.placeholder = 'Password'; if (inputCamPass.dataset) delete inputCamPass.dataset.hasPassword; }
+    window.CameraFormHelpers?.resetPasswordToggle?.(inputCamPass, document.getElementById('btn-toggle-cam-pass'));
   }
 
   async function loadPresets() {
@@ -161,6 +159,8 @@
         renderActiveCamerasTable();
         updateCameraDropdown();
         window.CameraGrid?.renderGrid(activeCameras, focusedCameraId, focusCamera);
+        if (window.CameraFormHelpers?.emitCamerasUpdated) window.CameraFormHelpers.emitCamerasUpdated(activeCameras);
+        else if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('cameras-updated', { detail: { cameras: activeCameras.slice() } }));
       }
     } catch (e) {
       console.warn('Could not fetch active cameras:', e);
@@ -180,7 +180,7 @@
       activeCamerasTableBody.innerHTML = '<tr><td colspan="6" class="text-center">No camera channels configured.</td></tr>';
       return;
     }
-    const rowHtml = (c) => `<tr><td><strong>${escapeHtml(c.id)}</strong></td><td>${escapeHtml(c.name)}</td><td><code class="source-code">${escapeHtml(String(c.source))}</code></td><td><span class="status-indicator ${c.status === 'online' ? 'online' : (c.status === 'paused' ? 'paused' : 'offline')}"></span>${escapeHtml(c.status.toUpperCase())} (${c.fps} FPS)</td><td><button class="btn btn-xs ${c.enabled ? 'btn-outline' : 'btn-primary'} btn-toggle-cam" data-id="${c.id}">${c.enabled ? '⏸ Pause' : '▶ Enable'}</button>${window.CameraAIConfig?.renderArmButton?.(c) || ''}</td><td><button class="btn btn-xs btn-outline btn-edit-cam" data-id="${c.id}" title="Edit Camera Settings">✏️</button><button class="btn btn-xs btn-outline btn-focus-cam" data-id="${c.id}" title="Focus Camera">🔍</button>${c.status === 'error' ? `<button class="btn btn-xs btn-outline btn-diag-cam" data-id="${c.id}" title="Inspect Error Trace" style="color: #f87171; border-color: rgba(239, 68, 68, 0.5);">🛠️</button>` : ''}<button class="btn btn-xs btn-danger btn-delete-cam" data-id="${c.id}" title="Delete Camera">🗑️</button></td></tr>`;
+    const rowHtml = (c) => `<tr><td><strong>${escapeHtml(c.id)}</strong></td><td>${escapeHtml(c.name)}</td><td><code class="source-code">${escapeHtml(maskSource(c.source))}</code></td><td><span class="status-indicator ${c.status === 'online' ? 'online' : (c.status === 'paused' ? 'paused' : 'offline')}"></span>${escapeHtml(c.status.toUpperCase())} (${c.fps} FPS)</td><td><button class="btn btn-xs ${c.enabled ? 'btn-outline' : 'btn-primary'} btn-toggle-cam" data-id="${c.id}">${c.enabled ? '⏸ Pause' : '▶ Enable'}</button>${window.CameraAIConfig?.renderArmButton?.(c) || ''}</td><td><button class="btn btn-xs btn-outline btn-edit-cam" data-id="${c.id}" title="Edit Camera Settings">✏️</button><button class="btn btn-xs btn-outline btn-focus-cam" data-id="${c.id}" title="Focus Camera">🔍</button>${c.status === 'error' ? `<button class="btn btn-xs btn-outline btn-diag-cam" data-id="${c.id}" title="Inspect Error Trace" style="color: #f87171; border-color: rgba(239, 68, 68, 0.5);">🛠️</button>` : ''}<button class="btn btn-xs btn-danger btn-delete-cam" data-id="${c.id}" title="Delete Camera">🗑️</button></td></tr>`;
     activeCamerasTableBody.innerHTML = activeCameras.map(rowHtml).join('');
     bindTableActionButtons();
   }
@@ -195,7 +195,18 @@
 
     if (inputCamId) { inputCamId.value = cam.id; inputCamId.disabled = true; }
     if (inputCamName) inputCamName.value = cam.name || '';
-    if (inputCamSource) inputCamSource.value = cam.source || '';
+    if (inputCamSource) inputCamSource.value = maskSource(cam.source || '');
+    if (inputCamUser) inputCamUser.value = cam.source_username || '';
+    if (inputCamIp) inputCamIp.value = '';
+    if (inputCamPort) inputCamPort.value = '554';
+    if (inputCamPass) {
+      inputCamPass.value = '';
+      if (inputCamPass.dataset) inputCamPass.dataset.hasPassword = cam.has_password ? '1' : '';
+      inputCamPass.placeholder = cam.has_password ? 'Saved (leave blank to keep)' : 'Password';
+    }
+    window.CameraFormHelpers?.resetPasswordToggle?.(inputCamPass, document.getElementById('btn-toggle-cam-pass'));
+    const passHint = document.getElementById('cam-source-pass-hint');
+    if (passHint) { passHint.textContent = cam.has_password ? '🔒 Password stored (leave blank to keep)' : ''; passHint.hidden = !cam.has_password; }
     if (selectCamType) selectCamType.value = cam.type || 'rtsp';
     window.CameraAIConfig?.setValues?.(cam);
 
@@ -244,12 +255,13 @@
   function buildCameraPayload(id, name, source) {
     const aiConfig = window.CameraAIConfig?.getValues?.();
     const camType = selectCamType?.value || undefined;
+    const password = inputCamPass?.value || '';
     if (window.CameraFormHelpers?.buildCameraPayload) {
       return window.CameraFormHelpers.buildCameraPayload({
-        id, name, source, camType, editingCamera: editingCameraObj, aiConfig,
+        id, name, source, camType, editingCamera: editingCameraObj, aiConfig, password,
       });
     }
-    return {
+    const payload = {
       id, name, source,
       type: camType || 'rtsp',
       detector: aiConfig?.detector || 'yolov8',
@@ -260,6 +272,8 @@
       armed: Boolean(aiConfig?.armed),
       enabled: editingCameraObj ? editingCameraObj.enabled !== false : true,
     };
+    if (password && password !== '****') payload.password = password;
+    return payload;
   }
 
   async function handleSaveCameraResponse(resp, name, id, wasEditing) {

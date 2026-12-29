@@ -50,6 +50,7 @@ class CameraAddRequest(BaseModel):
     id: str = Field(..., min_length=1, description="Unique camera ID (e.g. cam_02)")
     name: str = Field(..., min_length=1, description="Friendly display label")
     source: str = Field(..., description="RTSP URL, video file path, or USB index")
+    password: Optional[str] = Field(None, description="Optional stream password stored outside cameras.json")
     type: Optional[str] = "rtsp"
     detector: Optional[str] = Field("yolov8", description="Detector model name (yolov8, yolo11, haar, mock, etc.)")
     tracker: Optional[str] = Field("centroid", description="Tracking algorithm (centroid, sort)")
@@ -70,6 +71,7 @@ class CameraAddRequest(BaseModel):
 class CameraUpdateRequest(BaseModel):
     name: Optional[str] = None
     source: Optional[str] = None
+    password: Optional[str] = Field(None, description="Optional updated stream password (omit or '****' to keep)")
     type: Optional[str] = None
     enabled: Optional[bool] = None
     armed: Optional[bool] = None
@@ -104,11 +106,13 @@ class VideoAnalyzeRequest(BaseModel):
 class VideoAddAsCameraRequest(BaseModel):
     camera_id: Optional[str] = Field(None, description="Optional custom camera ID")
     name: Optional[str] = Field(None, description="Optional display label")
-    detector: Optional[str] = Field("yolov8", description="Detector model name")
-    tracker: Optional[str] = Field("centroid", description="Tracker algorithm")
-    confidence: Optional[float] = Field(0.40, ge=0.01, le=1.0, description="Detection confidence threshold")
+    detector: Optional[str] = Field(None, description="Detector model name")
+    tracker: Optional[str] = Field(None, description="Tracker algorithm")
+    confidence: Optional[float] = Field(None, ge=0.01, le=1.0, description="Detection confidence threshold")
     classes: Optional[Union[List[str], str]] = Field(None, description="Target class filter list")
     tracked_categories: Optional[Union[List[str], str]] = Field(None, description="Allowed gallery semantic categories filter")
+    copy_hubs: bool = Field(False, description="Copy saved video HUB overlays to the live camera")
+    copy_scenarios: bool = Field(False, description="Copy saved video zones and tripwires to the live camera")
 
     @field_validator("classes", "tracked_categories", mode="before")
     @classmethod
@@ -117,6 +121,7 @@ class VideoAddAsCameraRequest(BaseModel):
 
 
 class CameraTestRequest(BaseModel):
+    camera_id: Optional[str] = None
     source: Optional[Any] = None
     device_name: Optional[str] = None
     preset: Optional[str] = None

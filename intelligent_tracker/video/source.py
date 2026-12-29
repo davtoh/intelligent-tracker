@@ -11,6 +11,7 @@ from intelligent_tracker.video.capture_worker import CaptureWorkerMixin
 from intelligent_tracker.video.hibernation import StreamHibernationMixin
 from intelligent_tracker.video.lifecycle import CaptureLifecycleMixin
 from intelligent_tracker.video.seek_helper import VideoSeekMixin
+from intelligent_tracker.video.uri_redaction import redact_source_uri
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +127,7 @@ class VideoSource(VideoSeekMixin, StreamHibernationMixin, CaptureLifecycleMixin,
         uptime = time.time() - self._start_time if self._start_time else 0.0
 
         return {
-            "source": str(self.source),
+            "source": redact_source_uri(self.source),
             "is_connected": bool(self._is_connected),
             "fps": round(self._measured_fps, 1),
             "source_fps": round(self.source_fps, 1),

@@ -39,12 +39,15 @@ class CaptureLifecycleMixin:
 
         success = self._open_capture()
         if not success and not self.auto_reconnect:
-            raise RuntimeError(f"Could not open video source: {self.source}")
+            from intelligent_tracker.video.uri_redaction import redact_source_uri
+
+            raise RuntimeError(f"Could not open video source: {redact_source_uri(self.source)}")
 
         with self._lock:
             if self._running:
                 return self
             self._running = True
+            self._eof = False
             self._is_paused = False
             self._stop_event.clear()
             self._pause_event.set()

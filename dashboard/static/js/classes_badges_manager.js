@@ -310,6 +310,15 @@
     return false;
   }
 
+  function syncCameraOptions(ev) {
+    const panel = document.getElementById('gallery-category-crud-panel'), sel = document.getElementById('cb-coco-camera');
+    if (!panel || !panel.style?.display || panel.style.display === 'none') return;
+    const raw = ev?.detail?.cameras;
+    if (!Array.isArray(raw)) { loadCameras().then(() => { if (sel) renderPanel(); }); return; }
+    state.cameras = raw.map((c) => ({ id: c.id || c.camera_id || 'cam_0', name: c.name || c.id || 'cam_0' }));
+    if (state.cameras.length && !state.cameras.some((c) => c.id === state.selectedCameraId)) state.selectedCameraId = state.cameras[0].id;
+    if (sel) { sel.innerHTML = state.cameras.map((c) => `<option value="${esc(c.id)}"${c.id === state.selectedCameraId ? ' selected' : ''}>${esc(c.name)}</option>`).join(''); sel.value = state.selectedCameraId; }
+  }
   function init() {
     const btn = document.getElementById('btn-manage-categories');
     if (btn && !btn.dataset.cbBound) {
@@ -318,32 +327,14 @@
         e.stopImmediatePropagation?.();
         const panel = document.getElementById('gallery-category-crud-panel');
         if (!panel) return;
-        const opening = panel.style.display === 'none' || !panel.style.display;
-        if (opening) open();
+        if (panel.style.display === 'none' || !panel.style.display) open();
         else panel.style.display = 'none';
       }, true);
     }
     window.addEventListener?.('hashchange', checkDeepLink);
+    window.addEventListener?.('cameras-updated', syncCameraOptions);
     checkDeepLink();
   }
-
-  window.ClassesBadgesManager = {
-    init,
-    open,
-    switchSection,
-    checkDeepLink,
-    loadOverrides,
-    saveOverride,
-    deleteOverride,
-    loadLearnedClasses,
-    createLearnedClass,
-    deleteLearnedClass,
-    enrollExemplar,
-    getState: () => ({ ...state }),
-  };
-
-  if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-    else init();
-  }
+  window.ClassesBadgesManager = { init, open, switchSection, checkDeepLink, loadOverrides, saveOverride, deleteOverride, loadLearnedClasses, createLearnedClass, deleteLearnedClass, enrollExemplar, getState: () => ({ ...state }) };
+  if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init(); }
 })();

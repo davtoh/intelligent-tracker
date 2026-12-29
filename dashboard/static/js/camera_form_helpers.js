@@ -5,6 +5,11 @@
 (function () {
   'use strict';
 
+  const MASKED_PASSWORD = '****';
+  const ENV_TOKEN_RE = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/;
+  const URI_SCHEME_RE = /^(rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\//i;
+  const TEXT_CRED_RE = /\b((?:rtsp|rtsps|http|https|rtmp|rtmps|ws|wss):\/\/)([^:/\s@'"<>]*):([^\s/'"<>]+)@/gi;
+
   function escapeHtml(str) {
     if (!str) return '';
     return String(str)
@@ -12,6 +17,96 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function maskSourceUri(uri) {
+    if (uri === null || uri === undefined) return '';
+    const str = String(uri);
+    const trimmed = str.trim();
+    const schemeMatch = URI_SCHEME_RE.exec(trimmed);
+    if (!schemeMatch) return str;
+    const prefixLen = schemeMatch[0].length;
+    const rest = trimmed.slice(prefixLen);
+    const sepIdx = rest.search(/[/?#]/);
+    const netloc = sepIdx >= 0 ? rest.slice(0, sepIdx) : rest;
+    const tail = sepIdx >= 0 ? rest.slice(sepIdx) : '';
+    const atIdx = netloc.lastIndexOf('@');
+    if (atIdx < 0) return str;
+    const userinfo = netloc.slice(0, atIdx);
+    const hostport = netloc.slice(atIdx + 1);
+    const colonIdx = userinfo.indexOf(':');
+    if (colonIdx < 0) return str;
+    const rawUser = userinfo.slice(0, colonIdx);
+    const rawPass = userinfo.slice(colonIdx + 1);
+    if (!rawPass || rawPass === MASKED_PASSWORD || ENV_TOKEN_RE.test(rawPass)) return str;
+    return `${schemeMatch[0]}${rawUser}:${MASKED_PASSWORD}@${hostport}${tail}`;
+  }
+
+  function scrubTextCredentials(text) {
+    if (text === null || text === undefined) return '';
+    return String(text).replace(TEXT_CRED_RE, (full, scheme, user, pwd) => {
+      if (pwd === MASKED_PASSWORD || ENV_TOKEN_RE.test(pwd)) return full;
+      return `${scheme}${user}:${MASKED_PASSWORD}@`;
+    });
+  }
+
+  function buildMaskedPreviewUri({ preset = 'generic', ip = '', port = '554', user = '', pass = '', hasPassword = false, channel = '1', stream = 'main' } = {}) {
+    const cleanIp = String(ip || '').trim();
+    if (!cleanIp) return '';
+    const cleanPort = String(port || '554').trim();
+    const cleanUser = String(user || '').trim();
+    const cleanPass = String(pass || '').trim();
+    const cleanChan = String(channel || '1').trim() || '1';
+    const cleanStream = stream === 'sub' ? 'sub' : 'main';
+    const userEnc = cleanUser ? encodeURIComponent(cleanUser) : '';
+    const passToken = cleanPass ? (ENV_TOKEN_RE.test(cleanPass) ? cleanPass : MASKED_PASSWORD) : (hasPassword ? MASKED_PASSWORD : '');
+    const prefix = (userEnc && passToken) ? `${userEnc}:${passToken}@` : (passToken ? `:${passToken}@` : (userEnc ? `${userEnc}@` : ''));
+    const netloc = (cleanPort && cleanPort !== '554') ? `${prefix}${cleanIp}:${cleanPort}` : `${prefix}${cleanIp}`;
+    if (preset === 'hikvision') return `rtsp://${netloc}/Streaming/Channels/${cleanChan}${cleanStream === 'main' ? '01' : '02'}`;
+    if (preset === 'tapo') return `rtsp://${netloc}/${cleanStream === 'main' ? 'stream1' : 'stream2'}`;
+    if (preset === 'ezviz') {
+      const authEz = passToken ? `admin:${passToken}@` : prefix;
+      const netlocEz = (cleanPort && cleanPort !== '554') ? `${authEz}${cleanIp}:${cleanPort}` : `${authEz}${cleanIp}`;
+      return `rtsp://${netlocEz}/h264/ch${cleanChan}/${cleanStream}`;
+    }
+    if (preset === 'dahua') return `rtsp://${netloc}/cam/realmonitor?channel=${cleanChan}&subtype=${cleanStream === 'main' ? '0' : '1'}`;
+    if (preset === 'xmeye') return `rtsp://${netloc}/stream${cleanStream === 'main' ? '0' : '1'}`;
+    if (preset === 'openipc') return `rtsp://${netloc}/stream=${cleanStream === 'main' ? '0' : '1'}`;
+    if (preset === 'thingino') return `rtsp://${netloc}/ch${cleanStream === 'main' ? '0' : '1'}`;
+    return `rtsp://${netloc}/live`;
+  }
+
+  function resetPasswordToggle(inputEl, btnEl) {
+    if (inputEl) inputEl.type = 'password';
+    if (btnEl) {
+      btnEl.setAttribute?.('aria-pressed', 'false');
+      btnEl.setAttribute?.('aria-label', 'Show password');
+      btnEl.title = 'Show password';
+      btnEl.textContent = '👁';
+    }
+  }
+
+  function bindPasswordToggle(inputEl, btnEl) {
+    if (!inputEl || !btnEl) return { reset: () => resetPasswordToggle(inputEl, btnEl) };
+    if (!btnEl.dataset?.pwToggleBound) {
+      if (btnEl.dataset) btnEl.dataset.pwToggleBound = '1';
+      btnEl.addEventListener('click', () => {
+        if (btnEl.disabled || btnEl.dataset?.rbacViewLocked === '1' || window.AuthSession?.isAdmin?.() === false) return;
+        const show = inputEl.type === 'password';
+        inputEl.type = show ? 'text' : 'password';
+        btnEl.setAttribute?.('aria-pressed', show ? 'true' : 'false');
+        btnEl.setAttribute?.('aria-label', show ? 'Hide password' : 'Show password');
+        btnEl.title = show ? 'Hide password' : 'Show password';
+        btnEl.textContent = show ? '🙈' : '👁';
+      });
+    }
+    resetPasswordToggle(inputEl, btnEl);
+    return { reset: () => resetPasswordToggle(inputEl, btnEl) };
+  }
+
+  function emitCamerasUpdated(cameras) {
+    if (typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+    window.dispatchEvent(new CustomEvent('cameras-updated', { detail: { cameras: Array.isArray(cameras) ? cameras.slice() : [] } }));
   }
 
   function inferCameraType(source, explicitType) {
@@ -24,7 +119,7 @@
     return 'rtsp';
   }
 
-  function buildCameraPayload({ id, name, source, camType, editingCamera, aiConfig }) {
+  function buildCameraPayload({ id, name, source, camType, editingCamera, aiConfig, password }) {
     const cfg = aiConfig || {
       detector: document.getElementById('cam-detector-select')?.value || 'yolov8',
       tracker: document.getElementById('cam-tracker-select')?.value || 'centroid',
@@ -33,7 +128,7 @@
       tracked_categories: null,
       armed: false,
     };
-    return {
+    const payload = {
       id,
       name,
       source,
@@ -47,6 +142,10 @@
       agnostic_nms: cfg.agnostic_nms !== undefined ? Boolean(cfg.agnostic_nms) : true,
       enabled: editingCamera ? editingCamera.enabled !== false : true,
     };
+    if (typeof password === 'string' && password.length > 0 && password !== MASKED_PASSWORD) {
+      payload.password = password;
+    }
+    return payload;
   }
 
   function renderGalleryEntitiesHint(containerId, inputId, entities) {
@@ -113,7 +212,7 @@
   function applyDiscoverySelection({ id, name, source, type }, els) {
     if (els.inputCamId && !els.editingCameraId) els.inputCamId.value = id || '';
     if (els.inputCamName) els.inputCamName.value = name || '';
-    if (els.inputCamSource) els.inputCamSource.value = source || '';
+    if (els.inputCamSource) els.inputCamSource.value = maskSourceUri(source || '');
     if (els.selectCamType && type) els.selectCamType.value = inferCameraType(source, type);
   }
 
@@ -123,6 +222,15 @@
       els.inputCamId.readOnly = false;
       els.inputCamId.disabled = false;
     }
+    const passEl = els.inputCamPass || document.getElementById('cam-pass-input');
+    if (passEl) {
+      passEl.value = '';
+      passEl.placeholder = 'Password';
+      if (passEl.dataset) delete passEl.dataset.hasPassword;
+    }
+    resetPasswordToggle(passEl, document.getElementById('btn-toggle-cam-pass'));
+    const passHint = document.getElementById('cam-source-pass-hint');
+    if (passHint) { passHint.textContent = ''; passHint.hidden = true; }
     if (els.selectCamType) els.selectCamType.value = 'rtsp';
     if (els.inputCamPort) els.inputCamPort.value = '554';
     if (els.inputCamChannel) els.inputCamChannel.value = '1';
@@ -138,7 +246,14 @@
   }
 
   window.CameraFormHelpers = {
+    MASKED_PASSWORD,
     escapeHtml,
+    maskSourceUri,
+    scrubTextCredentials,
+    buildMaskedPreviewUri,
+    bindPasswordToggle,
+    resetPasswordToggle,
+    emitCamerasUpdated,
     inferCameraType,
     buildCameraPayload,
     applyDiscoverySelection,

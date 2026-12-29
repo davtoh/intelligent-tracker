@@ -98,17 +98,22 @@ def run_startup_gallery_reembed(db: Any) -> None:
 
 
 def start_hardware_watcher(application: Any, pool: Any) -> None:
-    """Start the non-blocking HardwareWatcher and expose it on ``app.state`` (OBS-133)."""
+    """Start non-blocking HardwareWatcher and RtspRecoveryWatcher on ``app.state``."""
     from dashboard.services.hardware_watcher import HardwareWatcher
+    from dashboard.services.rtsp_recovery_watcher import RtspRecoveryWatcher
 
     watcher = HardwareWatcher(pool)
     watcher.start()
     application.state.hardware_watcher = watcher
+    rtsp_watcher = RtspRecoveryWatcher(pool)
+    rtsp_watcher.start()
+    application.state.rtsp_recovery_watcher = rtsp_watcher
 
 
 def stop_hardware_watcher(application: Any) -> None:
-    """Stop the HardwareWatcher before pool teardown; safe when it was never started."""
-    watcher = getattr(application.state, "hardware_watcher", None)
-    if watcher is not None:
-        watcher.stop()
-        application.state.hardware_watcher = None
+    """Stop HardwareWatcher and RtspRecoveryWatcher before pool teardown."""
+    for attr in ("rtsp_recovery_watcher", "hardware_watcher"):
+        watcher = getattr(application.state, attr, None)
+        if watcher is not None:
+            watcher.stop()
+            setattr(application.state, attr, None)

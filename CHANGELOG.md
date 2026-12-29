@@ -1,5 +1,33 @@
 # Changelog
 
+## [2026-12-28] refactor: Add discovery already-added badges, opt-in video customization promotion, and stdlib ONVIF/vendor LAN discovery
+- **Type**: refactor
+- **Files** (17 in `7300fbf`; 28 across Step 2 `79157ec..7300fbf`, excl. `CHANGELOG.md`):
+  - `dashboard/routers/cameras.py`
+  - `dashboard/services/camera_route_helpers.py`
+  - `dashboard/static/js/camera_discovery.js`
+  - `dashboard/static/js/camera_form_helpers.js`
+  - `dashboard/static/partials/modals/camera_modals.html`
+  - `docs/architecture/CURRENT_ARCHITECTURE.md`
+  - `intelligent_tracker/discovery/__init__.py`
+  - `intelligent_tracker/discovery/onvif.py`
+  - ... (+9 more)
+
+## [2026-12-28] feat: Session 9 Step 1: Zero-leak credentials, suspend/wake RTSP recovery, cross-tab sync & lock hardening
+- **Type**: feat
+- **Summary**: Completed URI redaction SSOT and local secret store, masked URI UI with password eye toggle and cross-tab camera dropdown sync, monotonic subscriber leases, _eof reset on start, FFmpeg RTSP timeouts with decode-stall/sleep-jump recycle (capture_stall.py), RtspRecoveryWatcher with exponential backoff, wake resync in processing_mode.js, lock-free DVR/writer/BEV/device snapshots, AUD-31 static hygiene fixes, and seam probe/tests (OBS-174/175/176/178, AUD-29, AUD-31).
+- **Files** (23):
+  - `.TODO/session9_credentials_recovery_discovery_and_video_promotion_master_roadmap.md`
+  - `.TODO/step_1_session9_credentials_suspend_recovery_and_sync.md`
+  - `dashboard/routers/videos.py`
+  - `dashboard/services/admin_config_service.py`
+  - `dashboard/services/admin_wipe_service.py`
+  - `dashboard/services/app_lifecycle_helpers.py`
+  - `dashboard/services/stream_media.py`
+  - `dashboard/services/stream_subscribers.py`
+  - ... (+15 more)
+- **Verification**: python -m sphinx -W --keep-going documentation/ documentation/_build/html/
+
 ## [2026-12-20] fix: Session 7 Step 3: Fluid 1025-1600px header compaction, enrollment contrast, universal :disabled CSS & CDP probe
 - **Type**: fix
 - **Summary**: Compacted .header-right at 1025-1600px (keeping flex:0 0 auto and connection-status-pill cap so #nav-tabs-container stays 47.7-97.0% wide without clipping #connection-status-text), fixed #btn-open-enrollment white contrast, added global :disabled and :not(:disabled):hover rules, guarded video_jobs_ui.js and scrubber_library_bridge.js (exact 347L), added test_step3_session7_header_and_disabled_ux.py and single-session 13-viewport header_and_disabled_ux_cdp_probe (raised from 9 viewports in 6cfe89a), and added macOS avc1 fallback to spa_nine_tab_cdp_probe._write_synth_mp4.
@@ -110,20 +138,6 @@
   - `dashboard/static/js/dvr_mse_player.js`
   - ... (+15 more)
 
-## [2026-12-04] feat: Step 3: BEV Minimap Trails & Decoupled Canvas-Layer Recording (OBS-125, OBS-126)
-- **Type**: feat
-- **Summary**: Implemented bounded BEV minimap trails and Trails overlay toggles across #live and #videos, and decoupled burned-in MP4 overlays (annotated) from interactive canvas-layer metadata capture (record_layers) on live_capture runs.
-- **Files** (17):
-  - `dashboard/schemas_recording.py`
-  - `dashboard/schemas.py`
-  - `dashboard/services/live_recording_metadata.py`
-  - `dashboard/services/stream_recording.py`
-  - `dashboard/services/stream_worker.py`
-  - `dashboard/services/stream_telemetry.py`
-  - `dashboard/stream_manager.py`
-  - `dashboard/routers/camera_recording.py`
-  - ... (+9 more)
-
 ## [2026-12-04] feat: Step 2: Real-time wall-clock timestamps ground truth (OBS-127)
 - **Type**: feat
 - **Summary**: Persisted started_at, base_epoch, and epoch_source on video_runs with live_capture -> filename -> processing epoch resolution, and added window.WallClock browser-local formatting across #live HUD/DVR, #videos scrubber/library/reports, and #timeline.
@@ -133,18 +147,3 @@
   - `dashboard/static/js/wall_clock_format.js`
   - `docs/architecture/CURRENT_ARCHITECTURE.md`
 - **Verification**: sightings_provenance_probe + surface --verify --strict + full unittest + mini_ci --fast
-
-## [2026-12-02] feat: Step 5 M3: DVR Timeshift UI, #videos MSE Bridge & Admin RBAC Modal
-- **Type**: feat
-- **Summary**: Zero-CDN CMAF/fMP4 DVR MSE player, unified #live timeshift/seek scrubber, #videos DVR bridge, AuthSession RBAC CSRF interceptor, and #modal-admin-config UI (OBS-062, OBS-063, OBS-065, OBS-084)
-- **Files** (15):
-  - `dashboard/static/index.html`
-  - `dashboard/static/partials/tabs/live.html`
-  - `dashboard/static/video_scrubber.js`
-  - `docs/architecture/CURRENT_ARCHITECTURE.md`
-  - `dashboard/static/css/admin_modal.css`
-  - `dashboard/static/css/live_dvr.css`
-  - `dashboard/static/js/admin_config_modal.js`
-  - `dashboard/static/js/auth_session.js`
-  - ... (+7 more)
-- **Verification**: tests/test_step5_dvr_timeshift_and_rbac.py (8/8), sphinx -W, surface --verify --strict (0 mismatches)

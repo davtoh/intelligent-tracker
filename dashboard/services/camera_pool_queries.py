@@ -11,6 +11,12 @@ from typing import Any
 
 from dashboard.services.camera_diagnostics import CameraHealthManager
 from dashboard.stream_manager import StreamManager
+from intelligent_tracker.video.uri_redaction import (
+    extract_uri_credentials,
+    has_embedded_password,
+    redact_source_uri,
+    redact_text_credentials,
+)
 
 
 def snapshot_pool_streams(pool: Any) -> dict[str, Any]:
@@ -60,29 +66,26 @@ def build_camera_status_row(
     health_status, health, is_hib = _resolve_health_status(cam_id, cfg, is_running, mgr=mgr)
     rec_state = telemetry.get("recording") or {"camera_id": cam_id, "is_recording": False, "status": "idle"}
 
+    raw_source = str(cfg.get("source", "synthetic"))
+    src_user, _ = extract_uri_credentials(raw_source)
+    has_pw = bool(cfg.get("has_password") or has_embedded_password(raw_source))
     return {
-        "id": cam_id,
-        "name": cfg.get("name", f"Camera {cam_id}"),
-        "source": str(cfg.get("source", "synthetic")),
+        "id": cam_id, "name": cfg.get("name", f"Camera {cam_id}"),
+        "source": redact_source_uri(raw_source), "has_password": has_pw,
+        "source_username": cfg.get("source_username") if cfg.get("source_username") is not None else src_user,
         "type": cfg.get("type", "synthetic" if is_synth else "rtsp"),
-        "detector": cfg.get("detector", "yolov8"),
-        "tracker": cfg.get("tracker", "centroid"),
-        "confidence": cfg.get("confidence", 0.40),
-        "classes": cfg.get("classes"),
+        "detector": cfg.get("detector", "yolov8"), "tracker": cfg.get("tracker", "centroid"),
+        "confidence": cfg.get("confidence", 0.40), "classes": cfg.get("classes"),
         "tracked_categories": cfg.get("tracked_categories"),
-        "agnostic_nms": bool(cfg.get("agnostic_nms", True)),
-        "enabled": cfg.get("enabled", True),
-        "status": health_status,
-        "is_hibernating": is_hib,
+        "agnostic_nms": bool(cfg.get("agnostic_nms", True)), "enabled": cfg.get("enabled", True),
+        "status": health_status, "is_hibernating": is_hib,
         "error_code": health.error_code if health.error_code != "OK" else None,
-        "error_message": health.last_error,
+        "error_message": redact_text_credentials(health.last_error) if health.last_error else health.last_error,
         "suggested_action": health.suggested_action,
         "device_name": cfg.get("device_name") or (cfg.get("details") or {}).get("device_name"),
-        "fps": round(telemetry.get("fps", 0.0), 1),
-        "resolution": res_str,
+        "fps": round(telemetry.get("fps", 0.0), 1), "resolution": res_str,
         "active_tracks_count": len(telemetry.get("active_tracks", [])),
-        "source_type": "synthetic" if is_synth else "physical",
-        "recording": rec_state,
+        "source_type": "synthetic" if is_synth else "physical", "recording": rec_state,
         "armed": bool(getattr(mgr, "is_armed", cfg.get("armed", False))),
         "is_armed": bool(getattr(mgr, "is_armed", cfg.get("armed", False))),
     }
