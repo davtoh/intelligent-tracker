@@ -13,8 +13,17 @@ import logging
 from collections.abc import Collection
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union, Any
+from urllib.parse import quote
 
 from intelligent_tracker.camera_device import CameraDeviceHandler
+from intelligent_tracker.video.uri_redaction import (
+    MASKED_PASSWORD,
+    extract_uri_credentials,
+    is_env_token,
+    is_network_uri,
+    redact_source_uri,
+    redact_text_credentials,
+)
 
 logger = logging.getLogger("intelligent_tracker.camera_resolver")
 
@@ -47,6 +56,23 @@ def _match_device_by_name(
                 "status": "ok",
             }
     return None
+
+
+def _redact_attempted_paths(raw: str, attempted: List[str]) -> List[str]:
+    """Redact credentials (raw, percent-encoded, or URI-embedded) from candidate file paths."""
+    _, raw_pw = extract_uri_credentials(raw)
+    needles = (
+        tuple(dict.fromkeys((raw_pw, quote(raw_pw, safe=""))))
+        if (raw_pw and not is_env_token(raw_pw))
+        else ()
+    )
+    sanitized: List[str] = []
+    for path_str in attempted:
+        cleaned = path_str
+        for needle in needles:
+            cleaned = cleaned.replace(needle, MASKED_PASSWORD)
+        sanitized.append(redact_text_credentials(cleaned))
+    return sanitized
 
 
 class CameraPathResolver:
@@ -127,14 +153,9 @@ class CameraPathResolver:
             except (OSError, ValueError):
                 continue
 
-        from intelligent_tracker.video.uri_redaction import MASKED_PASSWORD, extract_uri_credentials, redact_source_uri, redact_text_credentials
-
-        _, raw_pw = extract_uri_credentials(raw)
-        safe_attempted = [
-            redact_text_credentials(p.replace(raw_pw, MASKED_PASSWORD) if raw_pw else p) for p in attempted
-        ]
+        safe_attempted = _redact_attempted_paths(raw, attempted)
         logger.warning("Video file not found for source '%s'. Attempted: %s", redact_source_uri(raw), safe_attempted)
-        return None, "FILE_NOT_FOUND", attempted
+        return None, "FILE_NOT_FOUND", safe_attempted
 
     @staticmethod
     def _find_active_physical_camera(
@@ -243,7 +264,7 @@ class CameraPathResolver:
         lower_s = s_str.lower()
         if lower_s in ("synthetic", "mock", "test"):
             return "synthetic", {"resolved_by": "synthetic", "status": "ok"}
-        if lower_s.startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        if is_network_uri(s_str):
             return s_str, {"resolved_by": "network_stream", "status": "ok"}
         if lower_s in ("libcamera", "rpi", "picamera", "rpicam") or lower_s.startswith("libcamerasrc"):
             return "libcamera", {"resolved_by": "libcamera", "status": "ok"}

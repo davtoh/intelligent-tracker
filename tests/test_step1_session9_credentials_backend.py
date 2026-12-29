@@ -338,6 +338,33 @@ class TestCredentialsApiAndLogSanitization(unittest.TestCase):
         self.assertNotIn(SECRET, joined)
         self.assertIn(MASKED_RTSP, joined)
 
+    def test_resolver_attempted_paths_schemes_and_health_set_error_redaction(self) -> None:
+        raw_enc = "rtsp://admin:p%40ss%3Aword@192.0.2.10/missing.mp4"
+        with self.assertLogs("intelligent_tracker.camera_resolver", level="WARNING") as cm:
+            _, err_code, attempted = CameraPathResolver.resolve_file_source(f"rtmp://admin:{SECRET}@192.0.2.10/missing.mp4")
+            _, _, enc_attempted = CameraPathResolver.resolve_file_source(raw_enc)
+            _, _, env_attempted = CameraPathResolver.resolve_file_source(ENV_RTSP)
+        self.assertEqual(err_code, "FILE_NOT_FOUND")
+        self.assertNotIn(SECRET, "\n".join(attempted) + "\n".join(cm.output))
+        self.assertTrue(any(MASKED_PASSWORD in p for p in attempted))
+        self.assertNotIn("p%40ss%3Aword", "\n".join(enc_attempted))
+        self.assertNotIn("p@ss:word", "\n".join(enc_attempted))
+        self.assertTrue(any("${CAM_TEST_PASS}" in p for p in env_attempted))
+
+        for scheme in ("rtsp", "RTSP", "rtsps", "http", "HTTPS", "rtmp", "RTMPS", "ws", "wss"):
+            uri = f"{scheme}://admin:{SECRET}@192.0.2.10/live"
+            resolved, meta = CameraPathResolver.resolve_camera_source(uri)
+            self.assertEqual(resolved, uri)
+            self.assertEqual(meta, {"resolved_by": "network_stream", "status": "ok"})
+
+        mgr = CameraHealthManager()
+        self.addCleanup(lambda: mgr._reports.pop("cam_att", None))
+        mgr.set_error("cam_att", "err", attempted_paths=[RAW_RTSP, f"rtmp://admin:{SECRET}@192.0.2.10/live", "data/videos/a.mp4"])
+        stored = mgr.get_health("cam_att").attempted_paths
+        self.assertNotIn(SECRET, "\n".join(stored))
+        self.assertIn(MASKED_RTSP, stored)
+        self.assertIn("data/videos/a.mp4", stored)
+
 
 if __name__ == "__main__":
     unittest.main()

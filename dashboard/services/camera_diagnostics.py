@@ -95,7 +95,7 @@ class CameraHealthManager:
             report.status, report.last_error, report.error_code, report.traceback = "error", safe_msg, error_code, safe_tb
             report.suggested_action = suggested_action or self._deduce_remediation(error_code, safe_msg)
             report.failure_count, report.fps, report.last_updated = report.failure_count + 1, 0.0, time.time()
-            if attempted_paths: report.attempted_paths = list(attempted_paths)
+            if attempted_paths: report.attempted_paths = [redact_text_credentials(p) for p in attempted_paths]
             if diagnostics: report.diagnostics.update(diagnostics)
             DeduplicatingLogger().warning_once(f"camera_error:{camera_id}", "Camera [%s] reported error (%s): %s", camera_id, error_code, safe_msg, target_logger=logger)
 

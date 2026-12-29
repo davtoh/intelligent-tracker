@@ -52,7 +52,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P0 — High-Severity CI Blocker, Secret Leaks, RTSP Recovery Loop & ONVIF/Beacon Safety
 
-- [ ] **intelligent_tracker/camera_resolver.py**: Return `safe_attempted` instead of raw `attempted` from `CameraPathResolver.resolve_file_source` (`L130-137`), recognize all network URI schemes case-insensitively in `resolve_camera_source`, and defensively redact `attempted_paths` in `CameraHealthManager.set_error` (`dashboard/services/camera_diagnostics.py:92`) (`RA-S9-RESOLVER-ATTEMPTED`); add tests in `tests/test_step1_session9_credentials_backend.py`.
+- [x] **intelligent_tracker/camera_resolver.py**: Return `safe_attempted` instead of raw `attempted` from `CameraPathResolver.resolve_file_source` (`L130-137`), recognize all network URI schemes case-insensitively in `resolve_camera_source`, and defensively redact `attempted_paths` in `CameraHealthManager.set_error` (`dashboard/services/camera_diagnostics.py:92`) (`RA-S9-RESOLVER-ATTEMPTED`); add tests in `tests/test_step1_session9_credentials_backend.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 
