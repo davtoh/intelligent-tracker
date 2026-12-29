@@ -8,16 +8,18 @@ import base64
 from collections.abc import Callable
 from datetime import datetime, timezone
 import hashlib
-import ipaddress
 import os
 import re
 from typing import Any, Optional
-import urllib.error
-import urllib.request
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 
+from intelligent_tracker.discovery.onvif_http import (
+    MAX_SOAP_RESPONSE_BYTES,
+    default_soap_transport,
+    validate_onvif_url,
+)
 from intelligent_tracker.video.uri_redaction import (
     has_embedded_password,
     redact_source_uri,
@@ -26,9 +28,6 @@ from intelligent_tracker.video.uri_redaction import (
 
 SoapTransport = Callable[[str, bytes, dict[str, str], float], tuple[int, dict[str, str], bytes]]
 
-_METADATA_HOSTS = frozenset({"metadata.goog", "instance-data"})
-_INTERNAL_SUFFIX = ".internal"
-_AWS_V6_METADATA = ipaddress.ip_network("fd00:ec2::/32")
 _DIGEST_KV_RE = re.compile(r'([a-zA-Z0-9_-]+)=(?:"([^"]*)"|([^,\s]+))')
 
 _SOAP_NS_DEVICE = "http://www.onvif.org/ver10/device/wsdl"
@@ -47,31 +46,7 @@ def _scrub_error(err: Any, password: str = "") -> str:
     return text
 
 
-def validate_onvif_url(url: str, *, allow_loopback: bool = False) -> str:
-    """Validate ONVIF endpoint scheme and reject metadata, multicast, and loopback (unless allowed)."""
-    cleaned = str(url or "").strip()
-    try:
-        parts = urlsplit(cleaned)
-    except ValueError as exc:
-        raise ValueError(f"Malformed ONVIF URL: {redact_text_credentials(exc)}") from exc
-    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
-        raise ValueError("ONVIF endpoint must use http:// or https:// with a valid host")
-    host = parts.hostname.lower().strip("[]")
-    if host in _METADATA_HOSTS or host.endswith(_INTERNAL_SUFFIX):
-        raise ValueError("ONVIF endpoint host is blocked by SSRF policy")
-    if host == "localhost" and not allow_loopback:
-        raise ValueError("Loopback ONVIF endpoints are blocked")
-    try:
-        ip_obj = ipaddress.ip_address(host)
-    except ValueError:
-        return cleaned
-    if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
-        raise ValueError("ONVIF endpoint IP range is blocked by SSRF policy")
-    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj in _AWS_V6_METADATA:
-        raise ValueError("ONVIF endpoint IP range is blocked by SSRF policy")
-    if ip_obj.is_loopback and not allow_loopback:
-        raise ValueError("Loopback ONVIF endpoints are blocked")
-    return cleaned
+_default_transport = default_soap_transport
 
 
 def build_ws_security_header(
@@ -157,15 +132,20 @@ def _build_digest_auth_header(
     return "Digest " + ", ".join(parts)
 
 
-def _default_transport(url: str, data: bytes, headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes]:
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            hdrs = {k.lower(): v for k, v in resp.headers.items()}
-            return int(resp.status), hdrs, resp.read()
-    except urllib.error.HTTPError as exc:
-        hdrs = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else ())}
-        return int(exc.code), hdrs, exc.read() if exc.fp else b""
+def _call_transport(
+    transport: Optional[SoapTransport],
+    url: str,
+    data: bytes,
+    headers: dict[str, str],
+    timeout: float,
+    *,
+    allow_loopback: bool,
+) -> tuple[int, dict[str, str], bytes]:
+    if transport is None:
+        return _default_transport(
+            url, data, headers, timeout, allow_loopback=allow_loopback, max_bytes=MAX_SOAP_RESPONSE_BYTES,
+        )
+    return transport(url, data, headers, timeout)
 
 
 def _send_soap_request(
@@ -173,13 +153,15 @@ def _send_soap_request(
     timeout: float = 3.0, transport: Optional[SoapTransport] = None, allow_loopback: bool = False,
 ) -> tuple[int, str, str]:
     safe_url = validate_onvif_url(url, allow_loopback=allow_loopback)
-    sender = transport or _default_transport
     has_creds = bool(username or password)
     sec_header = build_ws_security_header(username, password) if has_creds else ""
     auth_method = "ws_security" if has_creds else "none"
     content_type = f'application/soap+xml; charset=utf-8; action="{action}"' if action else "application/soap+xml; charset=utf-8"
     headers = {"Content-Type": content_type}
-    status, resp_hdrs, resp_body = sender(safe_url, _wrap_soap_envelope(body_xml, sec_header).encode("utf-8"), headers, timeout)
+    status, resp_hdrs, resp_body = _call_transport(
+        transport, safe_url, _wrap_soap_envelope(body_xml, sec_header).encode("utf-8"),
+        headers, timeout, allow_loopback=allow_loopback,
+    )
     www_auth = next((v for k, v in resp_hdrs.items() if k.lower() == "www-authenticate"), "")
     if status == 401 and has_creds and www_auth.lower().startswith("digest "):
         challenge = _parse_digest_challenge(www_auth)
@@ -188,7 +170,10 @@ def _send_soap_request(
         if parts.query:
             req_uri = f"{req_uri}?{parts.query}"
         headers["Authorization"] = _build_digest_auth_header("POST", req_uri, username, password, challenge)
-        status, _, resp_body = sender(safe_url, _wrap_soap_envelope(body_xml).encode("utf-8"), headers, timeout)
+        status, _, resp_body = _call_transport(
+            transport, safe_url, _wrap_soap_envelope(body_xml).encode("utf-8"),
+            headers, timeout, allow_loopback=allow_loopback,
+        )
         auth_method = "http_digest"
     return status, resp_body.decode("utf-8", errors="ignore"), auth_method
 

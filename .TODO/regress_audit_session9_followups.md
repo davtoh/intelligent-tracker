@@ -76,7 +76,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P0 — High-Severity CI Blocker, Secret Leaks, RTSP Recovery Loop & ONVIF/Beacon Safety
 
-- [ ] **intelligent_tracker/discovery/onvif_soap.py**: Harden `validate_onvif_url` (`L61-64`) by resolving hostnames via `socket.getaddrinfo` and rejecting loopback, link-local, multicast, unspecified, metadata, and non-canonical decimal/hex IPs; disable or re-validate HTTP `3xx` `Location` redirects in `_default_transport` (`L156-164`); bound `resp.read(max_bytes)` (`RA-S9-ONVIF-SSRF`); add tests in `tests/test_step2_session9_onvif_and_beacons.py`.
+- [x] **intelligent_tracker/discovery/onvif_soap.py**: Harden `validate_onvif_url` (`L61-64`) by resolving hostnames via `socket.getaddrinfo` and rejecting loopback, link-local, multicast, unspecified, metadata, and non-canonical decimal/hex IPs; disable or re-validate HTTP `3xx` `Location` redirects in `_default_transport` (`L156-164`); bound `resp.read(max_bytes)` (`RA-S9-ONVIF-SSRF`); add tests in `tests/test_step2_session9_onvif_and_beacons.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 
