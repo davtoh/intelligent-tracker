@@ -92,7 +92,7 @@ Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py
 
 Section: P1 — Medium-Severity Secret Lifecycle, Lock Hygiene, Recovery, Promotion & UI
 
-- [ ] **dashboard/camera_pool.py**: Avoid holding `pool._lock` (shared with `CameraConfigStore._lock` at `L105`) across synchronous `delete_camera_secret()` JSON I/O in `CameraPool.remove_camera` (`L199-200`) and `dashboard/services/camera_config_store.py` (`L165-170`) (`RA-S9-LOCK-IO`); add concurrency test in `tests/test_step1_session9_suspend_recovery_and_locks.py`.
+- [x] **dashboard/camera_pool.py**: Avoid holding `pool._lock` (shared with `CameraConfigStore._lock` at `L105`) across synchronous `delete_camera_secret()` JSON I/O in `CameraPool.remove_camera` (`L199-200`) and `dashboard/services/camera_config_store.py` (`L165-170`) (`RA-S9-LOCK-IO`); add concurrency test in `tests/test_step1_session9_suspend_recovery_and_locks.py`.
 
 Verifier: `.venv/Scripts/python.exe -m unittest tests/test_camera_probe_guard.py tests/test_step1_session9_credentials_backend.py tests/test_step1_session9_credentials_and_sync_ui.py tests/test_step1_session9_suspend_recovery_and_locks.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_step2_session9_video_promotion.py tests/test_modernization.py`
 

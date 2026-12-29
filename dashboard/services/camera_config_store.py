@@ -162,7 +162,7 @@ class CameraConfigStore:
             return True, needs_restart, cfg
 
     def remove_entry(self, camera_id: str) -> dict[str, Any] | None:
-        """Remove and return a camera config entry under lock, deleting any stored secret."""
+        """Pop camera entry under lock; delete any stored secret outside lock (callers must not hold ``_lock``)."""
         with self._lock:
             removed = self.camera_configs.pop(camera_id, None)
         if removed is not None:

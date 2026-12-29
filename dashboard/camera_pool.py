@@ -196,8 +196,7 @@ class CameraPool(CameraPoolStateMixin, CameraPoolQueryMixin):
 
     def remove_camera(self, camera_id: str) -> bool:
         """Stop and remove a camera stream dynamically from the pool."""
-        with self._lock:
-            removed_cfg = self._config_store.remove_entry(camera_id)
+        removed_cfg = self._config_store.remove_entry(camera_id)
         self.save_cameras()
         self._coordinator.remove_stream(camera_id)
         db = getattr(self, "_db", None)

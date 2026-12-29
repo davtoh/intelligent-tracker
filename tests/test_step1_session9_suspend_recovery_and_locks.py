@@ -338,5 +338,48 @@ class TestSuspendRecoveryAndLocks(unittest.TestCase):
         self.assertEqual(tabs, ["hidden", "live", "live"])
 
 
+class TestCameraPoolLockHygiene(unittest.TestCase):
+    """Verify CameraPool releases pool._lock before secret_store JSON I/O."""
+
+    def test_remove_camera_deletes_secret_outside_pool_lock(self) -> None:
+        from dashboard.camera_pool import CameraPool
+
+        with tempfile.TemporaryDirectory(prefix="it_m8_lock_") as tmp:
+            cfg_path, db_path = Path(tmp) / "configs" / "cameras.json", Path(tmp) / "data" / "tracker.db"
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            pool = CameraPool(config_file=str(cfg_path), db_path=str(db_path), autostart=False)
+            try:
+                pool.add_camera("cam_rm", "Cam RM", "rtsp://admin:SuperSecret@192.0.2.10/ch1", enabled=False)
+                sec = pool._config_store.secret_store
+                self.assertIsNotNone(sec.get_camera_secret("cam_rm"))
+                entered, release, lock_free = threading.Event(), threading.Event(), [False]
+                orig_delete = sec.delete_camera_secret
+
+                def _slow_delete(cid: str) -> bool:
+                    entered.set()
+                    release.wait(timeout=2.0)
+                    return orig_delete(cid)
+
+                def _contender() -> None:
+                    if entered.wait(timeout=2.0):
+                        lock_free[0] = _can_acquire_from_other_thread(pool._lock)
+                        release.set()
+
+                with patch.object(sec, "delete_camera_secret", side_effect=_slow_delete):
+                    t = threading.Thread(target=_contender)
+                    t.start()
+                    try:
+                        removed = pool.remove_camera("cam_rm")
+                    finally:
+                        release.set()
+                        t.join(timeout=2.0)
+                self.assertTrue(removed)
+                self.assertEqual(lock_free, [True])
+                self.assertNotIn("cam_rm", pool.camera_configs)
+                self.assertIsNone(sec.get_camera_secret("cam_rm"))
+            finally:
+                pool.stop_all()
+
+
 if __name__ == "__main__":
     unittest.main()
