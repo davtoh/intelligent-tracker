@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional
 import uuid
 
 logger = logging.getLogger(__name__)
+WS_CLOSE_SENTINEL: Dict[str, Any] = {"__ws_close__": True, "code": 1012, "reason": "Stream restarted or stopped"}
 
 
 def _prune_expired_and_count(registry: "StreamSubscriberRegistry") -> int:
@@ -135,6 +136,22 @@ class StreamSubscriberRegistry:
             if sub in self._ws_subscribers:
                 self._ws_subscribers.remove(sub)
 
+    def close_ws_subscribers(self, *, code: int = 1012, reason: str = "Stream stopped") -> int:
+        """Notify and clear all active WebSocket listeners without holding locks across sends."""
+        with self._lock:
+            subs = list(self._ws_subscribers)
+            self._ws_subscribers.clear()
+        sentinel = {"__ws_close__": True, "code": int(code), "reason": str(reason)}
+        for sub in subs:
+            try:
+                if hasattr(sub, "put_nowait"):
+                    sub.put_nowait(sentinel)
+                elif callable(sub):
+                    sub(sentinel)
+            except Exception:
+                pass
+        return len(subs)
+
     def broadcast_telemetry(self, telemetry: Dict[str, Any]) -> None:
         """Distribute telemetry to registered async queues, pruning dead subscribers."""
         with self._lock:
@@ -211,6 +228,10 @@ class StreamSubscriberMixin:
     def unregister_ws_subscriber(self, sub: Any) -> None:
         """Unregister an active WebSocket subscriber."""
         self._subscriber_registry.unregister_ws_subscriber(sub)
+
+    def close_ws_subscribers(self, *, code: int = 1012, reason: str = "Stream stopped") -> int:
+        """Notify and clear all active WebSocket telemetry listeners."""
+        return self._subscriber_registry.close_ws_subscribers(code=code, reason=reason)
 
     def _broadcast_telemetry(self, telemetry: Dict[str, Any]) -> None:
         """Distribute telemetry to registered async queues."""

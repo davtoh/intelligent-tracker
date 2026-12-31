@@ -23,41 +23,60 @@ from intelligent_tracker.video.uri_redaction import redact_text_credentials
 logger = logging.getLogger("intelligent_tracker.dashboard.worker.recovery")
 
 
-def publish_error_placeholders(
-    manager: Any,
-    err_code: str,
-    err_msg: str,
-    *,
-    force: bool = False,
-) -> None:
-    """Publish diagnostic error placeholder JPEG to both annotated and raw buffers."""
-    health_mgr = CameraHealthManager()
-    with manager._lock:
-        telemetry = getattr(manager, "_latest_telemetry", None)
-        already_error = bool(telemetry and telemetry.get("status") == "error")
-        need_ann = force or getattr(manager, "_latest_jpeg", None) is None or not already_error
-        need_raw = force or getattr(manager, "_latest_raw_jpeg", None) is None or not already_error
+def _clear_async_worker_cache(manager: Any, async_worker: Any = None) -> None:
+    """Clear pending frame and cached inference result on stall/error transitions."""
+    worker = async_worker if async_worker is not None else getattr(getattr(manager, "_worker", None), "_async_worker", None)
+    if worker is None:
+        worker = getattr(manager, "_async_worker", None)
+    clear_fn = getattr(worker, "clear_latest_result", None) if worker is not None else None
+    if callable(clear_fn):
+        clear_fn()
 
-    placeholder: bytes | None = None
-    if need_ann or need_raw:
-        placeholder = health_mgr.create_error_placeholder_jpeg(
-            manager.camera_id,
-            name=getattr(manager, "name", manager.camera_id),
-            width=int(getattr(manager, "width", 640) or 640),
-            height=int(getattr(manager, "height", 480) or 480),
-        )
 
+def _apply_placeholder_state(
+    manager: Any, placeholder: bytes | None, need_ann: bool, need_raw: bool,
+    err_code: str, safe_msg: str, status: str, should_bcast: bool,
+) -> dict[str, Any] | None:
+    """Apply placeholder bytes and cleared telemetry under manager._lock; return copy if broadcast needed."""
     with manager._lock:
         if placeholder:
             if need_ann:
                 manager._latest_jpeg = placeholder
             if need_raw:
                 manager._latest_raw_jpeg = placeholder
+        if hasattr(manager, "_latest_raw_frame"):
+            manager._latest_raw_frame = None
         if getattr(manager, "_latest_telemetry", None):
-            manager._latest_telemetry["status"] = "error"
-            manager._latest_telemetry["fps"] = 0.0
-            manager._latest_telemetry["error_code"] = err_code
-            manager._latest_telemetry["error_msg"] = redact_text_credentials(err_msg)
+            tel = manager._latest_telemetry
+            tel["status"], tel["fps"], tel["active_tracks"] = status, 0.0, []
+            tel["error_code"], tel["error_msg"] = err_code, safe_msg
+            return dict(tel) if should_bcast else None
+    return None
+
+
+def publish_error_placeholders(
+    manager: Any, err_code: str, err_msg: str,
+    *, force: bool = False, status: str = "error", async_worker: Any = None,
+) -> None:
+    """Publish diagnostic error placeholder JPEG, clear stale tracks/cache, and broadcast telemetry."""
+    _clear_async_worker_cache(manager, async_worker)
+    safe_msg = redact_text_credentials(err_msg)
+    with manager._lock:
+        tel = getattr(manager, "_latest_telemetry", None)
+        already = bool(tel and tel.get("status") in ("error", "stalled") and tel.get("status") == status)
+        had_stale = bool(tel and (tel.get("active_tracks") or float(tel.get("fps") or 0.0) > 0.0))
+        need_ann = force or getattr(manager, "_latest_jpeg", None) is None or not already
+        need_raw = force or getattr(manager, "_latest_raw_jpeg", None) is None or not already
+    placeholder = CameraHealthManager().create_error_placeholder_jpeg(
+        manager.camera_id, name=getattr(manager, "name", manager.camera_id),
+        width=int(getattr(manager, "width", 640) or 640), height=int(getattr(manager, "height", 480) or 480),
+    ) if (need_ann or need_raw) else None
+    should_notify = bool(placeholder or force or not already or had_stale)
+    tel_copy = _apply_placeholder_state(manager, placeholder, need_ann, need_raw, err_code, safe_msg, status, should_notify)
+    if tel_copy is not None and callable(bcast := getattr(manager, "_broadcast_telemetry", None)):
+        bcast(tel_copy)
+    if should_notify and callable(notify := getattr(manager, "notify_frame_ready", None)):
+        notify()
 
 
 def handle_worker_exception(

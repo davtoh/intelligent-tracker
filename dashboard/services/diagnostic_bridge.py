@@ -107,14 +107,15 @@ _MAX_RECORDING_ID = 64
 
 
 def _max_body_read(method: str, rel_path: str) -> int:
-    """Allow 8 MiB (+1) for screenshot uploads and imports; keep all other routes capped at 64 KB (+1)."""
+    """Allow 8 MiB (+1) for screenshot/attachment uploads and imports; keep all other routes at 64 KB (+1)."""
     path = "/" + str(rel_path or "").strip("/")
     if str(method or "").upper() != "POST":
         return MAX_BODY_READ
     if path == "/observations/import":
         return MAX_BUNDLE_BODY_READ
     parts = path.split("/")
-    return MAX_SCREENSHOT_BODY_READ if len(parts) == 4 and parts[1] == "observations" and parts[2] and parts[3] == "screenshot" else MAX_BODY_READ
+    is_obs_media = len(parts) == 4 and parts[1] == "observations" and parts[2] and parts[3] in ("screenshot", "attachment")
+    return MAX_SCREENSHOT_BODY_READ if is_obs_media else MAX_BODY_READ
 
 
 def _clean_recording_id(value: Any) -> Optional[str]:

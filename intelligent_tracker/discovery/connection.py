@@ -17,8 +17,8 @@ from intelligent_tracker.video.uri_redaction import redact_source_uri, redact_te
 
 
 def _test_synthetic_source(source: Any) -> Optional[Dict[str, Any]]:
-    """Handles synthetic/mock simulated camera source immediately."""
-    if str(source).lower() in ("synthetic", "mock"):
+    """Handles synthetic/mock/test/demo simulated camera source immediately."""
+    if str(source).strip().lower() in ("synthetic", "mock", "test", "demo"):
         h, w = 480, 640
         frame = np.zeros((h, w, 3), dtype=np.uint8)
         frame[:, :, 0] = np.linspace(0, 180, h)[:, None].astype(np.uint8)
@@ -29,7 +29,9 @@ def _test_synthetic_source(source: Any) -> Optional[Dict[str, Any]]:
         )
         return {
             "success": True,
-            "source": str(source),
+            "source": "synthetic",
+            "backend": "synthetic",
+            "resolved_by": "synthetic",
             "resolution": f"{w}x{h}",
             "width": w,
             "height": h,

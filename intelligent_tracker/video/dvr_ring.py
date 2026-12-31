@@ -14,13 +14,9 @@ import weakref
 import numpy as np
 
 from intelligent_tracker.video._dvr_ffmpeg_helpers import (
-    build_ffmpeg_hls_cmd,
-    compute_cfr_repeat_count,
-    normalize_bgr_frame,
-    remux_hls_to_mp4,
-    sync_dvr_ring_disk,
-    write_cfr_fallback_frames,
-    write_cfr_raw_frames,
+    build_ffmpeg_hls_cmd, compute_cfr_repeat_count, compute_stall_metrics,
+    normalize_bgr_frame, remux_hls_to_mp4, sync_dvr_ring_disk,
+    write_cfr_fallback_frames, write_cfr_raw_frames,
 )
 from intelligent_tracker.video._dvr_proc_helpers import (
     drain_pipe as _drain_pipe,
@@ -55,13 +51,14 @@ def _build_manifest_payload(writer: "RollingDvrWriter") -> dict[str, Any]:
     seg_s = max(1, int(writer.config.segment_seconds))
     first_idx = int(m.group(1)) if (writer._segments and (m := re.search(r"(\d+)", writer._segments[0]))) else 0
     win_start, win_dur = round(first_idx * seg_s, 3), round(len(writer._segments) * seg_s, 3)
+    stalled, stall_dur = compute_stall_metrics(writer._last_frame_mono or writer._start_mono, time.monotonic(), is_open=writer._is_open)
     return {
         "dvr_id": writer.config.dvr_id, "active": writer._is_open, "using_fallback": writer.using_fallback,
         "segment_seconds": seg_s, "segment_count": len(writer._segments),
         "evicted_count": writer._evicted_count, "deferred_reap_count": len(writer._deferred_reap),
         "window_start_sec": win_start, "window_end_sec": round(win_start + win_dur, 3),
         "duration_s": win_dur, "ring_bytes": writer._ring_bytes,
-        "max_storage_mb": float(writer._max_storage_mb),
+        "max_storage_mb": float(writer._max_storage_mb), "stalled": stalled, "stall_duration_s": stall_dur,
         "playlist_url": f"/api/dvr/{writer.config.dvr_id}/hls/index.m3u8", "remux_ok": writer._remux_ok,
     }
 
@@ -126,6 +123,7 @@ class RollingDvrWriter:
         self.started_at = _wall_clock_now()
         self._start_mono = self._last_sync_mono = time.monotonic()
         self._first_frame_mono: float | None = None
+        self._last_frame_mono: float | None = None
         self._lock = threading.RLock()
         self._io_lock = threading.Lock()
         self._sync_lock = threading.Lock()
@@ -175,9 +173,10 @@ class RollingDvrWriter:
             if self._first_frame_mono is None:
                 self._first_frame_mono = now_m
             repeat = compute_cfr_repeat_count(
-                fps=self.fps, frames_written=self.frames_written,
-                first_frame_mono=self._first_frame_mono, now_mono=now_m, max_frames=self.max_frames,
+                fps=self.fps, frames_written=self.frames_written, first_frame_mono=self._first_frame_mono,
+                now_mono=now_m, max_frames=self.max_frames, last_frame_mono=self._last_frame_mono,
             )
+            self._last_frame_mono = now_m
         if repeat <= 0:
             return False
         if fallback is not None:
@@ -313,22 +312,21 @@ class RollingDvrWriter:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            fallback = self._fallback_writer
-            dvr_id = self.config.dvr_id
-            out_path = self.output_path
-            ring_bytes = self._ring_bytes
+            fallback, dvr_id, out_path, ring_bytes = self._fallback_writer, self.config.dvr_id, self.output_path, self._ring_bytes
+            now_m = time.monotonic()
+            stalled, stall_dur = compute_stall_metrics(self._last_frame_mono or self._start_mono, now_m, is_open=self._is_open)
             snap = {
                 "output_path": str(out_path), "codec": self.codec, "fps": self.fps,
                 "width": self.width, "height": self.height, "frames_written": self.frames_written,
-                "started_at": self.started_at, "elapsed_s": round(max(0.0, time.monotonic() - self._start_mono), 3),
+                "started_at": self.started_at, "elapsed_s": round(max(0.0, now_m - self._start_mono), 3),
                 "is_open": self._is_open, "max_frames": self.max_frames, "max_duration_s": self.max_duration_s,
                 "dvr_id": dvr_id, "dvr_playlist_url": f"/api/dvr/{dvr_id}/hls/index.m3u8",
-                "dvr_fallback": False, "remux_ok": self._remux_ok,
+                "dvr_fallback": False, "remux_ok": self._remux_ok, "stalled": stalled, "stall_duration_s": stall_dur,
             }
         # Perform disk stat and fallback snapshot outside self._lock to avoid blocking writers.
         if fallback is not None:
             fb_snap = fallback.snapshot()
-            fb_snap["dvr_id"], fb_snap["dvr_fallback"] = dvr_id, True
+            fb_snap.update({"dvr_id": dvr_id, "dvr_fallback": True, "stalled": stalled, "stall_duration_s": stall_dur})
             return fb_snap
         snap["size_bytes"] = out_path.stat().st_size if out_path.exists() else ring_bytes
         return snap

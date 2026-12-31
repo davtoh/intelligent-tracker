@@ -109,13 +109,27 @@ def run_bounded_hw_call(source: Any, label: str, fn: Any, *args: Any, **kwargs: 
 
 
 def build_update_response(pool: Any, camera_id: str, success: bool) -> tuple[int, dict[str, Any]]:
-    """Map ``update_camera`` outcome to (HTTP status, body); failed restarts are explicit/degraded."""
+    """Map ``update_camera`` outcome to (HTTP status, body); failed or missing active streams are explicit."""
     camera = sanitize_camera_payload(pool.camera_configs.get(camera_id), _pool_secret_store(pool))
-    if success:
-        return 200, {"status": "success", "camera": camera}
-    return 502, {
-        "status": "failed",
-        "degraded": True,
-        "detail": f"Camera '{camera_id}' update did not complete: stream restart failed",
-        "camera": camera,
-    }
+    if not success:
+        return 502, {
+            "status": "failed",
+            "degraded": True,
+            "detail": f"Camera '{camera_id}' update did not complete: stream restart failed",
+            "camera": camera,
+        }
+    streams = getattr(pool, "streams", None)
+    if (
+        isinstance(camera, dict)
+        and camera.get("enabled", True)
+        and bool(getattr(pool, "autostart", True))
+        and isinstance(streams, dict)
+        and streams.get(camera_id) is None
+    ):
+        return 502, {
+            "status": "degraded",
+            "degraded": True,
+            "detail": f"Camera '{camera_id}' config saved, but stream failed to start (offline or probe error).",
+            "camera": camera,
+        }
+    return 200, {"status": "success", "camera": camera}

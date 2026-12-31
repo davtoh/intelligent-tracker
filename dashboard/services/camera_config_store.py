@@ -126,8 +126,10 @@ class CameraConfigStore:
         """Create or replace a camera config entry in memory; persist secrets outside pool lock."""
         resolved_device_name = device_name or (details.get("device_name") if details else None)
         norm_source, secret_meta = self.secret_store.prepare_entry_source(camera_id, _normalize_cfg_source(source), password=password)
-        is_synth = str(cam_type).lower() in ("synthetic", "mock") or str(norm_source).lower() in ("synthetic", "mock")
+        is_synth = str(cam_type).lower() in ("synthetic", "mock", "test", "demo") or str(norm_source).lower() in ("synthetic", "mock", "test", "demo")
         det_default = "mock" if is_synth else "yolov8"
+        if is_synth and (not norm_source or str(norm_source).strip().lower() in ("mock", "test", "demo")):
+            norm_source, cam_type = "synthetic", "synthetic"
         entry = {"id": camera_id, "name": name, "source": norm_source, "type": cam_type, "enabled": enabled, "armed": bool(armed), "detector": detector or det_default, "tracker": tracker or "sort", "confidence": float(confidence) if confidence is not None else 0.40, "classes": classes, "tracked_categories": tracked_categories, **secret_meta, "details": details or {}, "device_name": resolved_device_name, "created_at": time.time()}
         for key in ("agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold", "overlays", "hubs"):
             if extra_fields.get(key) is not None:
@@ -151,6 +153,11 @@ class CameraConfigStore:
             if camera_id not in self.camera_configs:
                 return False, False, None
             cfg = self.camera_configs[camera_id]
+            eff_type = str(updates.get("cam_type") or cfg.get("type") or "").strip().lower()
+            if eff_type in ("synthetic", "mock", "test", "demo") and str(updates.get("source") or "").strip().lower() in ("", "synthetic", "mock", "test", "demo"):
+                updates["cam_type"], updates["source"] = "synthetic", "synthetic"
+                if updates.get("detector") is None and cfg.get("type") != "synthetic":
+                    updates["detector"] = "mock"
             restart_keys = ("source", "enabled", "device_name", "detector", "tracker", "confidence", "classes", "tracked_categories", "agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold")
             nullable_keys = {"classes", "tracked_categories", "source_username"}
             needs_restart = bool(force_restart or pw_changed) or any((k in updates and (updates[k] is not None or k in nullable_keys)) and updates[k] != cfg.get(k) for k in restart_keys)

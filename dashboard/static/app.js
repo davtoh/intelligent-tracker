@@ -158,10 +158,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   let _syncingCamera = false;
-  function switchCamera(camId) {
-    if (!camId || camId === activeCameraId) return;
+  function switchCamera(camId, opts) {
+    if (!camId || (camId === activeCameraId && !opts?.force)) return;
     activeCameraId = camId;
-    state.tracks = []; state.zones = []; state.tripwires = []; state.heatmap = null; syncCanvas();
+    state.tracks = []; state.zones = []; state.tripwires = []; state.heatmap = null; window.LiveStallGuard?.resetForCamera?.(camId, { state, syncCanvas }); syncCanvas();
     if (window.AppUIHelpers?.clearTruncationState) window.AppUIHelpers.clearTruncationState(connStatusText);
     else window.TextTruncationManager?.clear?.(connStatusText);
     if (window.ActiveSourceContext) window.ActiveSourceContext.set({ kind: 'camera', cameraId: camId }, { silent: true }); else try { window.localStorage?.setItem('it_focused_camera_id', camId); } catch (err) { console.debug('localStorage focused camera write failed:', err); }
@@ -177,9 +177,9 @@ document.addEventListener('DOMContentLoaded', () => {
       try { window.CameraManager?.focusCamera?.(camId); } finally { _syncingCamera = false; }
     }
     if (state.activeTab === 'tab-live') {
-      activeLiveWsCamId = camId;
-      pendingLiveWsCamId = null;
+      activeLiveWsCamId = camId; pendingLiveWsCamId = null;
       window.TelemetryGateway?.initWebSocket(camId, onTelemetryReceived, onWsStatusChange);
+      if (opts?.force) try { window.dispatchEvent?.(new CustomEvent('camera-rebound', { detail: { cameraId: camId } })); } catch (_e) { /* ignore */ }
       if (!window.LivePlayer?.isPaused?.()) attachLiveStream(true);
     } else {
       pendingLiveWsCamId = camId;
@@ -200,7 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isStudioMatch = Boolean(state.activeTab === 'tab-studio' && studioCam && data?.camera_id === studioCam);
     const isLiveMatch = !data?.camera_id || !activeCameraId || data.camera_id === activeCameraId;
     if (!isLiveMatch && !isStudioMatch) return;
-    window.latestTelemetry = data;
+    window.latestTelemetry = data; window.LiveStallGuard?.onTelemetry?.(data, { state, syncCanvas });
     try { window.dispatchEvent?.(typeof CustomEvent === 'function' ? new CustomEvent('telemetry-updated', { detail: data }) : { type: 'telemetry-updated', detail: data }); } catch (_e) { /* ignore */ }
     if (!isLiveMatch) return;
     state.tracks = data.active_tracks || [];
@@ -216,11 +216,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function onWsStatusChange(isOnline) {
-    if (window.AppUIHelpers?.updateWsStatus) {
-      window.AppUIHelpers.updateWsStatus(isOnline, activeCameraId, connStatusPill, connStatusText);
-    } else if (connStatusPill) {
-      connStatusPill.className = `connection-status-pill ${isOnline ? 'online' : 'offline'}`;
-    }
+    if (!isOnline) window.LiveStallGuard?.onDisconnect?.('offline', { state, syncCanvas });
+    if (window.AppUIHelpers?.updateWsStatus) window.AppUIHelpers.updateWsStatus(isOnline, activeCameraId, connStatusPill, connStatusText);
+    else if (connStatusPill) connStatusPill.className = `connection-status-pill ${isOnline ? 'online' : 'offline'}`;
   }
 
   function syncCanvas() {

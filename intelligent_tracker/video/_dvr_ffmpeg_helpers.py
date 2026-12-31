@@ -24,6 +24,34 @@ def resolve_recording_fps(video_source: Any, fallback_fps: float = 20.0) -> floa
     return max(1.0, float(fallback_fps))
 
 
+def compute_stall_metrics(
+    last_frame_mono: float | None,
+    now_mono: float,
+    *,
+    is_open: bool = True,
+    stall_threshold_s: float = 2.0,
+) -> tuple[bool, float]:
+    """Return (stalled, stall_duration_s) when an open DVR stream has received no recent frame."""
+    if not is_open or last_frame_mono is None:
+        return False, 0.0
+    gap = max(0.0, float(now_mono) - float(last_frame_mono))
+    return (gap >= float(stall_threshold_s)), round(gap, 3)
+
+
+def check_dvr_duration_watchdog(writer: Any, now_mono: float | None = None) -> bool:
+    """Close writer for finalization if max_duration_s elapsed even without incoming frames."""
+    import time
+    now_m = float(now_mono) if now_mono is not None else float(writer._now_mono() if callable(getattr(writer, "_now_mono", None)) else time.monotonic())
+    with writer._lock:
+        if not writer._is_open or writer.max_duration_s is None:
+            return bool(getattr(writer, "needs_finalize", False))
+        if (now_m - writer._start_mono) >= float(writer.max_duration_s):
+            writer._is_open = False
+            writer.needs_finalize = True
+            return True
+    return False
+
+
 def compute_cfr_repeat_count(
     *,
     fps: float,
@@ -31,6 +59,8 @@ def compute_cfr_repeat_count(
     first_frame_mono: float,
     now_mono: float,
     max_frames: int | None = None,
+    last_frame_mono: float | None = None,
+    stall_recovery_s: float = 2.0,
 ) -> int:
     """Compute CFR frame write count to keep 1x playback duration aligned to monotonic wall clock."""
     safe_fps = max(1.0, float(fps))
@@ -40,7 +70,8 @@ def compute_cfr_repeat_count(
         elapsed = max(0.0, float(now_mono) - float(first_frame_mono))
         expected_total = int(math.floor(elapsed * safe_fps)) + 1
         deficit = expected_total - int(frames_written)
-        max_dup = max(2, int(round(safe_fps * 2.0)))
+        gap_s = (float(now_mono) - float(last_frame_mono)) if last_frame_mono is not None else 0.0
+        max_dup = max(1, int(round(safe_fps * 0.5))) if gap_s >= float(stall_recovery_s) else max(2, int(round(safe_fps * 2.0)))
         repeat = min(max(1, deficit), max_dup)
     if max_frames is not None:
         remaining = max(0, int(max_frames) - int(frames_written))

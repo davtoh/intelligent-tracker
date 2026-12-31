@@ -266,10 +266,15 @@ class StreamManager(StreamSubscriberMixin, StreamMediaMixin, StreamRecordingMixi
             async_worker.set_armed(self.is_armed)
 
     def signal_stop(self) -> None:
-        """Signal worker loop and video source to terminate immediately without waiting."""
+        """Signal worker loop, WS subscribers, and video source to terminate immediately."""
         self._running = False
         self._stop_event.set()
         self.notify_frame_ready()
+        if hasattr(self, "close_ws_subscribers"):
+            try:
+                self.close_ws_subscribers(code=1012, reason="Stream stopped or restarted")
+            except Exception:
+                pass
         if self.video_source and hasattr(self.video_source, "signal_stop"):
             try:
                 self.video_source.signal_stop()

@@ -31,13 +31,24 @@ logger = logging.getLogger("intelligent_tracker.dashboard.routers.streaming")
 router = APIRouter(tags=["Streaming"])
 
 
+def _is_manager_stopped(mgr) -> bool:
+    """Return True when the bound StreamManager has stopped or signaled teardown."""
+    if mgr is None:
+        return False
+    stop_evt = getattr(mgr, "_stop_event", None)
+    if stop_evt is not None and stop_evt.is_set():
+        return True
+    return not getattr(mgr, "is_running", True)
+
+
 async def _wait_for_frame_or_shutdown(
     frame_event: asyncio.Event,
     shutdown_evt: asyncio.Event,
     timeout: float = 1.5,
+    mgr=None,
 ) -> bool:
-    """Wait for a new frame, shutdown signal, or timeout without per-frame task-pair churn."""
-    if shutdown_evt.is_set() or is_shutting_down():
+    """Wait for a new frame, shutdown signal, stream stop, or timeout without task-pair churn."""
+    if shutdown_evt.is_set() or is_shutting_down() or _is_manager_stopped(mgr):
         return True
     if frame_event.is_set():
         return False
@@ -46,12 +57,12 @@ async def _wait_for_frame_or_shutdown(
     while True:
         remaining = deadline - loop.time()
         if remaining <= 0.0:
-            return shutdown_evt.is_set() or is_shutting_down()
+            return shutdown_evt.is_set() or is_shutting_down() or _is_manager_stopped(mgr)
         try:
             await asyncio.wait_for(frame_event.wait(), timeout=min(remaining, 0.1))
-            return shutdown_evt.is_set() or is_shutting_down()
+            return shutdown_evt.is_set() or is_shutting_down() or _is_manager_stopped(mgr)
         except asyncio.TimeoutError:
-            if shutdown_evt.is_set() or is_shutting_down():
+            if shutdown_evt.is_set() or is_shutting_down() or _is_manager_stopped(mgr):
                 return True
 
 
@@ -71,7 +82,7 @@ async def _stream_frame_generator(
     if callable(register_waiter):
         register_waiter(loop, frame_event)
     try:
-        while not is_shutting_down() and not shutdown_evt.is_set():
+        while not is_shutting_down() and not shutdown_evt.is_set() and not _is_manager_stopped(mgr):
             if await request.is_disconnected():
                 break
             mgr.heartbeat_subscriber(sub_id)
@@ -79,7 +90,7 @@ async def _stream_frame_generator(
             jpeg_bytes = mgr.get_latest_frame_jpeg(annotated=annotated)
             if jpeg_bytes:
                 yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg_bytes + b"\r\n"
-            if await _wait_for_frame_or_shutdown(frame_event, shutdown_evt, timeout=1.5):
+            if await _wait_for_frame_or_shutdown(frame_event, shutdown_evt, timeout=1.5, mgr=mgr):
                 break
     except (asyncio.CancelledError, GeneratorExit):
         pass
@@ -152,12 +163,37 @@ async def _authorize_ws_connection(websocket: WebSocket):
     return auth_ctx
 
 
+async def _run_ws_session(
+    websocket: WebSocket, mgr, role: Role, queue: asyncio.Queue,
+    stream_closed_evt: asyncio.Event, sync_listener,
+) -> None:
+    """Drive WS sender/receiver tasks until disconnect, server shutdown, or stream stop."""
+    mgr.register_ws_subscriber(sync_listener)
+    sender = asyncio.create_task(_run_ws_sender(websocket, queue))
+    receiver = asyncio.create_task(_run_ws_receiver(websocket, mgr, role))
+    shutdown_task = asyncio.create_task(get_shutdown_event().wait())
+    closed_task = asyncio.create_task(stream_closed_evt.wait())
+    try:
+        done, pending = await asyncio.wait(
+            [sender, receiver, shutdown_task, closed_task],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+        if closed_task in done and stream_closed_evt.is_set():
+            try:
+                await websocket.close(code=1012, reason="Stream restarted or stopped")
+            except Exception:
+                pass
+    finally:
+        shutdown_task.cancel()
+        closed_task.cancel()
+        mgr.unregister_ws_subscriber(sync_listener)
+
+
 @router.websocket("/ws/{camera_id}")
 async def websocket_telemetry_endpoint(websocket: WebSocket, camera_id: str):
-    """
-    WebSocket endpoint pushing real-time tracking, occupancy, and sighting telemetry.
-    Supports client commands (e.g. toggle heatmap, ping).
-    """
+    """WebSocket endpoint pushing real-time tracking, occupancy, and sighting telemetry."""
     auth_ctx = await _authorize_ws_connection(websocket)
     if auth_ctx is None:
         return
@@ -166,30 +202,19 @@ async def websocket_telemetry_endpoint(websocket: WebSocket, camera_id: str):
     if not mgr:
         await websocket.close(code=1013, reason="Service unavailable")
         return
-
     queue: asyncio.Queue = asyncio.Queue(maxsize=20)
+    stream_closed_evt = asyncio.Event()
     loop = asyncio.get_running_loop()
 
-    def sync_listener(data):
-        loop.call_soon_threadsafe(
-            lambda: queue.put_nowait(data) if not queue.full() else None
-        )
+    def _enqueue_or_close(data):
+        if isinstance(data, dict) and data.get("__ws_close__"):
+            stream_closed_evt.set()
+            return
+        if not queue.full():
+            queue.put_nowait(data)
 
-    mgr.register_ws_subscriber(sync_listener)
-
-    sender = asyncio.create_task(_run_ws_sender(websocket, queue))
-    receiver = asyncio.create_task(_run_ws_receiver(websocket, mgr, auth_ctx.role))
-    shutdown_evt = get_shutdown_event()
-    shutdown_task = asyncio.create_task(shutdown_evt.wait())
-
-    try:
-        done, pending = await asyncio.wait(
-            [sender, receiver, shutdown_task],
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        for task in pending:
-            task.cancel()
-    finally:
-        shutdown_task.cancel()
-        mgr.unregister_ws_subscriber(sync_listener)
+    await _run_ws_session(
+        websocket, mgr, auth_ctx.role, queue, stream_closed_evt,
+        lambda data: loop.call_soon_threadsafe(_enqueue_or_close, data),
+    )
 

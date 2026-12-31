@@ -130,6 +130,17 @@ def probe_capture_dimensions(
     return (w if w > 0 else None), (h if h > 0 else None), valid_fps
 
 
+def reset_fps_telemetry(worker: Any) -> None:
+    """Reset measured FPS and interval samples on read failure, disconnect, or reconnect."""
+    worker._measured_fps = 0.0
+    worker._last_frame_time = None
+    samples = getattr(worker, "_frame_interval_samples", None)
+    if isinstance(samples, list):
+        samples.clear()
+    else:
+        worker._frame_interval_samples = []
+
+
 def can_retry_reconnect(worker: Any, reconnect_attempts: int) -> bool:
     """Return True when auto-reconnect is enabled and attempts remain below limit."""
     return bool(
@@ -143,6 +154,7 @@ def mark_reconnect_exhausted(worker: Any, message: str = "Stream closed and reco
     from intelligent_tracker.video.uri_redaction import redact_source_uri, redact_text_credentials
 
     logger.error("VideoSource '%s': %s", redact_source_uri(worker.source), redact_text_credentials(message))
+    reset_fps_telemetry(worker)
     worker._running = False
     worker._eof = True
     q = getattr(worker, "_queue", None)
@@ -155,6 +167,7 @@ def mark_reconnect_exhausted(worker: Any, message: str = "Stream closed and reco
 
 def handle_file_eof(worker: Any) -> None:
     """Mark non-looping file source at EOF and push None sentinel."""
+    reset_fps_telemetry(worker)
     worker._eof = True
     worker._running = False
     worker._is_connected = False
@@ -201,6 +214,7 @@ def handle_read_failure_helper(
         return False, consecutive_empty, reconnect_attempts
     is_severed = getattr(guard, "last_read_timed_out", False)
     if is_severed or (guard.is_reconnecting and worker.auto_reconnect and not worker.is_file):
+        reset_fps_telemetry(worker)
         guard.safe_driver_unbind(worker._cap)
         worker._cap, worker._is_connected = None, False
         if worker.is_file:
@@ -235,6 +249,7 @@ __all__ = [
     "process_frame_stall",
     "recycle_stalled_capture",
     "requires_physical_camera",
+    "reset_fps_telemetry",
     "resolve_physical_webcam_index",
     "rewind_or_reopen_loop_video",
 ]

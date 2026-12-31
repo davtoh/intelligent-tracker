@@ -139,6 +139,8 @@
     }
     document.getElementById('active-camera-select')?.addEventListener('change', (e) => { if (e.target?.value) loadCameraOverlays(e.target.value, { source: 'live' }); });
     document.getElementById('studio-camera-select')?.addEventListener('change', (e) => { const v = e.target?.value; if (v && !v.startsWith('video:') && e.target.selectedOptions?.[0]?.parentElement?.label !== 'Recorded Videos') loadCameraOverlays(v, { source: 'studio' }); });
+    window.addEventListener?.('cameras-updated', () => { const c = resolveLiveTargetCamera(); if (c) loadCameraOverlays(c, { source: 'live' }); });
+    window.addEventListener?.('camera-rebound', (e) => { const c = e?.detail?.cameraId || resolveLiveTargetCamera(); if (c) loadCameraOverlays(c, { source: 'live' }); });
     const initialCam = resolveLiveTargetCamera(); if (initialCam) loadCameraOverlays(initialCam);
   }
 

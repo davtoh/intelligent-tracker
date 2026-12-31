@@ -294,7 +294,10 @@ class StreamRecordingController:
             writer, active_meta = self._writer, (dict(self._active_meta) if self._active_meta is not None else None)
             last_meta, cached = (dict(self._last_meta) if self._last_meta is not None else None), self._stat_cache
         if writer is not None and active_meta is not None:
-            return {**active_meta, **writer.snapshot(), "is_recording": writer.is_open}
+            from dashboard.services.recording_dvr_bridge import build_active_recording_status, tick_stalled_recording_watchdog
+            if tick_stalled_recording_watchdog(self):
+                with self._lock: last_meta = dict(self._last_meta) if self._last_meta is not None else None
+            else: return build_active_recording_status(self, writer, active_meta)
         if last_meta is None: return _idle_status(self.camera_id)
         out_path = str(last_meta.get("output_path") or "")
         if out_path and cached is not None and cached[0] == out_path and (now_m - cached[1]) < _STAT_CACHE_TTL_SEC:

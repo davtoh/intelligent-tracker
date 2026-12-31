@@ -262,7 +262,7 @@ class CameraPathResolver:
         """Resolve camera source to a live runtime handle (int device index, file path, or URL)."""
         s_str = str(source).strip()
         lower_s = s_str.lower()
-        if lower_s in ("synthetic", "mock", "test"):
+        if lower_s in ("synthetic", "mock", "test", "demo"):
             return "synthetic", {"resolved_by": "synthetic", "status": "ok"}
         if is_network_uri(s_str):
             return s_str, {"resolved_by": "network_stream", "status": "ok"}

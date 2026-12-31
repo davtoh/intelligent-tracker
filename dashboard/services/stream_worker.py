@@ -215,12 +215,12 @@ class StreamWorker:
         return False
 
     def _handle_empty_frame(self, vs: Any, consecutive_empty: int) -> tuple[int, bool]:
-        """Handle missing frames, report diagnostics errors, and generate placeholders."""
+        """Handle missing frames, clear cached tracks on stall, and broadcast error placeholders."""
         consecutive_empty += 1
         if consecutive_empty >= 4:
             err_code, err_msg = _diagnose_source_error(vs)
             CameraHealthManager().set_error(self.manager.camera_id, err_msg, error_code=err_code)
-            publish_error_placeholders(self.manager, err_code, err_msg)
+            publish_error_placeholders(self.manager, err_code, err_msg, async_worker=getattr(self, "_async_worker", None))
             self.manager._stop_event.wait(timeout=0.5)
             return consecutive_empty, True
 

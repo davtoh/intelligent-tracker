@@ -121,6 +121,39 @@ def stop_or_finalize_dvr_session(dvr_id: str, dvr_svc: Any, pool: Any = None) ->
     return {"success": True, "dvr_id": dvr_id, "camera_id": camera_id, "was_orphan": True, "status": "finalized"}
 
 
+def tick_stalled_recording_watchdog(controller: Any) -> bool:
+    """Finalize an active recording outside locks if max_duration_s elapsed during a stall."""
+    svc, curr_mode = controller._current_processing_mode() if hasattr(controller, "_current_processing_mode") else (None, None)
+    with controller._lock:
+        writer, active_meta = controller._writer, controller._active_meta
+        if writer is None or active_meta is None:
+            return False
+    wd_fn = getattr(writer, "check_duration_watchdog", None)
+    if callable(wd_fn):
+        expired = bool(wd_fn())
+    elif hasattr(writer, "_start_mono") and hasattr(writer, "_is_open") and hasattr(writer, "_lock"):
+        from intelligent_tracker.video._dvr_ffmpeg_helpers import check_dvr_duration_watchdog
+        expired = bool(check_dvr_duration_watchdog(writer))
+    else:
+        expired = bool(not getattr(writer, "is_open", True) or getattr(writer, "needs_finalize", False))
+    if not expired:
+        return False
+    with controller._lock:
+        if controller._writer is not writer or controller._active_meta is not active_meta:
+            return False
+        w_fin, meta, should_defer, recorded_frames, stats = controller._finalize_locked(status="completed", curr_mode=curr_mode)
+    controller._post_finalize_outside_lock(svc, meta, should_defer, recorded_frames, stats, writer=w_fin)
+    return True
+
+
+def build_active_recording_status(controller: Any, writer: Any, active_meta: dict[str, Any]) -> dict[str, Any]:
+    """Build active recording status payload enriched with stall telemetry."""
+    snap = dict(writer.snapshot()) if hasattr(writer, "snapshot") else {}
+    snap.setdefault("stalled", False)
+    snap.setdefault("stall_duration_s", 0.0)
+    return {**active_meta, **snap, "is_recording": bool(getattr(writer, "is_open", False))}
+
+
 def active_dvr_video_entries(dvr_service: Any = None) -> list[dict[str, Any]]:
     """Build GET /api/videos entries for currently active rolling DVR recordings."""
     svc = dvr_service if dvr_service is not None else get_dvr_service()

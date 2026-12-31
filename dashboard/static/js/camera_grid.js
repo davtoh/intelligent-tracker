@@ -328,7 +328,7 @@
         streamTitle.title = fullTitle;
       }
       if (cameraSelectDropdown) cameraSelectDropdown.value = cam.id;
-      if (window.App && typeof window.App.switchCamera === 'function') window.App.switchCamera(cam.id);
+      if (window.App && typeof window.App.switchCamera === 'function') window.App.switchCamera(cam.id, { force: true });
       window.CameraRecording?.onCameraFocused?.(cam.id);
     }
     setGridMode('1x1', activeCameras, cameraId, onFocus);

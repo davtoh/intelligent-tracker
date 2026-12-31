@@ -209,11 +209,61 @@
     renderGalleryEntitiesHint('cam-gallery-entities-hint', 'cam-tracked-categories-input', capabilities?.enrolled_entities);
   }
 
+  function _setContainerHidden(el, hidden) {
+    if (!el) return;
+    el.hidden = hidden;
+    if (el.style) el.style.display = hidden ? 'none' : '';
+  }
+
+  function _getRtspContainers() {
+    const presetGroup = document.getElementById('cam-preset-select')?.closest?.('.form-group');
+    const ipRow = document.getElementById('cam-ip-input')?.closest?.('.form-row');
+    const userRow = document.getElementById('cam-user-input')?.closest?.('.form-row');
+    const chRow = document.getElementById('cam-channel-input')?.closest?.('.form-row');
+    const srcGroup = document.getElementById('cam-source-input')?.closest?.('.form-group');
+    return { presetGroup, ipRow, userRow, chRow, srcGroup };
+  }
+
+  function syncCameraTypeFields(camType, opts = {}) {
+    const typeVal = String(camType ?? document.getElementById('cam-type-select')?.value ?? 'rtsp').trim().toLowerCase();
+    const isSynth = typeVal === 'synthetic';
+    const srcInput = document.getElementById('cam-source-input');
+    const detSelect = document.getElementById('cam-detector-select');
+    const { presetGroup, ipRow, userRow, chRow, srcGroup } = _getRtspContainers();
+    if (srcInput) {
+      srcInput.required = !isSynth;
+      if (isSynth && opts.autoSet !== false) srcInput.value = 'synthetic';
+      else if (!isSynth && opts.autoSet !== false && String(srcInput.value || '').trim().toLowerCase() === 'synthetic') srcInput.value = '';
+    }
+    if (isSynth && detSelect && opts.autoSet !== false) detSelect.value = 'mock';
+    _setContainerHidden(srcGroup, isSynth);
+    _setContainerHidden(presetGroup, isSynth);
+    _setContainerHidden(ipRow, isSynth);
+    _setContainerHidden(userRow, isSynth);
+    _setContainerHidden(chRow, isSynth);
+  }
+
+  function bindCameraTypeListener() {
+    const sel = document.getElementById('cam-type-select');
+    if (!sel || sel.dataset?.itTypeBound === '1') return;
+    if (sel.dataset) sel.dataset.itTypeBound = '1';
+    sel.addEventListener?.('change', (e) => syncCameraTypeFields(e?.target?.value ?? sel.value, { autoSet: true }));
+    syncCameraTypeFields(sel.value, { autoSet: false });
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener?.('DOMContentLoaded', bindCameraTypeListener);
+    else bindCameraTypeListener();
+  }
+
   function applyDiscoverySelection({ id, name, source, type }, els) {
     if (els.inputCamId && !els.editingCameraId) els.inputCamId.value = id || '';
     if (els.inputCamName) els.inputCamName.value = name || '';
     if (els.inputCamSource) els.inputCamSource.value = maskSourceUri(source || '');
-    if (els.selectCamType && type) els.selectCamType.value = inferCameraType(source, type);
+    if (els.selectCamType && type) {
+      els.selectCamType.value = inferCameraType(source, type);
+      syncCameraTypeFields(els.selectCamType.value, { autoSet: false });
+    }
   }
 
   function resetCameraFormState(els) {
@@ -234,6 +284,7 @@
     if (els.selectCamType) els.selectCamType.value = 'rtsp';
     if (els.inputCamPort) els.inputCamPort.value = '554';
     if (els.inputCamChannel) els.inputCamChannel.value = '1';
+    syncCameraTypeFields('rtsp', { autoSet: false });
     const btnSave = document.getElementById('btn-save-camera');
     if (btnSave) btnSave.textContent = '💾 Save Camera to VMS';
     const testImg = document.getElementById('test-preview-img');
@@ -258,6 +309,8 @@
     buildCameraPayload,
     applyDiscoverySelection,
     resetCameraFormState,
+    syncCameraTypeFields,
+    bindCameraTypeListener,
     syncTrackedCategoriesUI,
     renderGalleryEntitiesHint,
   };

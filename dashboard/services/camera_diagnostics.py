@@ -127,6 +127,8 @@ class CameraHealthManager:
             return "Video source connected but no valid frames received. Verify video codec or physical sensor connection."
         if error_code == "INIT_FAILED":
             return "Stream pipeline failed to initialize. Check model/database configuration and click Retry."
+        if error_code in ("SYNTHETIC_UNAVAILABLE", "SYNTHETIC_ALIAS") or any(k in (error_msg or "").lower() for k in ("synthetic", "demo", "mock")):
+            return "For simulated demo feeds, set Type to 'Synthetic' (source 'synthetic', detector 'mock') and click Save."
         return "Check camera configuration in Cameras Manager (#modal-camera-manager)."
 
     def create_error_placeholder_jpeg(
@@ -244,7 +246,7 @@ def _resolve_test_target(
     from intelligent_tracker.camera_resolver import CameraPathResolver
 
     is_net_or_synth = isinstance(target_source, str) and (
-        target_source.strip().lower() in ("synthetic", "mock", "test")
+        target_source.strip().lower() in ("synthetic", "mock", "test", "demo")
         or target_source.lower().startswith(("rtsp://", "rtsps://", "http://", "https://"))
     )
     if is_net_or_synth:

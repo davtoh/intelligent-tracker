@@ -70,6 +70,8 @@
   }
 
   function updatePresetUrl() {
+    const camType = (document.getElementById('cam-type-select')?.value || '').toLowerCase();
+    if (camType === 'synthetic') return;
     const preset = document.getElementById('cam-preset-select')?.value || 'generic';
     const ip = (document.getElementById('cam-ip-input')?.value || '').trim();
     if (!ip) return;
@@ -207,7 +209,7 @@
           <div class="dev-info">
             <div class="dev-title">${escapeHtml(dev.name)}</div>
             <div class="dev-sub">
-              ${primaryBadge}${alreadyBadge}${extraTags}<span>#${escapeHtml(String(dev.source))}</span>
+              ${primaryBadge}${alreadyBadge}${extraTags}<span>${/^\d+$/.test(String(dev.source ?? '').trim()) ? '#' : ''}${escapeHtml(String(dev.source))}</span>
               ${dev.resolution ? `<span>${escapeHtml(dev.resolution)}</span>` : ''}
               ${dev.fps ? `<span>${escapeHtml(String(dev.fps))} FPS</span>` : ''}
             </div>

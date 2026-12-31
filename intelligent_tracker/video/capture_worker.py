@@ -12,7 +12,7 @@ from intelligent_tracker.camera_device import CameraDeviceHandler
 from intelligent_tracker.video.capture_helpers import (
     DecodeStallState, can_retry_reconnect, compute_capture_timing, compute_reconnect_backoff,
     handle_file_eof, mark_reconnect_exhausted, open_rtsp_ffmpeg_capture, probe_capture_dimensions,
-    process_frame_stall, requires_physical_camera, resolve_physical_webcam_index, rewind_or_reopen_loop_video,
+    process_frame_stall, requires_physical_camera, reset_fps_telemetry, resolve_physical_webcam_index, rewind_or_reopen_loop_video,
 )
 from intelligent_tracker.video.frame_timing import advance_frame_deadline, read_media_time_s
 from intelligent_tracker.video.seek_helper import apply_pending_seek, compute_video_duration_s
@@ -183,6 +183,7 @@ class CaptureWorkerMixin:
             self._cap = self._open_backend_capture()
             if not self._cap or not self._cap.isOpened():
                 self._is_connected = False
+                reset_fps_telemetry(self)
                 return False
             self._configure_capture_dimensions()
             self._duration_s = compute_video_duration_s(self._cap, self.source_fps, self.is_file)
@@ -198,6 +199,7 @@ class CaptureWorkerMixin:
     def _handle_reconnection(self, reconnect_attempts: int) -> Tuple[bool, int]:
         """Attempt auto-reconnect backoff when stream connection is lost."""
         self._is_connected = False
+        reset_fps_telemetry(self)
         if not can_retry_reconnect(self, reconnect_attempts):
             mark_reconnect_exhausted(self)
             return False, reconnect_attempts
@@ -237,6 +239,7 @@ class CaptureWorkerMixin:
                 return not should_exit, consecutive_empty, reconnect_attempts
 
         self._is_connected = False
+        reset_fps_telemetry(self)
         if not can_retry_reconnect(self, reconnect_attempts):
             mark_reconnect_exhausted(self, "Empty frames persisted and reconnect exhausted.")
             return False, consecutive_empty, reconnect_attempts
@@ -322,7 +325,7 @@ class CaptureWorkerMixin:
             while self._running:
                 if self._is_paused:
                     self._pause_event.wait(timeout=0.25)
-                    self._last_frame_time = None
+                    reset_fps_telemetry(self)
                     self._stall_state.last_iter_mono = None
                     next_deadline = time.monotonic()
                     continue
