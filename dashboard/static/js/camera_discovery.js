@@ -200,6 +200,10 @@
       const alreadyBadge = dev.already_added === true
         ? `<span class="badge badge-already-added" title="Already configured as ${escapeHtml(matchedName)}">Already Added (${escapeHtml(matchedName)})</span>`
         : '';
+      const rebindBadge = window.CameraRebindUI?.renderRebindBadge?.(dev) || '';
+      const rebindBtn = window.CameraRebindUI?.renderRebindButton?.(dev) || '';
+      const detAttr = (dev.details && Object.keys(dev.details).length)
+        ? ` data-details="${escapeHtml(JSON.stringify(dev.details))}"` : '';
       const extraTags = buildCardMetaTags(dev);
       const bridgeNote = (dev.details?.p2p_only && dev.details?.bridge_guidance)
         ? `<div class="dev-bridge-note" style="font-size:11px;color:#fbbf24;margin-top:4px;">${escapeHtml(String(dev.details.bridge_guidance))}</div>`
@@ -209,18 +213,19 @@
           <div class="dev-info">
             <div class="dev-title">${escapeHtml(dev.name)}</div>
             <div class="dev-sub">
-              ${primaryBadge}${alreadyBadge}${extraTags}<span>${/^\d+$/.test(String(dev.source ?? '').trim()) ? '#' : ''}${escapeHtml(String(dev.source))}</span>
+              ${primaryBadge}${alreadyBadge}${rebindBadge}${extraTags}<span>${/^\d+$/.test(String(dev.source ?? '').trim()) ? '#' : ''}${escapeHtml(String(dev.source))}</span>
               ${dev.resolution ? `<span>${escapeHtml(dev.resolution)}</span>` : ''}
               ${dev.fps ? `<span>${escapeHtml(String(dev.fps))} FPS</span>` : ''}
             </div>
             ${bridgeNote}
           </div>
           <div class="dev-actions">
+            ${rebindBtn}
             <button class="btn btn-xs btn-outline btn-test-discovered" data-source="${escapeHtml(String(dev.source))}" data-device-name="${escapeHtml(devName)}">Test</button>
             <button class="btn btn-xs btn-primary btn-add-discovered"
               data-id="${escapeHtml(dev.id)}" data-name="${escapeHtml(dev.name)}"
               data-source="${escapeHtml(String(dev.source))}" data-type="${escapeHtml(dev.type || '')}"
-              data-device-name="${escapeHtml(devName)}">➕ Add</button>
+              data-device-name="${escapeHtml(devName)}"${detAttr}>➕ Add</button>
           </div>
         </div>`;
     }).join('');
@@ -238,8 +243,12 @@
         testConnection(devName);
       });
     });
+    window.CameraRebindUI?.bindDiscoveryRebindActions?.(listEl, () => scanDevices(onDeviceSelected));
     listEl.querySelectorAll('.btn-add-discovered').forEach(btn => {
       btn.addEventListener('click', () => {
+        let details;
+        const rawDet = btn.getAttribute('data-details');
+        if (rawDet) { try { details = JSON.parse(rawDet); } catch (_) { details = undefined; } }
         const selection = {
           id: btn.getAttribute('data-id'),
           name: btn.getAttribute('data-name'),
@@ -247,6 +256,7 @@
           type: btn.getAttribute('data-type') || undefined,
           device_name: btn.getAttribute('data-device-name') || btn.getAttribute('data-name'),
         };
+        if (details) selection.details = details;
         if (onDeviceSelected) { onDeviceSelected(selection); return; }
         const inputCamId = document.getElementById('cam-id-input');
         const inputCamName = document.getElementById('cam-name-input');

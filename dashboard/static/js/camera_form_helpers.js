@@ -119,7 +119,19 @@
     return 'rtsp';
   }
 
-  function buildCameraPayload({ id, name, source, camType, editingCamera, aiConfig, password }) {
+  const SAFE_DETAIL_KEYS = ['mac', 'onvif_uuid', 'serial', 'model', 'vendor', 'preset', 'last_known_ip'];
+
+  function extractSafeDetails(details) {
+    if (!details || typeof details !== 'object') return null;
+    const out = {};
+    SAFE_DETAIL_KEYS.forEach((k) => {
+      const v = details[k];
+      if (v !== null && v !== undefined && String(v).trim() !== '') out[k] = String(v).trim();
+    });
+    return Object.keys(out).length ? out : null;
+  }
+
+  function buildCameraPayload({ id, name, source, camType, editingCamera, aiConfig, password, details }) {
     const cfg = aiConfig || {
       detector: document.getElementById('cam-detector-select')?.value || 'yolov8',
       tracker: document.getElementById('cam-tracker-select')?.value || 'centroid',
@@ -145,6 +157,12 @@
     if (typeof password === 'string' && password.length > 0 && password !== MASKED_PASSWORD) {
       payload.password = password;
     }
+    let safeDet = extractSafeDetails(details);
+    if (!safeDet) {
+      const rawDet = document.getElementById('cam-source-input')?.dataset?.discoveryDetails;
+      if (rawDet) { try { safeDet = extractSafeDetails(JSON.parse(rawDet)); } catch (_) { safeDet = null; } }
+    }
+    if (safeDet) payload.details = safeDet;
     return payload;
   }
 
@@ -256,10 +274,17 @@
     else bindCameraTypeListener();
   }
 
-  function applyDiscoverySelection({ id, name, source, type }, els) {
+  function applyDiscoverySelection({ id, name, source, type, details }, els) {
     if (els.inputCamId && !els.editingCameraId) els.inputCamId.value = id || '';
     if (els.inputCamName) els.inputCamName.value = name || '';
-    if (els.inputCamSource) els.inputCamSource.value = maskSourceUri(source || '');
+    if (els.inputCamSource) {
+      els.inputCamSource.value = maskSourceUri(source || '');
+      const safeDet = extractSafeDetails(details);
+      if (els.inputCamSource.dataset) {
+        if (safeDet) els.inputCamSource.dataset.discoveryDetails = JSON.stringify(safeDet);
+        else delete els.inputCamSource.dataset.discoveryDetails;
+      }
+    }
     if (els.selectCamType && type) {
       els.selectCamType.value = inferCameraType(source, type);
       syncCameraTypeFields(els.selectCamType.value, { autoSet: false });
@@ -268,6 +293,8 @@
 
   function resetCameraFormState(els) {
     if (els.camForm) els.camForm.reset();
+    const srcEl = els.inputCamSource || document.getElementById('cam-source-input');
+    if (srcEl?.dataset) delete srcEl.dataset.discoveryDetails;
     if (els.inputCamId) {
       els.inputCamId.readOnly = false;
       els.inputCamId.disabled = false;

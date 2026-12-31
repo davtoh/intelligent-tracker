@@ -6,6 +6,7 @@ import threading
 import time
 from typing import Any
 
+from dashboard.services.camera_discovery_match import merge_camera_identity_details
 from dashboard.services.camera_secret_store import CameraSecretStore
 from intelligent_tracker.camera_resolver import CameraPathResolver
 from intelligent_tracker.pipeline.config import is_synthetic_source
@@ -130,10 +131,8 @@ class CameraConfigStore:
         det_default = "mock" if is_synth else "yolov8"
         if is_synth and (not norm_source or str(norm_source).strip().lower() in ("mock", "test", "demo")):
             norm_source, cam_type = "synthetic", "synthetic"
-        entry = {"id": camera_id, "name": name, "source": norm_source, "type": cam_type, "enabled": enabled, "armed": bool(armed), "detector": detector or det_default, "tracker": tracker or "sort", "confidence": float(confidence) if confidence is not None else 0.40, "classes": classes, "tracked_categories": tracked_categories, **secret_meta, "details": details or {}, "device_name": resolved_device_name, "created_at": time.time()}
-        for key in ("agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold", "overlays", "hubs"):
-            if extra_fields.get(key) is not None:
-                entry[key] = extra_fields[key]
+        entry = {"id": camera_id, "name": name, "source": norm_source, "type": cam_type, "enabled": enabled, "armed": bool(armed), "detector": detector or det_default, "tracker": tracker or "sort", "confidence": float(confidence) if confidence is not None else 0.40, "classes": classes, "tracked_categories": tracked_categories, **secret_meta, "details": merge_camera_identity_details(details, details, source=norm_source) if details else {}, "device_name": resolved_device_name, "created_at": time.time()}
+        entry.update({k: extra_fields[k] for k in ("agnostic_nms", "min_hits", "iou_threshold", "max_disappeared", "high_conf_threshold", "low_conf_threshold", "overlays", "hubs") if extra_fields.get(k) is not None})
         with self._lock:
             self.camera_configs[camera_id] = entry
         return entry
@@ -164,8 +163,10 @@ class CameraConfigStore:
             for key, val in {**updates, **secret_meta}.items():
                 if val is None and key not in nullable_keys:
                     continue
-                target_key = "type" if key == "cam_type" else key
-                cfg[target_key] = float(val) if target_key == "confidence" and val is not None else val
+                tk = "type" if key == "cam_type" else key
+                if tk == "details" and isinstance(val, dict):
+                    val = merge_camera_identity_details(cfg.get("details"), val, source=cfg.get("source"))
+                cfg[tk] = float(val) if tk == "confidence" and val is not None else val
             return True, needs_restart, cfg
 
     def remove_entry(self, camera_id: str) -> dict[str, Any] | None:

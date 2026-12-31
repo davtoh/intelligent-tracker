@@ -9,6 +9,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
+import re
 import select
 import socket
 import struct
@@ -20,6 +21,14 @@ import xml.etree.ElementTree as ET
 from intelligent_tracker.discovery.types import DiscoveredCamera
 
 logger = logging.getLogger("intelligent_tracker.discovery.vendor_beacons")
+_MAC_HEX_RE = re.compile(r"^[0-9a-fA-F]{12}$")
+
+
+def _normalize_mac(raw: object) -> str:
+    cleaned = re.sub(r"[^0-9a-fA-F]", "", str(raw or "")).lower()
+    if not _MAC_HEX_RE.match(cleaned) or cleaned in ("000000000000", "ffffffffffff"):
+        return ""
+    return ":".join(cleaned[i : i + 2] for i in range(0, 12, 2))
 
 PacketParser = Callable[[bytes, tuple[str, int]], Optional[DiscoveredCamera]]
 
@@ -76,21 +85,13 @@ def parse_hikvision_sadp_packet(data: bytes, addr: tuple[str, int]) -> Optional[
     if _local_tag(root.tag) not in ("ProbeMatch", "Probe", "Device"):
         return None
     model = _xml_text(root, "DeviceDescription") or _xml_text(root, "DeviceType")
-    serial = _xml_text(root, "DeviceSN")
+    serial, firmware = _xml_text(root, "DeviceSN"), _xml_text(root, "SoftwareVersion")
+    mac = _normalize_mac(_xml_text(root, "MAC"))
     ip = _xml_text(root, "IPv4Address") or addr[0]
-    firmware = _xml_text(root, "SoftwareVersion")
-    details: dict[str, object] = {
-        "vendor": "hikvision",
-        "protocol": "sadp",
-        "preset": "hikvision",
-        "raw_addr": addr,
-    }
-    if model:
-        details["model"] = model
-    if serial:
-        details["serial"] = serial
-    if firmware:
-        details["firmware"] = firmware
+    details: dict[str, object] = {"vendor": "hikvision", "protocol": "sadp", "preset": "hikvision", "raw_addr": addr}
+    for k, v in (("model", model), ("serial", serial), ("firmware", firmware), ("mac", mac)):
+        if v:
+            details[k] = v
     return DiscoveredCamera(
         id=f"hik_{ip.replace('.', '_')}",
         name=f"Hikvision {model}" if model else f"Hikvision Camera ({ip})",
@@ -121,18 +122,12 @@ def parse_dahua_beacon_packet(data: bytes, addr: tuple[str, int]) -> Optional[Di
     ip = ip or addr[0]
     model = str(info.get("DeviceType") or info.get("MachineName") or "").strip()
     serial = str(info.get("SerialNo") or "").strip()
-    details: dict[str, object] = {
-        "vendor": "dahua",
-        "protocol": "dhip",
-        "preset": "dahua",
-        "raw_addr": addr,
-    }
-    if model:
-        details["model"] = model
-    if serial:
-        details["serial"] = serial
-    if info.get("Version"):
-        details["firmware"] = str(info["Version"])
+    mac = _normalize_mac(info.get("Mac") or info.get("MAC"))
+    fw = str(info["Version"]) if info.get("Version") else ""
+    details: dict[str, object] = {"vendor": "dahua", "protocol": "dhip", "preset": "dahua", "raw_addr": addr}
+    for k, v in (("model", model), ("serial", serial), ("firmware", fw), ("mac", mac)):
+        if v:
+            details[k] = v
     return DiscoveredCamera(
         id=f"dahua_{ip.replace('.', '_')}",
         name=f"Dahua {model}" if model else f"Dahua Camera ({ip})",
@@ -153,19 +148,13 @@ def parse_xmeye_beacon_packet(data: bytes, addr: tuple[str, int]) -> Optional[Di
     node = net if isinstance(net, dict) else payload
     if not any(k in node for k in ("HostIP", "SN", "DeviceType", "DeviceName", "TCPPort")):
         return None
-    ip = addr[0]
-    serial = str(node.get("SN") or "").strip()
+    ip, serial = addr[0], str(node.get("SN") or "").strip()
     model = str(node.get("DeviceName") or node.get("DeviceType") or "").strip()
-    details: dict[str, object] = {
-        "vendor": "xmeye",
-        "protocol": "netip",
-        "preset": "xmeye",
-        "raw_addr": addr,
-    }
-    if model:
-        details["model"] = model
-    if serial:
-        details["serial"] = serial
+    mac = _normalize_mac(node.get("MAC") or node.get("Mac"))
+    details: dict[str, object] = {"vendor": "xmeye", "protocol": "netip", "preset": "xmeye", "raw_addr": addr}
+    for k, v in (("model", model), ("serial", serial), ("mac", mac)):
+        if v:
+            details[k] = v
     return DiscoveredCamera(
         id=f"xmeye_{ip.replace('.', '_')}",
         name=f"XMeye {model}" if model else f"XMeye/HiSilicon Camera ({ip})",

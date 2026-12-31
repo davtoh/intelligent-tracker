@@ -44,6 +44,7 @@ def update_camera_from_request(pool: Any, camera_id: str, req: Any) -> bool:
         confidence=req.confidence, classes=split_csv(req.classes),
         tracked_categories=split_csv(req.tracked_categories), armed=req.armed,
         agnostic_nms=req.agnostic_nms, password=getattr(req, "password", None),
+        details=getattr(req, "details", None),
     ))
 
 

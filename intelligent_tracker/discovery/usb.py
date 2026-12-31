@@ -9,6 +9,7 @@ from collections.abc import Collection
 from typing import Any, Dict, List, Optional
 
 from intelligent_tracker.camera_device import CameraDeviceHandler
+from intelligent_tracker.camera_probe_guard import CameraProbeTimeoutError, run_bounded_camera_probe
 from intelligent_tracker.discovery.types import DiscoveredCamera
 
 
@@ -17,13 +18,19 @@ def find_physical_cameras(
     active_indices: Optional[Collection[int]] = None,
     active_devices: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> List[DiscoveredCamera]:
-    """Probe physical USB webcams while skipping already-active pool indices."""
+    """Probe physical USB webcams under the isolated ``discover-usb`` guard scope."""
     discovered: List[DiscoveredCamera] = []
-    usb_devs = CameraDeviceHandler.discover_usb_cameras(
-        max_devices=max_devices,
-        active_indices=active_indices,
-        active_devices=active_devices,
-    )
+    try:
+        usb_devs = run_bounded_camera_probe(
+            CameraDeviceHandler.discover_usb_cameras,
+            max_devices=max_devices,
+            active_indices=active_indices,
+            active_devices=active_devices,
+            label="discover-usb",
+            scope="discover-usb",
+        )
+    except CameraProbeTimeoutError:
+        return []
     backend_default = "DirectShow" if sys.platform.startswith("win") else ("AVFoundation" if sys.platform == "darwin" else "V4L2")
     for dev in usb_devs:
         idx = dev["index"]

@@ -4,8 +4,80 @@ Provides lightweight socket probes to check TCP port accessibility and
 generate candidate IP addresses in local subnets for LAN discovery.
 """
 
+import os
+from pathlib import Path
+import re
 import socket
-from typing import List, Tuple
+import subprocess
+from typing import Dict, List, Optional, Tuple
+
+_ARP_LINE_RE = re.compile(
+    r"(\d{1,3}(?:\.\d{1,3}){3})\s+(?:[a-zA-Z0-9_]+\s+)*?([0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})"
+)
+_ZERO_OR_BROADCAST_MACS = frozenset({"00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"})
+
+
+def _normalize_arp_mac(raw: str) -> Optional[str]:
+    mac = raw.strip().lower().replace("-", ":")
+    if len(mac) != 17 or mac in _ZERO_OR_BROADCAST_MACS:
+        return None
+    return mac
+
+
+def _read_proc_net_arp() -> Dict[str, str]:
+    table: Dict[str, str] = {}
+    proc_arp = Path("/proc/net/arp")
+    if not proc_arp.exists():
+        return table
+    try:
+        lines = proc_arp.read_text(encoding="utf-8", errors="ignore").splitlines()[1:]
+    except OSError:
+        return table
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 4:
+            mac = _normalize_arp_mac(parts[3])
+            if mac:
+                table[parts[0]] = mac
+    return table
+
+
+def get_arp_table(timeout: float = 1.0) -> Dict[str, str]:
+    """Return bounded best-effort IPv4 -> lowercase colon-separated MAC map from OS ARP cache."""
+    if os.name != "nt":
+        proc_table = _read_proc_net_arp()
+        if proc_table:
+            return proc_table
+    cmd = ["arp", "-a"]
+    try:
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=max(0.2, float(timeout)),
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    table: Dict[str, str] = {}
+    for line in (res.stdout or "").splitlines():
+        match = _ARP_LINE_RE.search(line)
+        if not match:
+            continue
+        mac = _normalize_arp_mac(match.group(2))
+        if mac:
+            table[match.group(1)] = mac
+    return table
+
+
+def lookup_arp_mac(ip: str, timeout: float = 1.0) -> Optional[str]:
+    """Best-effort single-IP lookup in the local OS ARP/neighbor cache."""
+    target = (ip or "").strip().strip("[]")
+    if not target or target.startswith("127."):
+        return None
+    return get_arp_table(timeout=timeout).get(target)
 
 
 def check_port_open(ip: str, port: int, timeout: float = 0.25) -> bool:

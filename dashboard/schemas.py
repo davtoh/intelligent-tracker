@@ -81,6 +81,7 @@ class CameraUpdateRequest(BaseModel):
     confidence: Optional[float] = Field(None, ge=0.01, le=1.0, description="Updated confidence threshold")
     classes: Optional[Union[List[str], str]] = Field(None, description="Updated target class filters")
     tracked_categories: Optional[Union[List[str], str]] = Field(None, description="Updated gallery semantic categories filter")
+    details: Optional[Dict[str, Any]] = None
 
     @field_validator("classes", "tracked_categories", mode="before")
     @classmethod

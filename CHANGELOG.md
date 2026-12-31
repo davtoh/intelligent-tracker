@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-31] feat: Add Session 10 live stall hygiene, synthetic UX, LAN IP rebind & scoped probe guard
+- **Type**: feat
+- **Summary**: Resolved OBS-179..182 and TRC-038/040/041 with identity/ARP discovery, Tier 1/2 rebind matching, opt-in credential verification, atomic 1-click IP rebind backend/UI, and scoped CameraProbeGuard USB isolation.
+- **Files** (20):
+  - `.TODO/session10_live_recovery_synthetic_and_ip_rebind_plan.md`
+  - `dashboard/routers/camera_discovery.py`
+  - `dashboard/schemas.py`
+  - `dashboard/services/camera_config_store.py`
+  - `dashboard/services/camera_discovery_match.py`
+  - `dashboard/services/camera_route_helpers.py`
+  - `dashboard/static/js/camera_diagnostics_ui.js`
+  - `dashboard/static/js/camera_discovery.js`
+  - ... (+12 more)
+- **Verification**: python -m unittest tests/test_session10_ip_rebind_and_probe_recovery.py tests/test_session10_live_stall_rebind_and_synthetic.py tests/test_camera_probe_guard.py tests/test_step2_session9_discovery_matching.py tests/test_step2_session9_onvif_and_beacons.py tests/test_modernization.py
+
 ## [2026-12-28] refactor: Add discovery already-added badges, opt-in video customization promotion, and stdlib ONVIF/vendor LAN discovery
 - **Type**: refactor
 - **Files** (17 in `7300fbf`; 28 across Step 2 `79157ec..7300fbf`, excl. `CHANGELOG.md`):
@@ -123,20 +138,6 @@
   - `intelligent_tracker/cli/ctl.py`
   - `intelligent_tracker/cli/ctl_record.py`
   - ... (+3 more)
-
-## [2026-12-06] fixed: Session 5 Step 1 Milestone 3: DVR [hidden], getPairedH264(), Retry UX, Scan Defects & Full Sign-Off
-- **Type**: fixed
-- **Summary**: Fixed #live-stream-img[hidden] and interactive canvas DVR gating, unwrapped getPairedH264() across navigation/scrubber/jobs, fixed CameraDiagnosticsUI retry reattach & saveCamera() busy/degraded UX, preserved .stream-status-badge, hydrated StudioOverlays, resolved all tactical scan defects, fixed StreamRecordingController _starting/snapshot races, and verified 1478/1478 tests + dvr_concurrency_and_rbac_probe + spa_nine_tab_cdp_probe + Sphinx -W.
-- **Files** (23):
-  - `dashboard/routers/streaming.py`
-  - `dashboard/services/stream_recording.py`
-  - `dashboard/static/camera_manager.js`
-  - `dashboard/static/css/live_dvr.css`
-  - `dashboard/static/js/app_navigation.js`
-  - `dashboard/static/js/camera_diagnostics_ui.js`
-  - `dashboard/static/js/dvr_library_bridge.js`
-  - `dashboard/static/js/dvr_mse_player.js`
-  - ... (+15 more)
 
 ## [2026-12-04] feat: Step 2: Real-time wall-clock timestamps ground truth (OBS-127)
 - **Type**: feat

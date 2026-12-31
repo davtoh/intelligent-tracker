@@ -280,7 +280,9 @@
     if (adviceBody) adviceBody.textContent = scrubCreds(data.suggested_action || 'System running normally.');
     if (traceBox) {
       const details = [];
+      const netErr = data.diagnostics?.network_probe?.error;
       if (data.last_error) details.push(`ERROR MESSAGE:\n${scrubCreds(data.last_error)}`);
+      if (netErr) details.push(`\nNETWORK PROBE ERROR:\n${scrubCreds(netErr)}`);
       if (data.attempted_paths?.length) details.push(`\nATTEMPTED FILE PATHS:\n${data.attempted_paths.map(scrubCreds).join('\n')}`);
       if (data.diagnostics && Object.keys(data.diagnostics).length) {
         details.push(`\nHARDWARE PROBE DETAILS:\n${scrubCreds(JSON.stringify(data.diagnostics, null, 2))}`);
@@ -288,6 +290,7 @@
       if (data.traceback) details.push(`\nTRACEBACK:\n${scrubCreds(data.traceback)}`);
       traceBox.textContent = details.length ? details.join('\n') : 'No active errors or tracebacks reported.';
     }
+    window.CameraRebindUI?.renderDiagnosticsPanel?.(data);
   }
 
   async function openDiagnosticModal(cameraId) {

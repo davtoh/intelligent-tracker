@@ -8,7 +8,7 @@ from collections.abc import Collection
 from typing import Any, Dict, List, Optional
 
 from intelligent_tracker.camera_device import CameraDeviceHandler
-from intelligent_tracker.discovery.network import get_local_subnet_ips
+from intelligent_tracker.discovery.network import get_arp_table, get_local_subnet_ips
 from intelligent_tracker.discovery.onvif import probe_onvif_devices
 from intelligent_tracker.discovery.rtsp import discover_rtsp_devices
 from intelligent_tracker.discovery.types import DiscoveredCamera
@@ -16,8 +16,26 @@ from intelligent_tracker.discovery.usb import find_physical_cameras
 from intelligent_tracker.discovery.vendor_beacons import probe_vendor_beacons
 
 _MERGE_DETAIL_KEYS = (
-    "vendor", "protocol", "preset", "model", "serial", "firmware", "p2p_only", "bridge_guidance",
+    "vendor", "protocol", "preset", "model", "serial", "firmware",
+    "mac", "onvif_uuid", "p2p_only", "bridge_guidance",
 )
+
+
+def _enrich_lan_macs(results: List[DiscoveredCamera]) -> None:
+    """Attach best-effort OS ARP MAC addresses to LAN cameras omitting MAC metadata."""
+    needs_mac = [
+        cam for cam in results
+        if cam.ip and not str(cam.ip).startswith("127.") and not cam.details.get("mac")
+    ]
+    if not needs_mac:
+        return
+    arp_table = get_arp_table(timeout=1.0)
+    if not arp_table:
+        return
+    for cam in needs_mac:
+        mac = arp_table.get(str(cam.ip))
+        if mac:
+            cam.details["mac"] = mac
 
 
 def _merge_discovered_by_ip(
@@ -105,6 +123,9 @@ def discover_all_cameras(
         _, subnet_ips = get_local_subnet_ips(max_hosts=32)
         filtered_ips = [ip for ip in subnet_ips if ip not in existing_ips]
         results.extend(discover_rtsp_devices(subnet_ips=filtered_ips, timeout=0.2, max_workers=24))
+
+    if include_onvif or include_vendor_beacons or include_lan_rtsp:
+        _enrich_lan_macs(results)
 
     if not results:
         results.extend(_resolve_empty_fallbacks(mock_fallback))
