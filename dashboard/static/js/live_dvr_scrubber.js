@@ -229,16 +229,20 @@
     }
   }
 
+  function resetForCamera(cameraId) {
+    if (state.seekTimer != null) { cancelTimeout(state.seekTimer); state.seekTimer = null; }
+    if (state.isInPast) jumpToLive();
+    Object.assign(state, {
+      cameraId: cameraId || null, mode: 'hidden', durationSec: 0, currentOffsetSec: 0,
+      windowStartSec: 0, windowEndSec: 0, dvrPlaylistUrl: null, dvrId: null, dvrFilename: null, startedAt: null,
+    });
+    updateUiControls();
+  }
+
   function onTelemetry(data) {
     if (!data || typeof data !== 'object') return;
     const incomingCam = data.camera_id || state.cameraId;
-    if (incomingCam && state.cameraId && incomingCam !== state.cameraId) {
-      if (state.isInPast) jumpToLive();
-      state.dvrPlaylistUrl = null;
-      state.dvrId = null;
-      state.dvrFilename = null;
-      state.startedAt = null;
-    }
+    if (incomingCam && state.cameraId && incomingCam !== state.cameraId) resetForCamera(incomingCam);
     state.cameraId = incomingCam || state.cameraId;
 
     const dvr = data.dvr && typeof data.dvr === 'object' ? data.dvr : null;
@@ -320,7 +324,7 @@
   }
 
   const api = {
-    init, onTelemetry, handleSliderInput, seekLiveVideo,
+    init, onTelemetry, handleSliderInput, seekLiveVideo, resetForCamera,
     enterDvrTimeshift, jumpToLive, togglePause, openInStudio, getState,
   };
   if (typeof window !== 'undefined') window.LiveDvrScrubber = api;

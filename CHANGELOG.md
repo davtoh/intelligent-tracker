@@ -1,5 +1,15 @@
 # Changelog
 
+## [2027-01-01] fix: Hide live DVR scrubber on camera switch/offline and clear stale traces/defects
+- **Type**: fix
+- **Summary**: Resolved OBS-183 with LiveDvrScrubber.resetForCamera() and LivePlayer camera-switch/offline wiring (tested in Node VM); verified TRC-033 fixed in c89aa37; resolved stale traces TRC-038..041 (TRC-042 kept active for offline LAN RTSP camera); dismissed false-positive defects DEFECT-002 and DEFECT-015.
+- **Files** (4):
+  - `.TODO/retro_backlog_20270101.md`
+  - `dashboard/static/js/live_dvr_scrubber.js`
+  - `dashboard/static/js/live_player.js`
+  - `tests/test_step2_session5_live_dvr_layouts.py`
+- **Verification**: diagnose.py tests (75/75 OK) and plan_engine.py verify (6/6 OK)
+
 ## [2026-12-31] feat: Add Session 10 live stall hygiene, synthetic UX, LAN IP rebind & scoped probe guard
 - **Type**: feat
 - **Summary**: Resolved OBS-179..182 and TRC-038/040/041 with identity/ARP discovery, Tier 1/2 rebind matching, opt-in credential verification, atomic 1-click IP rebind backend/UI, and scoped CameraProbeGuard USB isolation.
@@ -138,13 +148,3 @@
   - `intelligent_tracker/cli/ctl.py`
   - `intelligent_tracker/cli/ctl_record.py`
   - ... (+3 more)
-
-## [2026-12-04] feat: Step 2: Real-time wall-clock timestamps ground truth (OBS-127)
-- **Type**: feat
-- **Summary**: Persisted started_at, base_epoch, and epoch_source on video_runs with live_capture -> filename -> processing epoch resolution, and added window.WallClock browser-local formatting across #live HUD/DVR, #videos scrubber/library/reports, and #timeline.
-- **Files** (4):
-  - `intelligent_tracker/video/recording_epoch.py`
-  - `intelligent_tracker/repositories/video_schema.py`
-  - `dashboard/static/js/wall_clock_format.js`
-  - `docs/architecture/CURRENT_ARCHITECTURE.md`
-- **Verification**: sightings_provenance_probe + surface --verify --strict + full unittest + mini_ci --fast

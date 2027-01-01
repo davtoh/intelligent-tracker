@@ -227,6 +227,33 @@ class TestStep2Session5BehaviorVM(unittest.TestCase):
         self.assertEqual(out["single"], {"live": empty, "dvr": empty})
         self.assertEqual(out["liveOnly"], {"live": empty, "dvr": empty})
 
+    def test_obs183_scrubber_resets_when_switching_or_offline(self) -> None:
+        """OBS-183: switching away from a seekable video or offline camera hides #live-dvr-scrubber-bar."""
+        script = (
+            "const fs = require('fs'), vm = require('vm');\n" + _dom_stub_js()
+            + "const ids = ['live-stream-img','live-dvr-video','live-dvr-scrubber-bar','live-dvr-slider','live-dvr-time-label','live-dvr-mode-badge','btn-live-dvr-jump-live','btn-live-dvr-pause','btn-live-dvr-open-studio','tab-live','live-stream-status-badge','live-stream-status-text'];\n"
+            + "const els = Object.fromEntries(ids.map((id) => [id, mkEl(id, id === 'live-stream-img' ? 'img' : 'div')]));\n"
+            + "els['tab-live'].classList.add('active');\n"
+            + "const cams = [{ id: 'vid_1', status: 'online' }, { id: 'cam_live', status: 'online' }, { id: 'cam_off', status: 'offline' }];\n"
+            + "const doc = { readyState: 'complete', getElementById: (id) => els[id] || null, querySelectorAll: () => [], addEventListener() {} };\n"
+            + "const sb = { window: {}, document: doc, console, Math, Number, String, Boolean, Array, Object, Set, Map, Promise, setTimeout, clearTimeout, encodeURIComponent, CameraManager: { getActiveCameras: () => cams } };\n"
+            + "sb.window = sb;\n"
+            + f"vm.runInNewContext(fs.readFileSync({json.dumps(str(JS / 'live_dvr_scrubber.js'))}, 'utf8'), sb);\n"
+            + f"vm.runInNewContext(fs.readFileSync({json.dumps(str(JS / 'live_player.js'))}, 'utf8'), sb);\n"
+            + "sb.LiveDvrScrubber.onTelemetry({ camera_id: 'vid_1', is_seekable: true, media_duration_s: 42, media_offset_sec: 10 });\n"
+            + "const onVid = { hidden: els['live-dvr-scrubber-bar'].hidden, mode: sb.LiveDvrScrubber.getState().mode };\n"
+            + "sb.LivePlayer.attachLiveStream(els['live-stream-img'], 'cam_live', true);\n"
+            + "const onLiveSwitch = { hidden: els['live-dvr-scrubber-bar'].hidden, mode: sb.LiveDvrScrubber.getState().mode, cam: sb.LiveDvrScrubber.getState().cameraId };\n"
+            + "sb.LiveDvrScrubber.onTelemetry({ camera_id: 'vid_1', is_seekable: true, media_duration_s: 42, media_offset_sec: 5 });\n"
+            + "sb.LivePlayer.attachLiveStream(els['live-stream-img'], 'cam_off', true);\n"
+            + "const onOffline = { hidden: els['live-dvr-scrubber-bar'].hidden, mode: sb.LiveDvrScrubber.getState().mode };\n"
+            + "process.stdout.write(JSON.stringify({ onVid, onLiveSwitch, onOffline }));\n"
+        )
+        out = _run_node(script)
+        self.assertEqual(out["onVid"], {"hidden": False, "mode": "video_seek"})
+        self.assertEqual(out["onLiveSwitch"], {"hidden": True, "mode": "hidden", "cam": "cam_live"})
+        self.assertEqual(out["onOffline"], {"hidden": True, "mode": "hidden"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -116,6 +116,7 @@
   }
 
   function showOfflinePoster(videoImg, statusLabel = 'offline') {
+    window.LiveDvrScrubber?.resetForCamera?.(null);
     if (!videoImg) return;
     window.MjpegReconnect?.detach?.(videoImg);
     videoImg.src = OFFLINE_POSTER_SVG;
@@ -185,13 +186,15 @@
     if (!videoImg) return;
     if (streamRetryTimer) { clearTimeout(streamRetryTimer); streamRetryTimer = null; }
     const resolvedCam = activeCameraId || window.App?.getActiveCameraId?.() || null;
+    const prevScrubberCam = window.LiveDvrScrubber?.getState?.()?.cameraId;
+    if (prevScrubberCam && prevScrubberCam !== resolvedCam) window.LiveDvrScrubber.resetForCamera?.(resolvedCam);
     const camObj = resolvedCam ? window.CameraManager?.getActiveCameras?.()?.find?.((c) => c.id === resolvedCam) : null;
     if (camObj && OFFLINE_STATUSES.has(String(camObj.status || '').toLowerCase())) {
       showOfflinePoster(videoImg, camObj.status);
       return;
     }
     const cleanBase = (resolvedCam ? `/stream/${encodeURIComponent(resolvedCam)}` : (videoImg.dataset?.activeStreamSrc || '')).split('?')[0];
-    if (!cleanBase) return;
+    if (!cleanBase) { window.LiveDvrScrubber?.resetForCamera?.(null); return; }
     if (videoImg.dataset) videoImg.dataset.activeStreamSrc = cleanBase;
     const liveTab = document.getElementById('tab-live');
     if (liveTab && !liveTab.classList?.contains('active')) {
